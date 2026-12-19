@@ -1,0 +1,12 @@
+{
+  "upstream-name": "JSON Viewer",
+  "folder-name": "JSONViewer",
+  "display-name": "JSON Viewer",
+  "version": "2.2.1.0",
+  "author": "Kapil Ratnani, Rajendra Singh",
+  "category": "Formatting",
+  "stability": "Good",
+  "homepage": "https://github.com/NPP-JSONViewer/JSON-Viewer",
+  "upstream": "https://github.com/NPP-JSONViewer/JSON-Viewer",
+  "description": "A JSON tree in a docking panel (follow the tab, search, copy name/value/path, jump to a node), and commands to format, compress, sort by key and validate JSON, also JSON Lines. Comments and trailing commas are accepted."
+}

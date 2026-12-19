@@ -1,0 +1,67 @@
+# NotePadLX plugins: builds the Linux plugin ports (PluginsNotePadLX/ported), tests them inside NotePadLX and, when
+# run by hand ("Run workflow") with publish on, attaches them to a plugins-YYYY.MM.DD release and commits the
+# pluginlist.json that Plugins > Plugins Admin... reads.
+name: Plugins
+
+on:
+  push:
+    branches: [main]
+    paths: ['PluginsNotePadLX/**', 'src/plugins/**', '.github/workflows/plugins.yml']
+  pull_request:
+    paths: ['PluginsNotePadLX/**', 'src/plugins/**', '.github/workflows/plugins.yml']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish a plugins release and update pluginlist.json'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  QT_QPA_PLATFORM: offscreen
+  DEBIAN_FRONTEND: noninteractive
+
+jobs:
+  plugins:
+    name: Build and test the plugins
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    permissions:
+      contents: write # the release and the pluginlist.json commit (publish only)
+    steps:
+      - name: Dependencies
+        run: >-
+          apt-get update -q && apt-get install -y -q --no-install-recommends
+          build-essential cmake ninja-build qt6-base-dev qt6-5compat-dev qt6-svg-plugins libgl-dev
+          fonts-dejavu-core shared-mime-info python3 git ca-certificates gh
+      - uses: actions/checkout@v4
+      - name: Build the plugins
+        run: |
+          cmake -S PluginsNotePadLX -B build-plugins -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-plugins
+      - name: Load test
+        run: ctest --test-dir build-plugins --output-on-failure
+      - name: Functional tests in NotePadLX
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DNPLX_PORTS_DIR=$PWD/build-plugins/plugins
+          cmake --build build --target tst_ports tst_pluginsadmin
+          ctest --test-dir build -R 'ports|pluginsadmin' --output-on-failure
+      - name: Publish
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          tag="plugins-$(date -u +%Y.%m.%d-%H%M)"
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}"
+          python3 -I PluginsNotePadLX/tools/make_pluginlist.py --build build-plugins/plugins --dist dist-plugins --base-url "$base"
+          cp PluginsNotePadLX/pluginlist.json dist-plugins/
+          gh release create "$tag" dist-plugins/* --title "NotePadLX plugins ${tag#plugins-}" \
+            --notes "Linux plugins for NotePadLX. Install them with Plugins > Plugins Admin..."
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add PluginsNotePadLX/pluginlist.json PluginsNotePadLX/status.json
+          git commit -m "Plugins: pluginlist.json for ${tag}"
+          git push

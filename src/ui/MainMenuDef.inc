@@ -768,6 +768,7 @@
 	{ NppMenuDef::Item, L"Validate shortcuts.xml", IDM_EXECUTE_VALIDATE_SHORTCUTSXML, 0 },
 	{ NppMenuDef::PopupEnd, nullptr, 0, 0 },
 	{ NppMenuDef::PopupBegin, L"&Plugins", 0, 0 },
+	{ NppMenuDef::Item, L"Plugins Admin...", IDM_SETTING_PLUGINADM, 0 },
 	{ NppMenuDef::Item, L"Open Plugins Folder...", IDM_SETTING_OPENPLUGINSDIR, 0 },
 	{ NppMenuDef::PopupEnd, nullptr, 0, 0 },
 	{ NppMenuDef::PopupBegin, L"&Window", 0, 0 },

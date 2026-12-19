@@ -178,16 +178,18 @@ private slots:
 		QVERIFY(refused);
 		QVERIFY(QFile::exists(QString::fromWCharArray(NppParameters::getInstance().getPluginRootDir()) + "/Broken/Broken.so"));
 
-		// Plugins menu: a sub-menu per plugin, a separator, then "Open Plugins Folder..."
+		// Plugins menu: a sub-menu per plugin, a separator, then "Plugins Admin..." and "Open Plugins Folder..."
 		QMenu* plugins = pluginsMenu();
 		QVERIFY(plugins);
 		const QList<QAction*> items = plugins->actions();
-		QVERIFY(items.size() >= 4);
+		QVERIFY(items.size() >= 5);
 		QCOMPARE(items[0]->menu()->title(), QStringLiteral("Docking Sample"));
 		QCOMPARE(items[1]->menu()->title(), QStringLiteral("Hello World"));
 		QVERIFY(items[2]->isSeparator());
-		QCOMPARE(items[3]->data().toInt(), IDM_SETTING_OPENPLUGINSDIR);
+		QCOMPARE(items[3]->data().toInt(), IDM_SETTING_PLUGINADM);
 		QVERIFY(items[3]->isEnabled());
+		QCOMPARE(items[4]->data().toInt(), IDM_SETTING_OPENPLUGINSDIR);
+		QVERIFY(items[4]->isEnabled());
 
 		// the FuncItem separator, the command IDs
 		QMenu* hello = items[1]->menu();

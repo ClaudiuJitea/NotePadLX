@@ -1,0 +1,12 @@
+{
+  "upstream-name": "SurroundSelection",
+  "folder-name": "SurroundSelection",
+  "display-name": "SurroundSelection",
+  "version": "1.4.1",
+  "author": "Justin Dailey",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://github.com/dail8859/SurroundSelection",
+  "upstream": "https://github.com/dail8859/SurroundSelection",
+  "description": "Type a quote or a bracket while text is selected to surround the selection (all selections) with it: \" ' ( ) { } [ ] < > `. More characters in SurroundSelection.ini."
+}

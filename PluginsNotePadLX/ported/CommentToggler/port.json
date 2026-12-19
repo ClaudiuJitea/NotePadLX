@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Comment Toggler",
+  "folder-name": "CommentToggler",
+  "display-name": "Comment Toggler",
+  "version": "1.0.0.0",
+  "author": "ScienceDiscoverer",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://github.com/ScienceDiscoverer/CommentToggler",
+  "upstream": "https://github.com/ScienceDiscoverer/CommentToggler",
+  "description": "One command for every kind of comment: line comments with no selection or on whole lines (keeping the indentation), block comments on partial selections, with multiple selections, for built-in and user defined languages. No default shortcut (Ctrl+Q is NotePadLX's own); assign one in the Shortcut Mapper."
+}

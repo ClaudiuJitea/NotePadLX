@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Auto Detect Indention",
+  "folder-name": "AutoDetectIndent",
+  "display-name": "Auto Detect Indention",
+  "version": "2.3",
+  "author": "Mike Tzou (Chocobo1)",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://github.com/Chocobo1/nppAutoDetectIndent",
+  "upstream": "https://github.com/Chocobo1/nppAutoDetectIndent",
+  "description": "Detects the indentation of each file (tabs or spaces, and the indent width) and sets the Tab key to match, on the fly."
+}

@@ -36,6 +36,11 @@
     <binary>notepadlx</binary>
   </provides>
   <releases>
+    <release version="1.5" date="2026-12-19">
+      <description>
+        <p>Plugins Admin (Plugins menu): install, update, reinstall and remove plugins ported to Linux, downloaded from GitHub and checked before they are installed. First plugins: Auto Detect Indention, BetterMultiSelection, Comment Toggler, JSON Viewer and SurroundSelection. Fixed a crash on exit with plugins loaded.</p>
+      </description>
+    </release>
     <release version="1.1" date="2026-11-08">
       <description>
         <p>Dialogs polished: Find, Preferences, User Defined Language and the other dialogs have their labels, fields and group boxes aligned, and no text is cut. The active document tab and the pressed toolbar buttons stand out clearly in every theme, and the active tab's line keeps one colour whatever the colour theme.</p>

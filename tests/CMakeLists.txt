@@ -170,3 +170,22 @@ if(NPLX_BUILD_SAMPLE_PLUGINS)
     add_test(NAME plugins COMMAND tst_plugins)
     set_tests_properties(plugins PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
+
+# Plugins Admin: the Linux plugin list, install / update / remove from a file:// list
+add_executable(tst_pluginsadmin tst_pluginsadmin.cpp)
+set_target_properties(tst_pluginsadmin PROPERTIES AUTOMOC ON)
+target_link_libraries(tst_pluginsadmin PRIVATE nplx_ui Qt6::Test)
+add_test(NAME pluginsadmin COMMAND tst_pluginsadmin)
+set_tests_properties(pluginsadmin PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+# The Linux plugin ports (PluginsNotePadLX), inside NotePadLX: -DNPLX_PORTS_DIR=<PluginsNotePadLX build>/plugins
+set(NPLX_PORTS_DIR "" CACHE PATH "A PluginsNotePadLX build's plugins folder, for tst_ports")
+if(NPLX_PORTS_DIR)
+    add_executable(tst_ports tst_ports.cpp)
+    set_target_properties(tst_ports PROPERTIES AUTOMOC ON)
+    target_compile_definitions(tst_ports PRIVATE NPLX_TEST_SOURCE_DATA_DIR="${PROJECT_SOURCE_DIR}/data"
+        NPLX_PORTS_DIR="${NPLX_PORTS_DIR}")
+    target_link_libraries(tst_ports PRIVATE nplx_ui Qt6::Test)
+    add_test(NAME ports COMMAND tst_ports)
+    set_tests_properties(ports PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()

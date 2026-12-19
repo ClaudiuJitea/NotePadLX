@@ -170,6 +170,10 @@ add_library(nplx_ui STATIC
     ui/ShortcutDlg.h
     ui/shortcutRc.h
     ui/NppPlugins.cpp
+    ui/PluginsAdminDlg.cpp
+    ui/PluginsAdminDlg.h
+    plugins/PluginCatalog.cpp
+    plugins/PluginCatalog.h
     plugins/PluginsManager.cpp
     plugins/PluginsManager.h
     plugins/PluginInterface.h

@@ -2099,6 +2099,12 @@ void Notepad_plus::command(int id)
 			break;
 		}
 
+		case IDM_SETTING_PLUGINADM:
+		{
+			showPluginsAdmin(); // NPLX: the Linux plugin list (PluginsAdminDlg)
+			break;
+		}
+
 		case IDM_LANGSTYLE_CONFIG_DLG :
 		{
 			if (!(NppParameters::getInstance()).isStylerDocLoaded())

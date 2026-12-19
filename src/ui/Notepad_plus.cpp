@@ -167,6 +167,13 @@ Notepad_plus::Notepad_plus()
 Notepad_plus::~Notepad_plus()
 {
 	g_menuCommandNameResolver = nullptr;
+	// NPLX: ~QWidget closes the window after the members are gone; the focus-out it causes would reach
+	// onScintillaNotify and the plugins (freed _pluginsManager). Stop the editor notifications first.
+	for (ScintillaEditView* view : { _mainEditView, _subEditView })
+	{
+		if (view)
+			disconnect(view, &ScintillaEditBase::notify, this, &Notepad_plus::onScintillaNotify);
+	}
 	detachPluginHost();
 	delete _smartHighlighter;
 }

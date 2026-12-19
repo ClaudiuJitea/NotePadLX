@@ -62,8 +62,7 @@ A compatibility shim for code that calls `SendMessage`:
 #define SendMessage(h, m, w, l) nppData._nppSend((h), (m), (WPARAM)(w), (LPARAM)(l))
 ```
 
-Not supported in 1.0: lexer plugins (the Lexilla exports of a plugin are ignored), Plugins Admin (no Linux plugin
-list), `NPPM_DARKMODESUBCLASSANDTHEME` (Qt widgets follow the NotePadLX palette by themselves). A plugin that
+Not supported: lexer plugins (the Lexilla exports of a plugin are ignored), `NPPM_DARKMODESUBCLASSANDTHEME` (Qt widgets follow the NotePadLX palette by themselves). A plugin that
 crashes (SIGSEGV) takes NotePadLX down: there is no structured exception handling on Linux; a C++ exception thrown
 by a plugin is caught and reported, as in Notepad++.
 
@@ -120,13 +119,44 @@ NPLX_PLUGIN_PATH=$PWD/build/sample-plugins ./build/src/notepadlx
 
 `tests/tst_plugins.cpp` loads both and checks the menus, shortcuts, toolbar, notifications, messages and the panel.
 
+## Plugins Admin
+
+**Plugins > Plugins Admin...** lists the Linux plugins published from `PluginsNotePadLX/` in three tabs: *Available*,
+*Updates* (a newer version than the installed one) and *Installed* (also plugins put in the folder by hand). Tick
+plugins and press Install / Update / Reinstall / Remove; the change takes effect at the next start. "Show plugins
+not available for Linux" also lists the Notepad++ plugins not ported yet, with the reason.
+
+- The list is `PluginsNotePadLX/pluginlist.json` on GitHub (`"version": 1`, one entry per plugin, each file with
+  its URL and SHA-256). Settings... changes its URL (saved in `<plugins config>/PluginsAdmin.json`); the environment
+  variable `NPLX_PLUGIN_LIST_URL` overrides it.
+- Plugins go to `~/.local/share/notepadlx/plugins/<Folder>/` with a `plugin.json` (folder, name, version).
+  Every file is checked against its SHA-256 before anything is written, then written atomically (a loaded `.so`
+  keeps its mapping). Names and paths from the list are checked: nothing is written outside the plugin folder.
+
+## The ported plugins (`PluginsNotePadLX/`)
+
+- `plugins/`: the upstream sources of the 225 plugins of the Notepad++ x64 list (not in git: `.gitignore`).
+- `ported/<Folder>/`: one Linux port each: the sources, `CMakeLists.txt`, `LICENSE` (the upstream licence) and
+  `port.json` (name, version, author, category, description). `ported/common/NplxPluginKit.h` covers what ports
+  share: `nplx::host()` (editor/app messages in UTF-8), `nplx::post` (for `PostMessage`), `nplx::Settings` (an INI
+  file in the plugins config folder), message boxes, and `NPLX_PLUGIN_ENTRY_POINTS`.
+- `status.json`: the state of every plugin of the list (ported / planned / unsupported, with the reason);
+  `tools/gen_status.py` writes it.
+- Build: `cmake -S PluginsNotePadLX -B build-plugins && cmake --build build-plugins -j2` puts each plugin in
+  `build-plugins/plugins/<Folder>/`; `build-plugins/tests/tst_load` loads them all. Configure the main build with
+  `-DNPLX_PORTS_DIR=$PWD/build-plugins/plugins` to build `tst_ports`, which runs the ports inside NotePadLX.
+  `NPLX_PLUGIN_PATH=build-plugins/plugins notepadlx` runs NotePadLX with them.
+- Publishing: the `plugins` workflow (manual run, `publish` ticked) builds and tests the ports, uploads the files
+  to a `plugins-<date>` GitHub release and commits the new `pluginlist.json` (`tools/make_pluginlist.py`).
+
+Ported: Auto Detect Indention, BetterMultiSelection, Comment Toggler, JSON Viewer, SurroundSelection.
+
 ## Porting popular plugins
 
 Most plugins are a thin Win32 shell around portable C++:
 
-- **JSON Viewer** (`kapilratnani/JSON-Viewer`): the parser (RapidJSON) and formatter are portable; the tree view
-  dialog becomes a Qt docking panel with a `QTreeWidget`; the menu commands (format, compress) only need
-  `SCI_GETTEXT` / `SCI_SETTEXT`, which work as they are through `_sciSend`.
+- **JSON Viewer** (`ported/JSONViewer`): upstream's engine is kept as it is; the tree view dialog became a Qt
+  docking panel with a `QTreeWidget`, the settings dialog a `QDialog`.
 - **Compare** (`pnedev/comparePlus`): the diff engine is portable; it drives two Scintilla views with markers and
   indicators (`NPPM_ALLOCATEMARKER`, `NPPM_ALLOCATEINDICATOR` work), the navigation bar becomes a `QWidget`, its
   settings dialog a `QDialog`.

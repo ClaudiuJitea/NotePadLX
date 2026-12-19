@@ -81,6 +81,7 @@ class FindCharsInRangeDlg;
 class FindInFinderDlg;
 struct FindersInfo;
 class AboutDlg;
+class PluginsAdminDlg;
 class DebugInfoDlg;
 class CmdLineArgsDlg;
 class UpdateChecker;
@@ -341,6 +342,7 @@ public:
 	FindInFinderDlg* getFindInFinderDlg() const { return _findInFinderDlg; } // NPLX: tests
 	AboutDlg* getAboutDlg() const { return _aboutDlg; } // NPLX: tests
 	DebugInfoDlg* getDebugInfoDlg() const { return _debugInfoDlg; } // NPLX: tests
+	PluginsAdminDlg* getPluginsAdminDlg() const { return _pluginsAdminDlg; } // NPLX: tests
 	CmdLineArgsDlg* getCmdLineArgsDlg() const { return _cmdLineArgsDlg; } // NPLX: tests
 	void checkForUpdates(); // NPLX: ? > Check for Updates... (replaces the WinGUp updater)
 
@@ -538,6 +540,7 @@ private:
 	FindInFinderDlg* _findInFinderDlg = nullptr; // upstream _findInFinderDlg (created on first use)
 	AboutDlg* _aboutDlg = nullptr;
 	DebugInfoDlg* _debugInfoDlg = nullptr;
+	PluginsAdminDlg* _pluginsAdminDlg = nullptr;
 	CmdLineArgsDlg* _cmdLineArgsDlg = nullptr;
 	UpdateChecker* _updateChecker = nullptr;
 	HashFromFilesDlg* _md5FromFilesDlg = nullptr;
@@ -633,6 +636,7 @@ private:
 	void addPluginToolbarButtons();
 	void updatePluginToolbarIcons();
 	void openPluginsFolder();
+	void showPluginsAdmin();
 	std::unique_ptr<PluginsManager> _pluginsManager;
 	std::unique_ptr<QtNppMenu> _pluginsMenuHandle; // NppMenu view of the Plugins menu, for contextMenu.xml
 	void detachPluginHost();

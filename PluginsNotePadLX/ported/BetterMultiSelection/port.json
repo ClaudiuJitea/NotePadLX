@@ -1,0 +1,12 @@
+{
+  "upstream-name": "BetterMultiSelection",
+  "folder-name": "BetterMultiSelection",
+  "display-name": "BetterMultiSelection",
+  "version": "1.5",
+  "author": "Justin Dailey",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://github.com/dail8859/BetterMultiSelection",
+  "upstream": "https://github.com/dail8859/BetterMultiSelection",
+  "description": "Better cursor movements with multiple selections: arrows, Home/End, word moves, Backspace/Delete, Enter, and copy/paste of one line per caret."
+}

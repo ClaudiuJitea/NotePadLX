@@ -53,6 +53,7 @@
 #include "NppDarkMode.h"
 #include "Parameters.h"
 #include "PluginDockingQt.h"
+#include "PluginsAdminDlg.h"
 #include "PluginsManager.h"
 #include "RunDlg.h" // CURRENTWORD_MAXLENGTH
 #include "ScintillaEditView.h"
@@ -308,6 +309,18 @@ void Notepad_plus::openPluginsFolder()
 			nplx::createDirectories(pluginHomePath);
 		nplx::desktop::openFolder(QString::fromWCharArray(pluginHomePath));
 	}
+}
+
+void Notepad_plus::showPluginsAdmin()
+{
+	// NPLX: upstream IDM_SETTING_PLUGINADM opens PluginsAdminDlg on nppPluginList.dll; here the Linux plugin list
+	if (!_pluginsAdminDlg)
+	{
+		const NppParameters& nppParam = NppParameters::getInstance();
+		_pluginsAdminDlg = new PluginsAdminDlg(QString::fromWCharArray(nppParam.getPluginRootDir()),
+			QString::fromWCharArray(nppParam.getPluginConfDir()), this);
+	}
+	_pluginsAdminDlg->doDialog();
 }
 
 wstring Notepad_plus::getLoadedPluginNames() const

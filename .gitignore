@@ -8,3 +8,6 @@
 .idea/
 *.user
 __pycache__/
+# upstream (Windows) plugin sources the ports come from: local only
+/PluginsNotePadLX/plugins/
+/dist-plugins/
