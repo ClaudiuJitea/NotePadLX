@@ -14,7 +14,7 @@
    "files": [
     {
      "path": "AutoDetectIndent.so",
-     "url": "https://github.com/ClaudiuJitea/NotePadLX/releases/download/v1.5/AutoDetectIndent-2.3-AutoDetectIndent.so",
+     "url": "https://github.com/ClaudiuJitea/NotePadLX/releases/download/plugins-2026.12.19/AutoDetectIndent-2.3-AutoDetectIndent.so",
      "sha256": "cc7e53d1d81930efd52c4b3faf206b10d87e34a6a3df417ff014485db721d1f6"
     }
    ]
@@ -32,7 +32,7 @@
    "files": [
     {
      "path": "BetterMultiSelection.so",
-     "url": "https://github.com/ClaudiuJitea/NotePadLX/releases/download/v1.5/BetterMultiSelection-1.5-BetterMultiSelection.so",
+     "url": "https://github.com/ClaudiuJitea/NotePadLX/releases/download/plugins-2026.12.19/BetterMultiSelection-1.5-BetterMultiSelection.so",
      "sha256": "f014be8079e699a3266597783c5844392bbdf957135616a5d8314b5369096771"
     }
    ]
@@ -50,17 +50,17 @@
    "files": [
     {
      "path": "CommentToggler-dark.png",
-     "url": "https://github.com/ClaudiuJitea/NotePadLX/releases/download/v1.5/CommentToggler-1.0.0.0-CommentToggler-dark.png",
+     "url": "https://github.com/ClaudiuJitea/NotePadLX/releases/download/plugins-2026.12.19/CommentToggler-1.0.0.0-CommentToggler-dark.png",
      "sha256": "f6a44cd673441891e13b2f8f308a21bb6884d6ccdd30abb31a76ad841bf55e12"
     },
     {
      "path": "CommentToggler.png",
-     "url": "https://github.com/ClaudiuJitea/NotePadLX/releases/download/v1.5/CommentToggler-1.0.0.0-CommentToggler.png",
+     "url": "https://github.com/ClaudiuJitea/NotePadLX/releases/download/plugins-2026.12.19/CommentToggler-1.0.0.0-CommentToggler.png",
      "sha256": "d281b0d5a806b11c1728d64caf55fdd0aa0a11d112208043e5d524dd36b7ca0a"
     },
     {
      "path": "CommentToggler.so",
-     "url": "https://github.com/ClaudiuJitea/NotePadLX/releases/download/v1.5/CommentToggler-1.0.0.0-CommentToggler.so",
+     "url": "https://github.com/ClaudiuJitea/NotePadLX/releases/download/plugins-2026.12.19/CommentToggler-1.0.0.0-CommentToggler.so",
      "sha256": "b3a6daf47e6a1a3ad2e70d8c638c2416eb9923edc305b3c97e258af697f6c6df"
     }
    ]
@@ -78,32 +78,32 @@
    "files": [
     {
      "path": "JSONViewer.so",
-     "url": "https://github.com/ClaudiuJitea/NotePadLX/releases/download/v1.5/JSONViewer-2.2.1.0-JSONViewer.so",
+     "url": "https://github.com/ClaudiuJitea/NotePadLX/releases/download/plugins-2026.12.19/JSONViewer-2.2.1.0-JSONViewer.so",
      "sha256": "499fa302a4558951f803bd76d31650096bbc2cf833d73c13fcb7971ed601ce59"
     },
     {
      "path": "icons/format.png",
-     "url": "https://github.com/ClaudiuJitea/NotePadLX/releases/download/v1.5/JSONViewer-2.2.1.0-icons__format.png",
+     "url": "https://github.com/ClaudiuJitea/NotePadLX/releases/download/plugins-2026.12.19/JSONViewer-2.2.1.0-icons__format.png",
      "sha256": "02d0ad12d4a7c015dc04860efdbb6e977a37e9ca4929ac95751ddd3d01a6d479"
     },
     {
      "path": "icons/icon.png",
-     "url": "https://github.com/ClaudiuJitea/NotePadLX/releases/download/v1.5/JSONViewer-2.2.1.0-icons__icon.png",
+     "url": "https://github.com/ClaudiuJitea/NotePadLX/releases/download/plugins-2026.12.19/JSONViewer-2.2.1.0-icons__icon.png",
      "sha256": "70b95d88440027a4fd0ed3c4c44386de60aa974cd82efc81a72316b5ca4ecc78"
     },
     {
      "path": "icons/refresh.png",
-     "url": "https://github.com/ClaudiuJitea/NotePadLX/releases/download/v1.5/JSONViewer-2.2.1.0-icons__refresh.png",
+     "url": "https://github.com/ClaudiuJitea/NotePadLX/releases/download/plugins-2026.12.19/JSONViewer-2.2.1.0-icons__refresh.png",
      "sha256": "7493574c7028c8292ba1bbe85ce729ed231fc7ab72467240180bf31ec028a3d0"
     },
     {
      "path": "icons/search.png",
-     "url": "https://github.com/ClaudiuJitea/NotePadLX/releases/download/v1.5/JSONViewer-2.2.1.0-icons__search.png",
+     "url": "https://github.com/ClaudiuJitea/NotePadLX/releases/download/plugins-2026.12.19/JSONViewer-2.2.1.0-icons__search.png",
      "sha256": "b39ff7fb640ee0411ae4bdd894753b9638f5fe987a1d3ab0d88b7740f008dfd1"
     },
     {
      "path": "icons/validate.png",
-     "url": "https://github.com/ClaudiuJitea/NotePadLX/releases/download/v1.5/JSONViewer-2.2.1.0-icons__validate.png",
+     "url": "https://github.com/ClaudiuJitea/NotePadLX/releases/download/plugins-2026.12.19/JSONViewer-2.2.1.0-icons__validate.png",
      "sha256": "472eb4a08792cf8cc840c8585867353b2dc4108b26145f4e7b9850a8c17e0d58"
     }
    ]
@@ -121,7 +121,7 @@
    "files": [
     {
      "path": "SurroundSelection.so",
-     "url": "https://github.com/ClaudiuJitea/NotePadLX/releases/download/v1.5/SurroundSelection-1.4.1-SurroundSelection.so",
+     "url": "https://github.com/ClaudiuJitea/NotePadLX/releases/download/plugins-2026.12.19/SurroundSelection-1.4.1-SurroundSelection.so",
      "sha256": "b644d61d7b74c6b789eb9d1ca60645d0b4f143b2955df2ea00abb6873aecd034"
     }
    ]
