@@ -142,6 +142,8 @@ not available for Linux" also lists the Notepad++ plugins not ported yet, with t
   file in the plugins config folder), message boxes, and `NPLX_PLUGIN_ENTRY_POINTS`.
 - `status.json`: the state of every plugin of the list (ported / planned / unsupported, with the reason);
   `tools/gen_status.py` writes it.
+- Build needs, besides those of NotePadLX: `zlib1g-dev libbrotli-dev libbz2-dev liblzma-dev libzstd-dev`
+  (CompressedFileViewer; the libraries themselves are loaded when used).
 - Build: `cmake -S PluginsNotePadLX -B build-plugins && cmake --build build-plugins -j2` puts each plugin in
   `build-plugins/plugins/<Folder>/`; `build-plugins/tests/tst_load` loads them all. Configure the main build with
   `-DNPLX_PORTS_DIR=$PWD/build-plugins/plugins` to build `tst_ports`, which runs the ports inside NotePadLX.
