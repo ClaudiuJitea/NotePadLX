@@ -1065,7 +1065,7 @@ class Console:
 		import codecs
 		import subprocess
 		out = {1: stdout or self, 2: stderr or stdout or self}
-		process = subprocess.Popen(_text(_bytes(command)), shell=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+		process = subprocess.Popen(_bytes(command), shell=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 		lines = _queue.SimpleQueue()  # written by this thread: the readers must not wait for the GUI
 
 		def read(stream, target):

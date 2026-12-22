@@ -8,6 +8,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
+#include <QCollator>
 #include <QTextBrowser>
 #include <QTextDocument>
 #include <QTextFrame>
@@ -14184,7 +14185,10 @@ for line in sys.stdin:
 		newDocument("zeta\n\xc3\xa9t\xc3\xa9\nEtc\nfin\n");
 		rectangle(0, 18);
 		QVERIFY(run("Sort ascending (locale)"));
-		QCOMPARE(content(), QByteArray("Etc\n\xc3\xa9t\xc3\xa9\nfin\nzeta\n"));
+		if (QCollator().compare(QString::fromUtf8("\u00e9t\u00e9"), QStringLiteral("fin")) < 0)
+			QCOMPARE(content(), QByteArray("Etc\n\xc3\xa9t\xc3\xa9\nfin\nzeta\n"));
+		else // the C locale (a build container) sorts by code point
+			QCOMPARE(content(), QByteArray("Etc\nfin\nzeta\n\xc3\xa9t\xc3\xa9\n"));
 
 		// numbers
 		newDocument("1.5\n2.25\n10  \n    \n");
