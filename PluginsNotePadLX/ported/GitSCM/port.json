@@ -2,7 +2,7 @@
   "upstream-name": "GitSCM",
   "folder-name": "GitSCM",
   "display-name": "Git SCM",
-  "version": "1.4.10.1",
+  "version": "1.4.10.1.1",
   "author": "Michael J. Vincent",
   "category": "Development",
   "stability": "Good",

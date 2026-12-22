@@ -52,6 +52,7 @@
 #include "DockingPanel.h"
 #include "FindReplaceDlg.h"
 #include "NppDarkMode.h"
+#include "NplxStyle.h"
 #include "Parameters.h"
 #include "PluginDockingQt.h"
 #include "preferenceDlg.h"
@@ -386,7 +387,7 @@ bool Notepad_plus::registerPluginPanel(const DockedWidgetData* pData)
 	p->_panel = new DockingPanel(p->_name, p->_dlgID, objectName, this);
 	p->_panel->setWidget(pData->hClient);
 	if ((pData->uMask & DWS_ICONTAB) && pData->pszIconTab && pData->pszIconTab[0])
-		p->_panel->setWindowIcon(QIcon(QString::fromUtf8(pData->pszIconTab)));
+		p->_panel->setWindowIcon(nplx::style::pluginIcon(QString::fromUtf8(pData->pszIconTab), false));
 	updatePluginPanelTitle(*p);
 
 	// the panels of a container share it as tabs, like upstream
@@ -500,7 +501,7 @@ void Notepad_plus::updatePluginToolbarIcons()
 			continue;
 		const QString& file = (isDark && !icon->_iconDarkMode.isEmpty()) ? icon->_iconDarkMode : icon->_icon;
 		if (!file.isEmpty())
-			action->setIcon(QIcon(file));
+			action->setIcon(nplx::style::pluginIcon(file, true));
 		action->setIconVisibleInMenu(false); // upstream menus have no icons
 	}
 }

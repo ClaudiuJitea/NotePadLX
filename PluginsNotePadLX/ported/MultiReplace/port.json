@@ -1,0 +1,12 @@
+{
+  "upstream-name": "MultiReplace",
+  "folder-name": "MultiReplace",
+  "display-name": "MultiReplace",
+  "version": "6.3.0.39",
+  "author": "Thomas Knoefel",
+  "category": "Search",
+  "stability": "Good",
+  "homepage": "https://github.com/daddel80/notepadpp-multireplace",
+  "upstream": "https://github.com/daddel80/notepadpp-multireplace",
+  "description": "Batch search and replace lists with CSV column tools, formulas (Lua, ExprTk), find in files and a results window"
+}

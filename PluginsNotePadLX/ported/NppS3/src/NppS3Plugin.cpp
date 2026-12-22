@@ -4,14 +4,15 @@
 // NPLX: upstream's NppS3Plugin.cpp on NotePadLX: the host is reached through the plugin kit (UTF-8/wchar_t messages),
 //       message boxes, file dialogs and the clipboard are Qt's; the config is <plugins config>/NppS3/ and the cache
 //       $XDG_CACHE_HOME/NppS3/Cache (upstream: %LOCALAPPDATA%\NppS3\Cache); paths use '/'. The menu is relabelled
-//       through its QActions; the toolbar button uses icons/toolbar.png (the Silk folder with an upload arrow,
-//       rendered once instead of drawn with GDI+ at run time). A listing that finishes after its tree node was
+//       through its QActions; the toolbar button and the tree use the plugin kit's line icons, in the colors of the
+//       theme. A listing that finishes after its tree node was
 //       removed is dropped (upstream's TreeView ignored a stale HTREEITEM).
 
 #include "NppS3Plugin.h"
 
 #include "Dialogs.h"
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 #include "plugin/Version.h"
 #include "security/CredentialStore.h"
 #include "ui/ErrorText.h"
@@ -100,11 +101,7 @@ void NppS3Plugin::OnToolbarModification()
 {
     if (m_showPanelCmdId == 0)
         return;
-    static const std::string icon = PluginDir() + "/icons/toolbar.png";
-    static const std::string iconDark = PluginDir() + "/icons/toolbar_dark.png";
-    toolbarIconsWithDarkMode icons{ nullptr, icon.c_str(), iconDark.c_str() };
-    nplx::host().npp(NPPM_ADDTOOLBARICON_FORDARKMODE, static_cast<WPARAM>(m_showPanelCmdId),
-                     reinterpret_cast<LPARAM>(&icons));
+    nplx::addToolbarIcon(m_showPanelCmdId, QStringLiteral("cloud_up"));
 }
 
 void NppS3Plugin::OnReady()

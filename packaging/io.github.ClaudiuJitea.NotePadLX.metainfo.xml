@@ -36,6 +36,11 @@
     <binary>notepadlx</binary>
   </provides>
   <releases>
+    <release version="1.7" date="2026-12-22">
+      <description>
+        <p>The icons of the plugins follow the theme of the app: toolbar buttons, panel tabs, panel buttons and trees are drawn as line icons in the colors of the light or dark interface, and change with it. Nine more plugins ported, 171 in all: Python Script, NppFTP, MultiReplace, Columns++, TreeSitter, GraphBuilder, LogRAM, JsMapParser and CalcStudio. JSON Tools has its RemesPath queries.</p>
+      </description>
+    </release>
     <release version="1.6" date="2026-12-22">
       <description>
         <p>162 plugins ported to Linux, installable from Plugins Admin, among them ComparePlus, CSV Lint, JSON Tools, HEX-Editor, NppExec, DSpellCheck and XML Tools. A tidier tab bar: even spacing, separators, and the close and pin buttons on the tab under the mouse. Files in single-byte character sets keep every byte when saved, also the bytes the character set leaves undefined. Fixed a crash after a plugin window with its own editor was closed.</p>

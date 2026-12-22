@@ -20,6 +20,7 @@
 //       when Notepad++ gives no name).
 
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 
 #include "MarkdownTableCore.h"
 #include "AutoFormatCoordinator.h"
@@ -499,33 +500,6 @@ void updateNotepadPluginMenu()
 		}
 }
 
-std::uint32_t argb(unsigned char alpha, unsigned char red, unsigned char green, unsigned char blue)
-{
-	return (static_cast<std::uint32_t>(alpha) << 24) |
-		(static_cast<std::uint32_t>(red) << 16) |
-		(static_cast<std::uint32_t>(green) << 8) |
-		static_cast<std::uint32_t>(blue);
-}
-
-void setIconPixel(std::uint32_t *pixels, int x, int y, std::uint32_t color)
-{
-	if (!pixels || x < 0 || x >= 16 || y < 0 || y >= 16)
-		return;
-	pixels[y * 16 + x] = color;
-}
-
-void drawIconHorizontalLine(std::uint32_t *pixels, int x1, int x2, int y, std::uint32_t color)
-{
-	for (int x = x1; x <= x2; ++x)
-		setIconPixel(pixels, x, y, color);
-}
-
-void drawIconVerticalLine(std::uint32_t *pixels, int x, int y1, int y2, std::uint32_t color)
-{
-	for (int y = y1; y <= y2; ++y)
-		setIconPixel(pixels, x, y, color);
-}
-
 enum class ToolbarIconKind
 {
 	TableFitWidth,
@@ -550,289 +524,14 @@ enum class ToolbarIconKind
 	TableInsertTable
 };
 
-void clearIcon(std::uint32_t *pixels)
+// NPLX: the line icons of NplxIcons.h (upstream: 16x16 drawings)
+std::string createToolbarImage(ToolbarIconKind kind, bool darkMode)
 {
-	for (int y = 0; y < 16; ++y)
-		for (int x = 0; x < 16; ++x)
-			pixels[y * 16 + x] = argb(0, 0, 0, 0);
+	static const char* const names[] = { "table_fit", "table_fit", "table_align", "table_auto_align", "table_next", "table_prev", "row_insert", "row_delete",
+		"column_insert", "column_delete", "column_narrow", "column_widen", "row_up", "row_down", "column_left", "column_right", "sort_asc", "sort_desc",
+		"table_convert", "table_insert" }; // in the order of ToolbarIconKind
+	return nplx::iconFile(QLatin1String(names[static_cast<std::size_t>(kind)]), darkMode);
 }
-
-void drawMdBadge(std::uint32_t *pixels, std::uint32_t color)
-{
-	drawIconVerticalLine(pixels, 1, 1, 5, color);
-	drawIconVerticalLine(pixels, 5, 1, 5, color);
-	setIconPixel(pixels, 2, 2, color);
-	setIconPixel(pixels, 3, 3, color);
-	setIconPixel(pixels, 4, 2, color);
-
-	drawIconVerticalLine(pixels, 7, 1, 5, color);
-	drawIconHorizontalLine(pixels, 7, 10, 1, color);
-	drawIconHorizontalLine(pixels, 7, 10, 5, color);
-	drawIconVerticalLine(pixels, 11, 2, 4, color);
-}
-
-void drawMiniTable(std::uint32_t *pixels, std::uint32_t grid, std::uint32_t muted)
-{
-	drawIconHorizontalLine(pixels, 1, 14, 8, grid);
-	drawIconHorizontalLine(pixels, 1, 14, 11, muted);
-	drawIconHorizontalLine(pixels, 1, 14, 14, grid);
-	drawIconVerticalLine(pixels, 1, 8, 14, grid);
-	drawIconVerticalLine(pixels, 7, 8, 14, muted);
-	drawIconVerticalLine(pixels, 14, 8, 14, grid);
-}
-
-void drawAlignRows(std::uint32_t *pixels, std::uint32_t accent)
-{
-	drawIconHorizontalLine(pixels, 3, 12, 9, accent);
-	drawIconHorizontalLine(pixels, 3, 12, 10, accent);
-	drawIconHorizontalLine(pixels, 3, 12, 12, accent);
-	drawIconHorizontalLine(pixels, 3, 12, 13, accent);
-}
-
-void drawFitWidthArrows(std::uint32_t *pixels, std::uint32_t accent)
-{
-	drawIconHorizontalLine(pixels, 4, 11, 4, accent);
-	drawIconHorizontalLine(pixels, 4, 11, 5, accent);
-	drawIconVerticalLine(pixels, 2, 3, 5, accent);
-	drawIconVerticalLine(pixels, 13, 3, 5, accent);
-	setIconPixel(pixels, 3, 4, accent);
-	setIconPixel(pixels, 4, 3, accent);
-	setIconPixel(pixels, 4, 5, accent);
-	setIconPixel(pixels, 12, 4, accent);
-	setIconPixel(pixels, 11, 3, accent);
-	setIconPixel(pixels, 11, 5, accent);
-}
-
-void drawAutoCorner(std::uint32_t *pixels, std::uint32_t accent)
-{
-	drawIconHorizontalLine(pixels, 10, 13, 1, accent);
-	drawIconVerticalLine(pixels, 13, 1, 4, accent);
-	setIconPixel(pixels, 12, 5, accent);
-	setIconPixel(pixels, 11, 4, accent);
-	setIconPixel(pixels, 10, 4, accent);
-	setIconPixel(pixels, 10, 5, accent);
-}
-
-void drawColumnResizeArrows(std::uint32_t *pixels, std::uint32_t accent, bool widen)
-{
-	drawIconHorizontalLine(pixels, 2, 6, 4, accent);
-	drawIconHorizontalLine(pixels, 9, 13, 4, accent);
-	if (widen)
-	{
-		setIconPixel(pixels, 3, 3, accent);
-		setIconPixel(pixels, 3, 5, accent);
-		setIconPixel(pixels, 12, 3, accent);
-		setIconPixel(pixels, 12, 5, accent);
-	}
-	else
-	{
-		setIconPixel(pixels, 5, 3, accent);
-		setIconPixel(pixels, 5, 5, accent);
-		setIconPixel(pixels, 10, 3, accent);
-		setIconPixel(pixels, 10, 5, accent);
-	}
-}
-
-void drawIconPlus(std::uint32_t *pixels, int x, int y, std::uint32_t color)
-{
-	drawIconHorizontalLine(pixels, x - 2, x + 2, y, color);
-	drawIconVerticalLine(pixels, x, y - 2, y + 2, color);
-}
-
-void drawIconMinus(std::uint32_t *pixels, int x, int y, std::uint32_t color)
-{
-	drawIconHorizontalLine(pixels, x - 2, x + 2, y, color);
-}
-
-void drawArrowRight(std::uint32_t *pixels, int x1, int x2, int y, std::uint32_t color)
-{
-	drawIconHorizontalLine(pixels, x1, x2, y, color);
-	setIconPixel(pixels, x2 - 1, y - 1, color);
-	setIconPixel(pixels, x2 - 2, y - 2, color);
-	setIconPixel(pixels, x2 - 1, y + 1, color);
-	setIconPixel(pixels, x2 - 2, y + 2, color);
-}
-
-void drawArrowLeft(std::uint32_t *pixels, int x1, int x2, int y, std::uint32_t color)
-{
-	drawIconHorizontalLine(pixels, x1, x2, y, color);
-	setIconPixel(pixels, x1 + 1, y - 1, color);
-	setIconPixel(pixels, x1 + 2, y - 2, color);
-	setIconPixel(pixels, x1 + 1, y + 1, color);
-	setIconPixel(pixels, x1 + 2, y + 2, color);
-}
-
-void drawArrowDown(std::uint32_t *pixels, int x, int y1, int y2, std::uint32_t color)
-{
-	drawIconVerticalLine(pixels, x, y1, y2, color);
-	setIconPixel(pixels, x - 1, y2 - 1, color);
-	setIconPixel(pixels, x - 2, y2 - 2, color);
-	setIconPixel(pixels, x + 1, y2 - 1, color);
-	setIconPixel(pixels, x + 2, y2 - 2, color);
-}
-
-void drawArrowUp(std::uint32_t *pixels, int x, int y1, int y2, std::uint32_t color)
-{
-	drawIconVerticalLine(pixels, x, y1, y2, color);
-	setIconPixel(pixels, x - 1, y1 + 1, color);
-	setIconPixel(pixels, x - 2, y1 + 2, color);
-	setIconPixel(pixels, x + 1, y1 + 1, color);
-	setIconPixel(pixels, x + 2, y1 + 2, color);
-}
-
-void drawHighlightedRow(std::uint32_t *pixels, std::uint32_t color)
-{
-	drawIconHorizontalLine(pixels, 2, 13, 11, color);
-	drawIconHorizontalLine(pixels, 2, 13, 12, color);
-}
-
-void drawHighlightedColumn(std::uint32_t *pixels, std::uint32_t color)
-{
-	drawIconVerticalLine(pixels, 7, 9, 13, color);
-	drawIconVerticalLine(pixels, 8, 9, 13, color);
-}
-
-void drawSortBars(std::uint32_t *pixels, std::uint32_t color, bool descending)
-{
-	const int widths[3] = { 4, 6, 8 };
-	for (int row = 0; row < 3; ++row)
-	{
-		const int width = descending ? widths[2 - row] : widths[row];
-		const int y = 3 + row * 3;
-		drawIconHorizontalLine(pixels, 2, 2 + width, y, color);
-		drawIconHorizontalLine(pixels, 2, 2 + width, y + 1, color);
-	}
-	if (descending)
-		drawArrowDown(pixels, 13, 2, 11, color);
-	else
-		drawArrowUp(pixels, 13, 2, 11, color);
-}
-
-void drawDelimitedDots(std::uint32_t *pixels, std::uint32_t color)
-{
-	for (int y = 2; y <= 5; y += 3)
-	{
-		setIconPixel(pixels, 2, y, color);
-		setIconPixel(pixels, 5, y, color);
-		setIconPixel(pixels, 8, y, color);
-	}
-	drawArrowRight(pixels, 9, 13, 4, color);
-}
-
-void drawMarkdownToolbarIcon(std::uint32_t *pixels, bool darkMode, ToolbarIconKind kind)
-{
-	const std::uint32_t grid = darkMode ? argb(255, 248, 250, 252) : argb(255, 12, 18, 28);
-	const std::uint32_t muted = darkMode ? argb(255, 190, 202, 216) : argb(255, 74, 85, 104);
-	const std::uint32_t fitAccent = darkMode ? argb(255, 255, 82, 82) : argb(255, 232, 0, 32);
-	const std::uint32_t alignAccent = darkMode ? argb(255, 64, 176, 255) : argb(255, 0, 88, 255);
-	const std::uint32_t editAccent = darkMode ? argb(255, 74, 222, 128) : argb(255, 22, 163, 74);
-
-	clearIcon(pixels);
-	if (kind == ToolbarIconKind::TableFitWidth || kind == ToolbarIconKind::TableAutoFitWidth)
-	{
-		drawMdBadge(pixels, grid);
-		drawMiniTable(pixels, grid, muted);
-		drawFitWidthArrows(pixels, fitAccent);
-		if (kind == ToolbarIconKind::TableAutoFitWidth)
-			drawAutoCorner(pixels, alignAccent);
-	}
-	else if (kind == ToolbarIconKind::TableAlign || kind == ToolbarIconKind::TableAutoAlign)
-	{
-		drawMdBadge(pixels, grid);
-		drawMiniTable(pixels, grid, muted);
-		drawAlignRows(pixels, alignAccent);
-		if (kind == ToolbarIconKind::TableAutoAlign)
-			drawAutoCorner(pixels, fitAccent);
-	}
-	else if (kind == ToolbarIconKind::TableNextCell || kind == ToolbarIconKind::TablePreviousCell)
-	{
-		drawMdBadge(pixels, grid);
-		drawMiniTable(pixels, grid, muted);
-		if (kind == ToolbarIconKind::TableNextCell)
-			drawArrowRight(pixels, 3, 12, 4, editAccent);
-		else
-			drawArrowLeft(pixels, 3, 12, 4, editAccent);
-	}
-	else if (kind == ToolbarIconKind::TableInsertRow || kind == ToolbarIconKind::TableDeleteRow)
-	{
-		drawMdBadge(pixels, grid);
-		drawMiniTable(pixels, grid, muted);
-		drawHighlightedRow(pixels, editAccent);
-		if (kind == ToolbarIconKind::TableInsertRow)
-			drawIconPlus(pixels, 12, 4, editAccent);
-		else
-			drawIconMinus(pixels, 12, 4, fitAccent);
-	}
-	else if (kind == ToolbarIconKind::TableInsertColumn || kind == ToolbarIconKind::TableDeleteColumn)
-	{
-		drawMdBadge(pixels, grid);
-		drawMiniTable(pixels, grid, muted);
-		drawHighlightedColumn(pixels, editAccent);
-		if (kind == ToolbarIconKind::TableInsertColumn)
-			drawIconPlus(pixels, 12, 4, editAccent);
-		else
-			drawIconMinus(pixels, 12, 4, fitAccent);
-	}
-	else if (kind == ToolbarIconKind::TableNarrowColumn || kind == ToolbarIconKind::TableWidenColumn)
-	{
-		drawMdBadge(pixels, grid);
-		drawMiniTable(pixels, grid, muted);
-		drawColumnResizeArrows(pixels, fitAccent, kind == ToolbarIconKind::TableWidenColumn);
-	}
-	else if (kind == ToolbarIconKind::TableMoveRowUp || kind == ToolbarIconKind::TableMoveRowDown)
-	{
-		drawMdBadge(pixels, grid);
-		drawMiniTable(pixels, grid, muted);
-		drawHighlightedRow(pixels, muted);
-		if (kind == ToolbarIconKind::TableMoveRowUp)
-			drawArrowUp(pixels, 12, 2, 6, editAccent);
-		else
-			drawArrowDown(pixels, 12, 2, 6, editAccent);
-	}
-	else if (kind == ToolbarIconKind::TableMoveColumnLeft || kind == ToolbarIconKind::TableMoveColumnRight)
-	{
-		drawMdBadge(pixels, grid);
-		drawMiniTable(pixels, grid, muted);
-		drawHighlightedColumn(pixels, muted);
-		if (kind == ToolbarIconKind::TableMoveColumnLeft)
-			drawArrowLeft(pixels, 3, 12, 4, editAccent);
-		else
-			drawArrowRight(pixels, 3, 12, 4, editAccent);
-	}
-	else if (kind == ToolbarIconKind::TableSortAscending || kind == ToolbarIconKind::TableSortDescending)
-	{
-		drawSortBars(pixels, alignAccent, kind == ToolbarIconKind::TableSortDescending);
-	}
-	else if (kind == ToolbarIconKind::TableConvertDelimited)
-	{
-		drawDelimitedDots(pixels, alignAccent);
-		drawMiniTable(pixels, grid, muted);
-	}
-	else if (kind == ToolbarIconKind::TableInsertTable)
-	{
-		drawMdBadge(pixels, grid);
-		drawMiniTable(pixels, grid, muted);
-		drawIconPlus(pixels, 12, 4, editAccent);
-	}
-}
-
-// NPLX: the 16x16 drawing as a PNG file (upstream: a DIB section and icons)
-std::string createToolbarImage(ToolbarIconKind kind, bool darkMode, std::size_t commandIndex)
-{
-	QImage image(16, 16, QImage::Format_ARGB32);
-	drawMarkdownToolbarIcon(reinterpret_cast<std::uint32_t *>(image.bits()), darkMode, kind);
-	const QString dir = QString::fromStdString(nplx::host().pluginsConfigDir()) + QStringLiteral("/MarkdownTableEditor");
-	QDir().mkpath(dir);
-	const QString path = dir + QStringLiteral("/toolbar-%1%2.png").arg(commandIndex).arg(darkMode ? QStringLiteral("-dark") : QString());
-	if (!image.scaled(32, 32, Qt::IgnoreAspectRatio, Qt::FastTransformation).save(path, "PNG"))
-		return std::string();
-	return path.toStdString();
-}
-
-
-
-
-
 
 ToolbarIconKind toolbarIconKindForCommand(std::size_t commandIndex)
 {
@@ -919,9 +618,9 @@ bool ensureCommandToolbarIconHandles(std::size_t commandIndex)
 	std::string &image = g_runtime.toolbarImages[commandIndex];
 	std::string &dark = g_runtime.toolbarDarkImages[commandIndex];
 	if (image.empty())
-		image = createToolbarImage(toolbarIconKindForCommand(commandIndex), false, commandIndex);
+		image = createToolbarImage(toolbarIconKindForCommand(commandIndex), false);
 	if (dark.empty())
-		dark = createToolbarImage(toolbarIconKindForCommand(commandIndex), true, commandIndex);
+		dark = createToolbarImage(toolbarIconKindForCommand(commandIndex), true);
 	return !image.empty() && !dark.empty();
 }
 

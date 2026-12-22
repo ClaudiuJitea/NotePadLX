@@ -1,7 +1,2 @@
 nplx_add_port(GitSCM GitSCM.cpp)
 target_link_libraries(GitSCM PRIVATE ${CMAKE_DL_LIBS})
-file(GLOB _gitscm_icons ${CMAKE_CURRENT_SOURCE_DIR}/icons/*.png)
-foreach(f ${_gitscm_icons})
-    get_filename_component(fn ${f} NAME)
-    configure_file(${f} ${NPLX_PORTS_OUTPUT_DIR}/GitSCM/icons/${fn} COPYONLY)
-endforeach()

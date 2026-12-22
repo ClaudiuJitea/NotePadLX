@@ -1,0 +1,88 @@
+﻿// This file is part of the MultiReplace plugin for Notepad++.
+// Copyright (C) 2025 Thomas Knoefel
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+#pragma once
+
+#include <string>
+#include <vector>
+
+namespace StringUtils {
+
+    // ---- String helpers extracted from MultiReplacePanel ----
+    // Wrap value in double quotes; escape ", \r, \n, \\ so the result
+    // round-trips through unescapeQuoted. Used by the INI cache, the
+    // settings block of MR list files, and the body of CSV cells.
+    std::wstring escapeQuoted(const std::wstring& value);
+
+    // Inverse of escapeQuoted. Tolerates unquoted input (returns as-is).
+    std::wstring unescapeQuoted(const std::wstring& value);
+
+    // Lighter variant: wraps in quotes and doubles up embedded quotes,
+    // but does NOT escape \r, \n, \\. Used for editor exports where
+    // newlines must remain real newlines.
+    std::wstring quoteField(const std::wstring& value);
+
+    // RFC 4180 cell encode: quote ONLY when needed (the value contains the
+    // active delimiter, a quote, CR, or LF); double embedded quotes; no
+    // backslash escaping (a backslash stays literal). Newlines are emitted
+    // verbatim inside the quotes. Used by the plain "CSV (Excel)" dialect.
+    std::wstring rfcQuote(const std::wstring& value, wchar_t delimiter = L',');
+
+    // RFC 4180 cell decode: inverse of rfcQuote. A fully quoted cell has
+    // its surrounding quotes removed and "" folded to "; an unquoted cell
+    // is returned verbatim. No backslash handling.
+    std::wstring rfcUnquote(const std::wstring& value);
+
+    // Newline bridge for the plain "CSV (Excel)" dialect. MR keeps line
+    // breaks as CRLF internally; plain CSV stores bare LF (Excel). Exact
+    // inverses for the CRLF case:
+    //   toCrlf  (read):      bare \n -> \r\n ; \r\n stays ; lone \r stays
+    //   forPlainCsv (write): \r\n -> bare \n ; lone \n -> literal "\n" ;
+    //                        lone \r stays
+    // A lone \n can only enter by direct paste (never from an Excel load),
+    // so on write it is literalized so it cannot split a CSV row.
+    std::wstring newlinesToCRLF(const std::wstring& value);
+    std::wstring newlinesForPlainCSV(const std::wstring& value);
+
+    std::wstring trim(const std::wstring& str);
+
+    // Split a file filter into patterns. Semicolon is the ONLY separator,
+    // so patterns may contain spaces ("my report.txt"); whitespace around
+    // separators is trimmed, empty patterns dropped. Shared by the Files
+    // filter (HiddenSciGuard::parseFilter) and the open-docs filter
+    // (MultiReplace::matchesDocFilter) so both dialects stay identical.
+    std::vector<std::wstring> splitFilterPatterns(const std::wstring& filter);
+
+    // Escape control characters for debug display (makes \n, \r, \t visible)
+    std::string escapeControlChars(const std::string& input);
+
+    // ---- Unicode-aware string operations ----
+    // Convert UTF-8 string to lowercase using Windows locale-aware API
+    // Correctly handles: German ß/ẞ, French É→é, Turkish İ→i, etc.
+    std::string toLowerUTF8(const std::string& utf8Str);
+
+    // ---- Locale-aware number formatting ----
+    // Format number with locale-specific thousand separator (e.g., 1,234 or 1.234)
+    std::wstring formatNumber(size_t number);
+
+    // ---- Template helpers (moved from MultiReplacePanel) ----
+    // Replace all occurrences of a placeholder variable in a template string
+    std::wstring replaceTemplateVar(const std::wstring& tmpl, const std::wstring& var, const std::wstring& value);
+
+    // Translate simple escape sequences (\t, \n, \r, \\) in a template string
+    std::wstring processTemplateEscapes(const std::wstring& tmpl);
+
+} // namespace StringUtils

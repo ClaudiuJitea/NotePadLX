@@ -43,6 +43,7 @@
 #include <QWidget>
 
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 
 #include "Tools.h"
 #include "Strings.h"
@@ -4944,23 +4945,10 @@ void checkCmdLine()
 }
 
 
-// NPLX: the toolbar icons are image files next to ComparePlus.so: icons/Fluent/<name>Fluent.ico and
-// icons/FluentDM/<name>FluentDM.ico (upstream's resources; the Standard 16x16 bitmaps are not used)
-void addToolbarIcon(toolbarIconsWithDarkMode& tb, int cmd, const char* name)
+// NPLX: the line icons of NplxIcons.h (upstream: its Standard and Fluent resources)
+void addToolbarIcon(toolbarIconsWithDarkMode&, int cmd, const char* name)
 {
-	static std::vector<std::unique_ptr<std::string>> toolbarIconFiles;
-
-	const std::string dir = WCtoMB(getPluginDir().c_str()) + "/icons/";
-
-	toolbarIconFiles.push_back(std::make_unique<std::string>(dir + "Fluent/" + name + "Fluent.ico"));
-	tb.hToolbarIcon = toolbarIconFiles.back()->c_str();
-
-	toolbarIconFiles.push_back(std::make_unique<std::string>(dir + "FluentDM/" + name + "FluentDM.ico"));
-	tb.hToolbarIconDarkMode = toolbarIconFiles.back()->c_str();
-
-	tb.hToolbarBmp = nullptr;
-
-	nplx::host().npp(NPPM_ADDTOOLBARICON_FORDARKMODE, (WPARAM)funcItem[cmd]._cmdID, (LPARAM)&tb);
+	nplx::addToolbarIcon(funcItem[cmd]._cmdID, QString::fromLatin1(name));
 }
 
 
@@ -4974,33 +4962,33 @@ void onToolBarReady()
 		return;
 
 	if (Settings.SetAsFirstTB)
-		addToolbarIcon(tbSetFirst, CMD_SET_FIRST, isRTLwindow() ? "FirstToCompareRTL" : "FirstToCompare");
+		addToolbarIcon(tbSetFirst, CMD_SET_FIRST, "compare_first");
 
 	if (Settings.CompareTB)
-		addToolbarIcon(tbCompare, CMD_COMPARE, "Compare");
+		addToolbarIcon(tbCompare, CMD_COMPARE, "compare");
 
 	if (Settings.CompareSelTB)
-		addToolbarIcon(tbCompareSel, CMD_COMPARE_SEL, "CompareLines");
+		addToolbarIcon(tbCompareSel, CMD_COMPARE_SEL, "compare_lines");
 
 	if (Settings.ClearCompareTB)
-		addToolbarIcon(tbClearCompare, CMD_CLEAR_ACTIVE, "ClearCompare");
+		addToolbarIcon(tbClearCompare, CMD_CLEAR_ACTIVE, "compare_clear");
 
 	if (Settings.NavigationTB)
 	{
-		addToolbarIcon(tbFirst, CMD_FIRST, "First");
-		addToolbarIcon(tbPrev, CMD_PREV, "Previous");
-		addToolbarIcon(tbNext, CMD_NEXT, "Next");
-		addToolbarIcon(tbLast, CMD_LAST, "Last");
+		addToolbarIcon(tbFirst, CMD_FIRST, "first");
+		addToolbarIcon(tbPrev, CMD_PREV, "prev");
+		addToolbarIcon(tbNext, CMD_NEXT, "next");
+		addToolbarIcon(tbLast, CMD_LAST, "last");
 	}
 
 	if (Settings.CompareOptsTB)
-		addToolbarIcon(tbCompareOpts, CMD_COMPARE_OPTIONS, "CompareOpts");
+		addToolbarIcon(tbCompareOpts, CMD_COMPARE_OPTIONS, "options");
 
 	if (Settings.DiffsFilterTB)
-		addToolbarIcon(tbDiffsFilters, CMD_DIFFS_VISUAL_FILTERS, "DiffsFilters");
+		addToolbarIcon(tbDiffsFilters, CMD_DIFFS_VISUAL_FILTERS, "filter");
 
 	if (Settings.NavBarTB)
-		addToolbarIcon(tbNavBar, CMD_NAV_BAR, "NavBar");
+		addToolbarIcon(tbNavBar, CMD_NAV_BAR, "nav_bar");
 }
 
 

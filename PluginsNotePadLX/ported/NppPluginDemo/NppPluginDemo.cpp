@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 #include "PluginDockingQt.h"
 
 namespace
@@ -365,10 +366,7 @@ namespace
 		{
 			case NPPN_TBMODIFICATION:
 			{
-				static const std::string icon = pluginDir() + "/smiley.png";
-				static const std::string iconDark = pluginDir() + "/smiley-dark.png";
-				toolbarIconsWithDarkMode tbIcons{ nullptr, icon.c_str(), iconDark.c_str() };
-				nplx::host().npp(NPPM_ADDTOOLBARICON_FORDARKMODE, funcItem[1]._cmdID, reinterpret_cast<LPARAM>(&tbIcons));
+				nplx::addToolbarIcon(funcItem[1]._cmdID, QStringLiteral("smiley"));
 				break;
 			}
 			case NPPN_READY:

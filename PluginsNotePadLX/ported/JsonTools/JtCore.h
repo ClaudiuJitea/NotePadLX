@@ -100,6 +100,13 @@ using JNodePtr = std::shared_ptr<JNode>;
 class JNode
 {
 public:
+	JNode() = default;
+	JNode(const JNode&) = default;
+	JNode& operator=(const JNode&) = default;
+	virtual ~JNode() = default;
+	// 0 for JSON; the nodes of a RemesPath query (JtRemesPath.h) have a kind of their own
+	virtual int kind() const { return 0; }
+
 	Dtype type = Dtype::NULL_;
 	int position = 0;
 	bool boolValue = false;
@@ -151,7 +158,7 @@ public:
 	bool containsPosition(int pos) const;
 	QString pathToPosition(int pos, KeyStyle style = KeyStyle::Python, QChar separator = DEFAULT_PATH_SEPARATOR); // throws std::invalid_argument
 
-	JNodePtr copy() const;
+	virtual JNodePtr copy() const;
 	bool equals(const JNode& other) const; // throws std::invalid_argument when the types cannot be compared
 
 	// the helpers of the formatters (internal)
@@ -175,6 +182,7 @@ private:
 // line break of pretty-printed JSON and of comments (upstream: JNode.NL = "\r\n")
 void setNewLine(const QString& nl);
 const QString& newLine();
+const QString& newLine();
 
 QString strToString(const QString& s, bool quoted);
 QString doubleToString(double d);
@@ -184,6 +192,10 @@ void throwIfPathSeparatorInvalid(QChar sep);
 int extraUtf8Bytes(QChar c);
 int extraUtf8BytesBetween(const QString& s, int start, int end);
 int endOfPreviousLine(const QString& inp, int ii, int start);
+// how .NET sorts strings: in the order of the user's language
+int compareStrings(const QString& a, const QString& b);
+QString unquotedStartPattern(); // the characters that a JSON5 unquoted key can start with
+QString unescapeUnquotedKey(const QString& s);
 // C#'s double.Parse(s, invariant) (NumberStyles.Float | AllowThousands)
 std::optional<double> parseDotNetDouble(const QString& s, bool* overflow = nullptr);
 

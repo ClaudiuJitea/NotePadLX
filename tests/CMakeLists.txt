@@ -183,6 +183,8 @@ set(NPLX_PORTS_DIR "" CACHE PATH "A PluginsNotePadLX build's plugins folder, for
 if(NPLX_PORTS_DIR)
     add_executable(tst_ports tst_ports.cpp)
     set_target_properties(tst_ports PROPERTIES AUTOMOC ON)
+    # one large file of tests: optimizing it only makes the build slow
+    target_compile_options(tst_ports PRIVATE -O0 -g0)
     target_compile_definitions(tst_ports PRIVATE NPLX_TEST_SOURCE_DATA_DIR="${PROJECT_SOURCE_DIR}/data"
         NPLX_PORTS_DIR="${NPLX_PORTS_DIR}")
     target_link_libraries(tst_ports PRIVATE nplx_ui Qt6::Test Qt6::Network)

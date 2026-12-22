@@ -178,6 +178,16 @@ namespace
 		g_statusShown = !message.isEmpty();
 	}
 
+	// NPLX: the text upstream leaves in the status bar (" - ", again at every move of the caret) is replaced by the language
+	void showLanguage()
+	{
+		int type = 0;
+		nplx::host().npp(NPPM_GETCURRENTLANGTYPE, 0, reinterpret_cast<LPARAM>(&type));
+		char text[512] = {};
+		nplx::host().npp(NPPM_GETLANGUAGEDESC_UTF8, static_cast<WPARAM>(type), reinterpret_cast<LPARAM>(text));
+		nplx::host().setStatus(text);
+	}
+
 	// the message of the error at the caret, in the status bar
 	void showTooltip(const QString& message = QString())
 	{
@@ -187,7 +197,10 @@ namespace
 		else if (!message.isEmpty())
 			status(message);
 		else if (g_statusShown)
-			status(QStringLiteral(" - "));
+		{
+			g_statusShown = false;
+			showLanguage();
+		}
 	}
 
 	void drawBoxes()
@@ -434,6 +447,7 @@ namespace
 		switch (n->nmhdr.code)
 		{
 			case NPPN_BUFFERACTIVATED:
+				g_statusShown = false; // the application has written the language
 				g_changed = true;
 				g_bufferChanged = g_run != nullptr;
 				check();

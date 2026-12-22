@@ -62,6 +62,10 @@ namespace nplx::style
 	// a toolbar icon: drawn with the style of setToolbarIconStyle (Preferences > Toolbar)
 	QIcon toolbarIcon(const QString& name);
 
+	// an icon a plugin gives as a file; those of the plugin kit are drawn for the current theme, like the ones above
+	// (toolbar: with the style of setToolbarIconStyle)
+	QIcon pluginIcon(const QString& file, bool toolbar);
+
 	// a document tab icon; the alternate set has coloured documents (Preferences > Tab Bar > Alternate icons)
 	QIcon tabIcon(const QString& name, bool alternate);
 

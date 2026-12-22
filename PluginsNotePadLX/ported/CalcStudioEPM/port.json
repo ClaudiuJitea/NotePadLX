@@ -1,0 +1,12 @@
+{
+  "upstream-name": "CalcStudio for Oracle EPM",
+  "folder-name": "CalcStudioEPM",
+  "display-name": "CalcStudio for Oracle EPM",
+  "version": "0.15.5",
+  "author": "Rafael Lorenzoni",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://github.com/rlorenzoni/CalcStudioEPM",
+  "upstream": "https://github.com/rlorenzoni/CalcStudioEPM",
+  "description": "Oracle EPM Cloud (Planning) Calculation Manager rules: pull, edit with completion and local validation, deploy and run"
+}

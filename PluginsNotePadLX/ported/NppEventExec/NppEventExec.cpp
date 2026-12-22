@@ -49,6 +49,7 @@
 #include <string>
 
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 
 namespace
 {
@@ -791,10 +792,9 @@ namespace
 
 	QIcon toolbarIcon(const char* name)
 	{
-		const QString dir = QString::fromStdString(pluginDir()) + QStringLiteral("/icons/");
-		QIcon icon(dir + QString::fromLatin1(name) + QStringLiteral(".png"));
-		icon.addFile(dir + QString::fromLatin1(name) + QStringLiteral("_disabled.png"), QSize(), QIcon::Disabled);
-		return icon;
+		const QLatin1String n(name);
+		return nplx::icon(n == QLatin1String("add") ? QStringLiteral("plus") : n == QLatin1String("remove") ? QStringLiteral("trash")
+			: n == QLatin1String("moveup") ? QStringLiteral("arrow_up") : n == QLatin1String("movedown") ? QStringLiteral("arrow_down") : QString(n));
 	}
 
 	class RulesDialog : public QDialog

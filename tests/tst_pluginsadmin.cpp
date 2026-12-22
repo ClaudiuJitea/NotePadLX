@@ -33,7 +33,7 @@ class TestPluginsAdmin : public QObject
 		const QString p = _tmp.filePath(QStringLiteral("srv/") + name);
 		QDir().mkpath(QFileInfo(p).absolutePath());
 		QFile f(p);
-		f.open(QIODevice::WriteOnly);
+		[[maybe_unused]] const bool opened = f.open(QIODevice::WriteOnly);
 		f.write(data);
 		return QUrl::fromLocalFile(p).toString();
 	}
@@ -53,7 +53,7 @@ class TestPluginsAdmin : public QObject
 		QJsonObject root{ { "version", 1 }, { "plugins", plugins },
 			{ "unsupported", QJsonArray{ QJsonObject{ { "display-name", "ActiveX Plugin" }, { "reason", "Windows COM" } } } } };
 		QFile f(_listPath);
-		f.open(QIODevice::WriteOnly | QIODevice::Truncate);
+		[[maybe_unused]] const bool opened = f.open(QIODevice::WriteOnly | QIODevice::Truncate);
 		f.write(QJsonDocument(root).toJson());
 	}
 

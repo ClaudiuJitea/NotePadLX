@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Graph Builder",
+  "folder-name": "GraphBuilder",
+  "display-name": "Graph Builder",
+  "version": "1.3.9",
+  "author": "Yuriy Pisarev",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://github.com/pisarev/graphbuilder-npp",
+  "upstream": "https://github.com/pisarev/graphbuilder-npp",
+  "description": "Plots the formula under the caret or the selection: roots, intersections, extrema, fits, a report into the editor"
+}

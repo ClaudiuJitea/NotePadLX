@@ -408,6 +408,6 @@ The storage implementation is isolated behind the `IObjectStorage` interface. Th
 
 GPL-3.0-or-later.
 
-Icons are from Mark James [Silk icon set](https://github.com/legacy-icons/famfamfam-silk?tab=License-1-ov-file) and are used under CC-BY 2.5.
+The icons are NotePadLX's own line icons, which follow the theme of the app.
 
 tinyxml2 and doctest are included under `third_party/` together with their respective license files.

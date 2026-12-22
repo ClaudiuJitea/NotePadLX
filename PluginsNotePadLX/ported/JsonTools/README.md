@@ -5,8 +5,10 @@ A C++/Qt rewrite of [JsonTools](https://github.com/molsonkiko/JsonToolsNppPlugin
 ported line by line. The port matches upstream's own tests for the linter (all 72 cases), paths, INI files and YAML.
 The only YAML differences are the cases upstream itself marks as known bugs.
 
-This is the first part of the rewrite. Still to come: RemesPath queries, JSON schema validation and generation,
-random JSON, sorting arrays, "Get JSON from files and APIs", "Regex search to JSON" and the test runner.
+RemesPath, the JSON schema tools, random JSON and the CSV conversion are ported too. They pass the 1569 cases taken
+from upstream's own test sources (`tests/cases.json`), which **Run tests** runs again on your machine. The
+[RemesPath documentation](https://github.com/molsonkiko/JsonToolsNppPlugin/blob/main/docs/RemesPath.md) of the original
+applies.
 
 ## Menu (Plugins › JsonTools)
 
@@ -22,10 +24,25 @@ random JSON, sorting arrays, "Get JSON from files and APIs", "Regex search to JS
   `JSON with comments`, ..., and the number of errors). It offers to show the errors.
 - **Open JSON tree viewer** (Ctrl+Alt+Shift+J): a panel with the document as a tree. Children are added when a node
   is opened. Selecting a node moves the caret there and shows its path. **Refresh** re-parses. The mode box parses
-  as JSON, JSON Lines or INI.
+  as JSON, JSON Lines, INI or plain text (REGEX mode).
+  - The box at the top takes a **RemesPath query**: Ctrl+Enter or **Submit query** runs it, and the tree shows the
+    result. A query with an assignment, such as `@[:].n = @ * 2`, changes the document. With remembered selections it
+    runs on each of them.
+  - **Save query result** opens the result in a new document. **Query to CSV** makes a table of it.
+    **Find/replace** writes find and replace queries for you.
+  - Keys: Enter or Space opens and closes a node, Ctrl+Up goes to its parent, Ctrl+Down to its last child, Escape
+    back to the text.
   - Right-click menu: value, key/index or path to the clipboard (JavaScript, Python, RemesPath or the
-    `path_separator` style); expand or collapse all subtrees; select this; select all children; make this visible.
+    `path_separator` style); expand or collapse all subtrees; select this; sort array; select all children; make this visible.
+- **Get JSON from files and APIs** (Ctrl+Alt+Shift+G): reads the JSON files of a folder that match the patterns, or
+  requests http/https addresses, and collects all of it in one JSON object. Nothing is sent before you press **Send
+  API requests**.
+- **Sort arrays:** by value, as text, by a key or index, by a query, or shuffled.
 - **Settings** (Ctrl+Alt+Shift+S): every setting of upstream, by category, with its description.
+- **Validate JSON against JSON schema**, **Generate schema from JSON**, **Generate random JSON from schema**.
+- **Validate files with JSON schema if name matches pattern:** opens `schemasToFnamePatterns.json`, which says which
+  schema checks which files when they are opened. It takes effect when it is saved.
+- **Run tests:** runs upstream's test cases and lists the results in a new document.
 - **About**.
 - **See most recent syntax errors in this file:** a panel with severity, description and position. Clicking a row
   goes to the error. Enter refreshes, Escape returns to the editor, and typing a letter jumps to the next error that
@@ -34,6 +51,8 @@ random JSON, sorting arrays, "Get JSON from files and APIs", "Regex search to JS
 - **Parse JSON Lines document**, **Array to JSON Lines**.
 - **Dump selected text as JSON string(s)**, **Dump JSON string(s) as raw text**.
 - **Open tree for INI file:** parses an INI file into the tree viewer. Pretty-printing it then rewrites the INI file.
+- **Regex search to JSON:** turns the matches of a regular expression, or a CSV document, into JSON in the tree.
+- **Get recent RemesPath queries:** opens the last 16 queries.
 
 The parser reads JSON, JSON5, JSON with comments, JSON Lines and much broken JSON. Each deviation is logged at the
 level of the specification that allows it: STRICT, OK, NAN_INF, JSONC, JSON5, BAD or FATAL. With `auto_validate`,
@@ -45,7 +64,9 @@ without edits.
 The settings file is `JsonTools/JsonTools.ini` in the plugins configuration folder, in upstream's format. It starts
 with `; JsonTools settings file`. There is one section per category; within each section the keys are sorted, and
 each key follows its description as `;` lines. Values are written as .NET writes them (`True`, `False`, enum names).
-The settings of the commands not yet ported are kept.
+
+The other files of that folder are upstream's too: `recentRemesPathQueries.json5`, `schemasToFnamePatterns.json`,
+`JsonTools directories visited.txt` and `JsonTools urls queried.txt`.
 
 ## Differences from the Windows plugin
 
@@ -56,3 +77,7 @@ The settings of the commands not yet ported are kept.
 - "Key/index to clipboard" and "Path to clipboard" in the tree's menu are submenus only.
 - Tree node images are drawn by the port. The default `tree_view_font_size` (7.8) keeps the desktop's font size.
 - No toolbar buttons (`toolbar_icons` is kept). English only. The About box is the shared NotePadLX one.
+- `schemasToFnamePatterns.json` is only written when it does not exist, and never rewritten at exit.
+- The results of "Get JSON from files and APIs" are shown in the same tree panel. A file that cannot be read is listed
+  with the errors. In a search pattern, both `/` and `\` stand for the `/` of Linux paths.
+- "Run tests" covers the engine, not upstream's user interface tests, benchmarks and tests that call APIs.

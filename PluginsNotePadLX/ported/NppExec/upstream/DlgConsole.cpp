@@ -17,6 +17,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "DlgConsole.h"
+#include "NplxIcons.h"
 #include "NppExec.h"
 #include "NppExecScriptEngine.h"
 #include "ChildProcess.h"
@@ -3211,18 +3212,13 @@ void ConsoleDlg::OnInitDialog(HWND hDlg)
   rect.right  = 0;
   rect.bottom = 0;
 
-  // NPLX: the dock's tab icon is an image file next to the plugin
+  // NPLX: the dock's tab icon is a line icon of NplxIcons.h
   static std::string s_title;
   static std::string s_icon;
   static std::string s_module;
   s_title = QString::fromWCharArray(CONSOLE_DLG_TITLE).toStdString();
   s_module = QString::fromWCharArray(PLUGIN_NAME_DLL).toStdString();
-  {
-    TCHAR szModule[FILEPATH_BUFSIZE];
-    ::GetModuleFileName((HMODULE) NppExec.m_hDllModule, szModule, FILEPATH_BUFSIZE - 1);
-    const QString dir = QFileInfo(QString::fromWCharArray(szModule)).absolutePath();
-    s_icon = QDir(dir).filePath(QStringLiteral("icons/ConsoleIcon.ico")).toStdString();
-  }
+  s_icon = nplx::iconFile(QStringLiteral("terminal"));
 
   int dlgId = N_SHOWCONSOLE;
   if ( NppExec.GetOptions().GetInt(OPTI_CONSOLE_VISIBLE) != CAdvOptDlg::CON_AUTO )

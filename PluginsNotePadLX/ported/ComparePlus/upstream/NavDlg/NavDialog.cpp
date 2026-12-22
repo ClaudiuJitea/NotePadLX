@@ -37,6 +37,7 @@
 #include <QWidget>
 
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 #include "PluginDockingQt.h"
 #include "NppHelpers.h"
 #include "Strings.h"
@@ -559,7 +560,7 @@ void NavDialog::doDialog()
 	static DockedWidgetData data;
 
 	header		= WCtoMB(Strings::get()["HDR_NAV_BAR"].c_str());
-	iconFile	= WCtoMB(getPluginDir().c_str()) + "/icons/Standard/CompareDocking.ico";
+	iconFile	= nplx::iconFile(QStringLiteral("nav_bar"));
 
 	m_widget = new NavWidget(*this);
 

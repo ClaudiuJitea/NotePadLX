@@ -48,6 +48,7 @@
 #include <string>
 
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 #include "PluginDockingQt.h"
 
 using nplx::host;
@@ -658,7 +659,7 @@ void ensurePanel()
 		return;
 	g_panel = new Panel;
 	static DockedWidgetData dock;
-	static const std::string tab = pluginDir() + "/VirtualTabGroups.png";
+	static const std::string tab = nplx::iconFile(QStringLiteral("tabs"));
 	dock.hClient = g_panel;
 	dock.pszName = kName;
 	dock.dlgID = 0;

@@ -54,6 +54,7 @@
 #include <string>
 
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 
 namespace
 {
@@ -1182,10 +1183,7 @@ namespace
 		{
 			case NPPN_TBMODIFICATION:
 			{
-				static const std::string icon = pluginDir() + "/toolbar_icon_chat_32x32.ico";
-				static const std::string iconDark = pluginDir() + "/toolbar_icon_chat_32x32_dm.ico";
-				toolbarIconsWithDarkMode tb{ nullptr, icon.c_str(), iconDark.c_str() };
-				host().npp(NPPM_ADDTOOLBARICON_FORDARKMODE, static_cast<WPARAM>(funcItem[CmdChatSettings]._cmdID), reinterpret_cast<LPARAM>(&tb));
+				nplx::addToolbarIcon(funcItem[CmdChatSettings]._cmdID, QStringLiteral("chat"));
 				break;
 			}
 			case NPPN_READY:

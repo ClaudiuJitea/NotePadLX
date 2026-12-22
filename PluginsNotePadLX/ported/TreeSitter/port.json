@@ -1,0 +1,12 @@
+{
+  "upstream-name": "TreeSitter",
+  "folder-name": "TreeSitter",
+  "display-name": "TreeSitter",
+  "version": "1.4.3",
+  "author": "Tuomas Hietanen",
+  "category": "Lexers",
+  "stability": "Good",
+  "homepage": "https://github.com/Thorium/NppTreeSitter/",
+  "upstream": "https://github.com/Thorium/NppTreeSitter/",
+  "description": "Syntax highlighting, code folding and syntax-aware commands (go to definition, expand selection) powered by tree-sitter grammars."
+}

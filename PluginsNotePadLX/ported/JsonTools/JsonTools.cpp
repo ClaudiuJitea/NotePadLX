@@ -3,12 +3,10 @@
 //
 // From JsonToolsNppPlugin: Main.cs (the commands, TryParseJson and the selection remembering), Utils/Settings.cs and
 // Utils/SettingsBase.cs (JsonTools/JsonTools.ini and its dialog), Utils/SelectionManager.cs, Forms/TreeViewer.cs and
-// Forms/ErrorForm.cs. The JSON model, parser and formatters are in JtCore.cpp.
+// Forms/ErrorForm.cs, FindReplaceForm.cs, JsonToCsvForm.cs, SortForm.cs, RegexSearchForm.cs and GrepperForm.cs. The JSON
+// model, parser and formatters are in JtCore.cpp, RemesPath in JtRemesPath.cpp and JtRemesFunctions.cpp, the schemas, random
+// JSON and tables in JtSchema.cpp, the file and API search in JtGrepper.cpp, "Run tests" in JtTests.cpp.
 //
-// NPLX: this is the first part of the rewrite. RemesPath queries (the query box of the tree viewer, "Get recent RemesPath
-//       queries"), "Get JSON from files and APIs", "Sort arrays", JSON schema validation and generation, random JSON,
-//       "Run tests" and "Regex search to JSON" are not ported yet, and their menu items are left out until they are.
-//       Their settings are kept in JsonTools.ini, as upstream writes them.
 // NPLX: documents are taken to be UTF-8 (the positions of the JSON nodes are UTF-8 byte offsets, as upstream).
 // NPLX: pretty-printed and dumped text uses the end of line of the document (upstream: always CRLF).
 // NPLX: one tree viewer panel; it shows the tree of the current file when that file has one, as upstream shows that
@@ -17,6 +15,14 @@
 //       clicking the item itself copies it in the key_style or path_separator style).
 // NPLX: the tree node images are drawn here (upstream ships its own bitmaps); tree_view_font_size 7.8 (the default)
 //       keeps the desktop's font size, other values set it.
+// NPLX: "View results in buffer" of "Get JSON from files and APIs" shows its tree in the same panel, as the tree of the new
+//       document; closing the form leaves it open. "Previously visited directories" and the queried URLs are saved when the
+//       form is closed, in upstream's files.
+// NPLX: schemasToFnamePatterns.json is read at start-up and when it is saved here, and only written when it does not exist
+//       (upstream also rewrites it at exit, without the entries it could not use). The patterns are PCRE regular
+//       expressions with a match limit, so upstream's emergency shut-off is not needed.
+// NPLX: a parse that was not asked for (auto_validate) leaves the result of a query in the tree.
+// NPLX: the "DSON" button of upstream's About box and the translation files are left out.
 // NPLX: the toolbar_icons setting is kept but adds no toolbar buttons (upstream's icons are not shipped).
 // NPLX: JsonTools.ini uses LF line breaks.
 
@@ -30,19 +36,25 @@
 #include <QDialog>
 #include <QDir>
 #include <QFile>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
+#include <QPlainTextEdit>
 #include <QPointer>
+#include <QProgressDialog>
 #include <QPushButton>
+#include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QScrollArea>
@@ -51,6 +63,8 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
+#include <dlfcn.h>
+
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -58,8 +72,9 @@
 #include <map>
 #include <unordered_map>
 
-#include "JtCore.h"
+#include "JtGrepper.h"
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 #include "PluginDockingQt.h"
 #include "nplx_port_info.h"
 
@@ -662,6 +677,9 @@ struct JsonFileInfo
 	bool usesSelections = false;
 	QString statusBarSection;
 	bool hasTree = false; // upstream: tv != null
+	QString query;          // what the query box and the tree of this file show
+	JNodePtr queryResult;
+	QString validatingSchema; // filenameOfMostRecentValidatingSchema
 };
 
 std::map<QString, JsonFileInfo> g_infos;
@@ -694,6 +712,8 @@ void reloadErrorFormIfOpen(const QString& fname, bool suppressIfNotVisible);
 void treeDocumentParsed(const JsonFileInfo& info, DocumentType t);
 
 // SetStatusBarSection
+bool isGrepperFile(const QString& fname);
+
 void setStatusBarSection(ParserState state, const QString& fname, JsonFileInfo& info, DocumentType t, int lintCount)
 {
 	const QString jsonType = t == DocumentType::JSONL ? QStringLiteral("JSON lines") : QStringLiteral("JSON");
@@ -775,7 +795,7 @@ ParseResult tryParseJson(DocumentType documentType = DocumentType::JSON, bool wa
 	const Range firstSel = selRanges[0];
 	const int firstSelLen = firstSel.second - firstSel.first;
 	const bool oneSelRange = selRanges.size() == 1;
-	bool noSelection = (oneSelRange && firstSelLen == 0) || ignoreSelections;
+	bool noSelection = (oneSelRange && firstSelLen == 0) || isGrepperFile(fname) || ignoreSelections;
 	bool stopUsingSelections = false;
 	const double sizeThreshold = settings().number("max_file_size_MB_slow_actions") * 1e6;
 	bool hasOldSelections = false;
@@ -844,6 +864,11 @@ ParseResult tryParseJson(DocumentType documentType = DocumentType::JSON, bool wa
 			comments = iniParser.comments;
 			hasComments = true;
 		}
+		else if (documentType == DocumentType::REGEX)
+		{
+			json = JNode::string(text);
+			hasLints = false;
+		}
 		else
 		{
 			try
@@ -886,7 +911,9 @@ ParseResult tryParseJson(DocumentType documentType = DocumentType::JSON, bool wa
 		{
 			const QString selText = sliceOf(r.first, r.second);
 			JNodePtr sub;
-			try
+			if (documentType == DocumentType::REGEX)
+				sub = JNode::string(selText);
+			else try
 			{
 				sub = jsonParser.parse(selText);
 				lints.insert(lints.end(), jsonParser.lint.begin(), jsonParser.lint.end());
@@ -938,6 +965,8 @@ ParseResult tryParseJson(DocumentType documentType = DocumentType::JSON, bool wa
 	}
 	if (lintCount == 0)
 		reloadErrorFormIfOpen(fname, false);
+	if (JsonFileInfo* i = infoFor(fname); i && i->hasTree)
+		treeDocumentParsed(*i, documentType);
 	if (fatal)
 	{
 		if (lintCount > 0 && noSelection && !wasAutotriggered)
@@ -946,8 +975,6 @@ ParseResult tryParseJson(DocumentType documentType = DocumentType::JSON, bool wa
 			showMessage(QStringLiteral("Could not parse the document because of error\n%1").arg(errorMessage),
 				QStringLiteral("Error while trying to parse %1").arg(documentTypeSuperTypeName(documentType)), true);
 	}
-	if (JsonFileInfo* i = infoFor(fname); i && i->hasTree)
-		treeDocumentParsed(*i, documentType);
 	return {stateToSet, json, infoFor(fname)->usesSelections, documentType};
 }
 
@@ -955,6 +982,17 @@ ParseResult tryParseJson(DocumentType documentType = DocumentType::JSON, bool wa
 // Main.cs: reformatting
 
 using Formatter = std::function<QString(JNode&)>;
+using KeyChanges = std::vector<std::pair<QString, QString>>; // the old and the new "start,end" of every selection
+
+// RenameAll
+void renameAll(const KeyChanges& changes, JNode& obj)
+{
+	std::vector<std::pair<QString, JNodePtr>> renamed;
+	for (const auto& [oldKey, newKey] : changes)
+		if (JNodePtr child = obj.get(oldKey))
+			renamed.emplace_back(newKey, child);
+	obj.obj = std::move(renamed);
+}
 
 QString prettyPrintFromSettings(JNode& json)
 {
@@ -965,8 +1003,9 @@ QString prettyPrintFromSettings(JNode& json)
 }
 
 // ReformatFileWithJson
-void reformatFileWithJson(JNodePtr json, const Formatter& formatter, bool usesSelections)
+KeyChanges reformatFileWithJson(JNodePtr json, const Formatter& formatter, bool usesSelections)
 {
+	KeyChanges changes;
 	const int len = docLength();
 	setNewLine(eolOfDocument());
 	host().sci(SCI_BEGINUNDOACTION);
@@ -979,7 +1018,6 @@ void reformatFileWithJson(JNodePtr json, const Formatter& formatter, bool usesSe
 		const QStringList keys = keysSortedByStart(*json);
 		clearPreviouslyRememberedSelections(len, static_cast<int>(keys.size()));
 		int currentIndicator = g_indicator1;
-		std::vector<std::pair<QString, JNodePtr>> renamed;
 		for (const QString& key : keys)
 		{
 			const Range se = parseStartEnd(key);
@@ -992,13 +1030,10 @@ void reformatFileWithJson(JNodePtr json, const Formatter& formatter, bool usesSe
 			currentIndicator = applyAndSwapIndicator(currentIndicator, newStart, newCount);
 			const int newEnd = newStart + newCount;
 			delta = newEnd - se.second;
-			renamed.emplace_back(startEndKey(newStart, newEnd), child);
+			changes.emplace_back(key, startEndKey(newStart, newEnd));
 		}
 		g_pluginIsEditing = false;
-		// RenameAll
-		json->obj.clear();
-		for (auto& kv : renamed)
-			json->set(kv.first, kv.second);
+		renameAll(changes, *json);
 		QStringList newKeys;
 		for (const auto& kv : json->obj)
 			newKeys << kv.first;
@@ -1017,7 +1052,7 @@ void reformatFileWithJson(JNodePtr json, const Formatter& formatter, bool usesSe
 			host().sci(SCI_ENDUNDOACTION);
 			showMessage(QStringLiteral("Error while reformatting INI file:\n%1").arg(QString::fromUtf8(ex.what())),
 				QStringLiteral("Error while reformatting INI file"), true);
-			return;
+			return changes;
 		}
 		setDocumentText(iniText);
 	}
@@ -1041,6 +1076,7 @@ void reformatFileWithJson(JNodePtr json, const Formatter& formatter, bool usesSe
 	g_lastEditedTime = std::numeric_limits<qint64>::max();
 	if (!usesSelections)
 		setLangBasedOnDocType(false, false, info.documentType);
+	return changes;
 }
 
 void prettyPrintJsonInNewFile(JNodePtr json)
@@ -1048,6 +1084,12 @@ void prettyPrintJsonInNewFile(JNodePtr json)
 	newFile();
 	g_activeFname = currentFname();
 	reformatFileWithJson(std::move(json), prettyPrintFromSettings, false);
+}
+
+QString toJsonLinesFromSettings(JNode& j)
+{
+	const bool sortKeys = settings().flag("sort_keys");
+	return settings().flag("minimal_whitespace_compression") ? j.toJsonLines(sortKeys, QStringLiteral(":"), QStringLiteral(",")) : j.toJsonLines(sortKeys);
 }
 
 // PrettyPrintJson
@@ -1321,14 +1363,7 @@ void dumpJsonLines()
 	}
 	newFile();
 	g_activeFname = currentFname();
-	const bool sortKeys = settings().flag("sort_keys");
-	const bool minimal = settings().flag("minimal_whitespace_compression");
-	reformatFileWithJson(
-		r.json,
-		[sortKeys, minimal](JNode& j) {
-			return minimal ? j.toJsonLines(sortKeys, QStringLiteral(":"), QStringLiteral(",")) : j.toJsonLines(sortKeys);
-		},
-		r.usesSelections);
+	reformatFileWithJson(r.json, toJsonLinesFromSettings, r.usesSelections);
 }
 
 // EndOfJNodeAtPos
@@ -1429,6 +1464,8 @@ void applyStyle(QWidget* w)
 // Forms/ErrorForm.cs
 
 constexpr int LINT_MAX_ROW_COUNT = 5000;
+
+void validateJson(const QString& schemaPath, bool messageOnSuccess, bool ignoreSelections, bool wasAutotriggered);
 
 class ErrorForm : public QWidget
 {
@@ -1574,7 +1611,12 @@ private:
 		settings().set(QStringLiteral("offer_to_show_lint"), QStringLiteral("False"));
 		tryParseJson(DocumentType::JSON, false, true);
 		if (JsonFileInfo* info = infoFor(g_activeFname); info && info->hasLints)
-			reload(g_activeFname, info->lints);
+		{
+			if (info->validatingSchema.isEmpty())
+				reload(g_activeFname, info->lints);
+			else
+				validateJson(info->validatingSchema, false, false, false);
+		}
 		settings().set(QStringLiteral("offer_to_show_lint"), previous);
 		g_errorFormTriggeredParse = false;
 	}
@@ -1675,7 +1717,6 @@ QString textForTreeNode(const QString& key, const JNode& node)
 // TypeIconList: 0 array, 1 bool, 2 date, 3 float, 4 int, 5 object, 6 string, 7 everything else
 QIcon typeIcon(const JNode& node)
 {
-	static std::map<int, QIcon> cache;
 	int kind = 7;
 	switch (node.type)
 	{
@@ -1700,27 +1741,33 @@ QIcon typeIcon(const JNode& node)
 	default:
 		break;
 	}
-	auto it = cache.find(kind);
-	if (it != cache.end())
-		return it->second;
-	static const char* const glyphs[] = {"[]", "tf", "", "1.", "1", "{}", "\"\"", "?"};
-	static const QColor colors[] = {QColor(0x2e, 0x7d, 0x32), QColor(0x6a, 0x1b, 0x9a), QColor(), QColor(0x15, 0x65, 0xc0), QColor(0x00, 0x83, 0x8f),
-		QColor(0xc6, 0x28, 0x28), QColor(0xef, 0x6c, 0x00), QColor(0x61, 0x61, 0x61)};
-	QPixmap pm(16, 16);
-	pm.fill(Qt::transparent);
-	QPainter p(&pm);
-	p.setRenderHint(QPainter::Antialiasing);
-	p.setPen(Qt::NoPen);
-	p.setBrush(colors[kind]);
-	p.drawRoundedRect(QRectF(0.5, 0.5, 15, 15), 3, 3);
-	QFont f = p.font();
-	f.setPixelSize(10);
-	f.setBold(true);
-	p.setFont(f);
-	p.setPen(Qt::white);
-	p.drawText(QRect(0, 0, 16, 16), Qt::AlignCenter, QString::fromLatin1(glyphs[kind]));
-	p.end();
-	return cache[kind] = QIcon(pm);
+	static const char* const names[] = {"type_array", "type_bool", "type_null", "type_float", "type_int", "type_object", "type_string", "type_null"};
+	return nplx::icon(QLatin1String(names[kind]));
+}
+
+void openSortForm(const QString& path);
+
+// ShowMessageIfJsonTooDeep
+bool isTooDeep(const JNode& json, int depth = 0)
+{
+	if (depth > MAX_RECURSION_DEPTH)
+		return true;
+	for (const JNodePtr& c : json.arr)
+		if (isTooDeep(*c, depth + 1))
+			return true;
+	for (const auto& kv : json.obj)
+		if (isTooDeep(*kv.second, depth + 1))
+			return true;
+	return false;
+}
+
+bool showMessageIfJsonTooDeep(const JNode& json, const QString& prefix)
+{
+	if (!isTooDeep(json))
+		return false;
+	showMessage(QStringLiteral("%1: JSON has recursion depth greater than max recursion depth (%2)").arg(prefix).arg(MAX_RECURSION_DEPTH),
+		QStringLiteral("Max recursion depth reached"), true);
+	return true;
 }
 
 class TreeViewer;
@@ -1740,12 +1787,35 @@ public:
 		auto* layout = new QVBoxLayout(this);
 		layout->setContentsMargins(2, 2, 2, 2);
 		auto* top = new QHBoxLayout();
-		refreshButton = new QPushButton(QStringLiteral("Refresh"), this);
-		refreshButton->setObjectName(QStringLiteral("RefreshButton"));
+		queryBox = new QPlainTextEdit(this);
+		queryBox->setObjectName(QStringLiteral("QueryBox"));
+		queryBox->setTabChangesFocus(true);
+		queryBox->setPlainText(QStringLiteral("@"));
+		queryBox->setFixedHeight(queryBox->fontMetrics().lineSpacing() * 4 + 10);
+		queryBox->setToolTip(QStringLiteral("A RemesPath query; Ctrl+Enter submits it"));
+		queryBox->installEventFilter(this);
+		layout->addWidget(queryBox);
+		auto* queryRow = new QHBoxLayout();
+		auto button = [this](const char* text, const char* name) {
+			auto* b = new QPushButton(QString::fromLatin1(text), this);
+			b->setObjectName(QString::fromLatin1(name));
+			b->setMinimumWidth(20);
+			return b;
+		};
+		submitQueryButton = button("Submit query", "SubmitQueryButton");
+		QPushButton* saveQueryButton = button("Save query result", "SaveQueryButton");
+		QPushButton* queryToCsvButton = button("Query to CSV", "QueryToCsvButton");
+		queryRow->addWidget(submitQueryButton);
+		queryRow->addWidget(saveQueryButton);
+		queryRow->addWidget(queryToCsvButton);
+		layout->addLayout(queryRow);
+		refreshButton = button("Refresh", "RefreshButton");
+		QPushButton* findReplaceButton = button("Find/replace", "FindReplaceButton");
 		documentTypeComboBox = new QComboBox(this);
 		documentTypeComboBox->setObjectName(QStringLiteral("DocumentTypeComboBox"));
-		documentTypeComboBox->addItems({QStringLiteral("JSON mode"), QStringLiteral("JSON lines mode"), QStringLiteral("INI mode")});
+		documentTypeComboBox->addItems({QStringLiteral("JSON mode"), QStringLiteral("JSONL mode"), QStringLiteral("INI mode"), QStringLiteral("REGEX mode")});
 		top->addWidget(refreshButton);
+		top->addWidget(findReplaceButton);
 		top->addWidget(documentTypeComboBox, 1);
 		layout->addLayout(top);
 		tree = new QTreeWidget(this);
@@ -1759,6 +1829,10 @@ public:
 		currentPathBox->setReadOnly(true);
 		layout->addWidget(currentPathBox);
 		connect(refreshButton, &QPushButton::clicked, this, [this] { refresh(); });
+		connect(submitQueryButton, &QPushButton::clicked, this, [this] { submitQuery(); });
+		connect(saveQueryButton, &QPushButton::clicked, this, [this] { saveQueryResult(); });
+		connect(queryToCsvButton, &QPushButton::clicked, this, [this] { queryToCsv(); });
+		connect(findReplaceButton, &QPushButton::clicked, this, [this] { openFindReplaceForm(); });
 		connect(documentTypeComboBox, &QComboBox::currentIndexChanged, this, [this](int) { documentTypeChanged(); });
 		connect(tree, &QTreeWidget::itemExpanded, this, [this](QTreeWidgetItem* item) {
 			if (isExpandingAllSubtrees)
@@ -1786,6 +1860,14 @@ public:
 	{
 		fname = fname_;
 		json = std::move(json_);
+		queryResult = json;
+		QString query = QStringLiteral("@");
+		if (const JsonFileInfo* info = infoFor(fname); info && info->queryResult)
+		{
+			queryResult = info->queryResult;
+			query = info->query;
+		}
+		queryBox->setPlainText(query);
 		setDocumentTypeComboBoxIndex(t);
 		g_treeAddInfo = QFileInfo(fname).fileName().toUtf8();
 		g_treeDock.pszAddInfo = g_treeAddInfo.constData();
@@ -1796,8 +1878,22 @@ public:
 
 	void setJson(JNodePtr j, DocumentType t)
 	{
+		const bool showsDocument = !queryResult || queryResult == json;
 		json = std::move(j);
 		setDocumentTypeComboBoxIndex(t);
+		if (showsDocument)
+			showResult(json);
+	}
+
+	// the tree of a query's result, or of the whole JSON
+	void showResult(JNodePtr result)
+	{
+		queryResult = std::move(result);
+		if (JsonFileInfo* info = infoFor(fname))
+		{
+			info->queryResult = queryResult == json ? nullptr : queryResult;
+			info->query = queryBox->toPlainText();
+		}
 		jsonTreePopulate();
 	}
 
@@ -1805,7 +1901,7 @@ public:
 	void setDocumentTypeComboBoxIndex(DocumentType t)
 	{
 		indexChangeWasAutomatic = true;
-		documentTypeComboBox->setCurrentIndex(t == DocumentType::JSONL ? 1 : t == DocumentType::INI ? 2 : 0);
+		documentTypeComboBox->setCurrentIndex(t == DocumentType::JSONL ? 1 : t == DocumentType::INI ? 2 : t == DocumentType::REGEX ? 3 : 0);
 		indexChangeWasAutomatic = false;
 	}
 
@@ -1817,6 +1913,8 @@ public:
 			return DocumentType::JSONL;
 		case 2:
 			return DocumentType::INI;
+		case 3:
+			return DocumentType::REGEX;
 		default:
 			return DocumentType::JSON;
 		}
@@ -1828,31 +1926,34 @@ public:
 		tree->clear();
 		nodes.clear();
 		currentPathBox->clear();
-		if (!json)
+		if (!queryResult)
 		{
 			showMessage(QStringLiteral("Cannot populate the JSON tree because no JSON is stored."), QStringLiteral("Can't populate JSON tree"), true);
 			return;
 		}
 		auto* root = new QTreeWidgetItem();
 		root->setData(0, ROLE_INDEX, -1);
-		if (json->isIterable())
+		if (queryResult->isIterable())
 		{
-			root->setText(0, textForTreeNode(QStringLiteral("JSON"), *json));
-			if (json->length() > 0)
+			root->setText(0, textForTreeNode(QStringLiteral("JSON"), *queryResult));
+			if (queryResult->length() > 0)
 				root->setChildIndicatorPolicy(QTreeWidgetItem::ShowIndicator);
 		}
-		else if (json->type == Dtype::STR && json->strValue.size() > MAX_TREENODE_JSON_LENGTH)
-			root->setText(0, strToString(json->strValue.left(MAX_TREENODE_JSON_LENGTH), true).left(MAX_TREENODE_JSON_LENGTH) + QStringLiteral("..."));
+		else if (queryResult->type == Dtype::STR && queryResult->strValue.size() > MAX_TREENODE_JSON_LENGTH)
+			root->setText(0, strToString(queryResult->strValue.left(MAX_TREENODE_JSON_LENGTH), true).left(MAX_TREENODE_JSON_LENGTH) + QStringLiteral("..."));
 		else
-			root->setText(0, jsonStringCappedLength(*json));
+			root->setText(0, jsonStringCappedLength(*queryResult));
 		if (settings().flag("tree_node_images"))
-			root->setIcon(0, typeIcon(*json));
+			root->setIcon(0, typeIcon(*queryResult));
 		tree->addTopLevelItem(root);
-		nodes[root] = json;
+		nodes[root] = queryResult;
 	}
 
 	QString fname;
 	JNodePtr json;
+	JNodePtr queryResult;
+	QPlainTextEdit* queryBox = nullptr;
+	QPushButton* submitQueryButton = nullptr;
 	QTreeWidget* tree = nullptr;
 	QLineEdit* currentPathBox = nullptr;
 	QComboBox* documentTypeComboBox = nullptr;
@@ -1906,14 +2007,23 @@ public:
 		if (currentFname() != fname)
 			return;
 		const int len = docLength();
+		const bool isRegex = documentType() == DocumentType::REGEX;
 		const Range sel = parentSelectionStartEnd(item);
 		int start = 0, end = 0;
 		if (JNodePtr j = nodeOf(item))
 		{
 			start = sel.first + j->position;
-			end = endOfJNodeAtPos(start, sel.second < 0 ? len : sel.second);
+			if (isRegex)
+			{
+				const int length = lengthInRegexMode(*j, start, sel.second < 0 ? len : sel.second);
+				if (length < 0)
+					return;
+				end = start + length;
+			}
+			else
+				end = endOfJNodeAtPos(start, sel.second < 0 ? len : sel.second);
 		}
-		if (start == end)
+		if (!isRegex && start == end)
 			showMessage(QStringLiteral("The selected tree node does not appear to correspond to a JSON element in the document."),
 				QStringLiteral("Couldn't select associated JSON"), true);
 		else
@@ -1945,8 +2055,30 @@ public:
 				QStringLiteral("Couldn't select children of JSON"), true);
 			return;
 		}
-		const int selStart = parentSelectionStartEnd(item).first;
+		const Range sel = parentSelectionStartEnd(item);
+		const int selStart = sel.first;
 		std::vector<int> positions;
+		if (info->documentType == DocumentType::REGEX)
+		{
+			std::vector<Range> ranges;
+			auto add = [&](const JNode& c) {
+				const int start = selStart + c.position;
+				const int length = lengthInRegexMode(c, start, sel.second < 0 ? docLength() : sel.second);
+				if (length >= 0)
+					ranges.emplace_back(start, start + length);
+				return length >= 0;
+			};
+			for (const JNodePtr& c : j->arr)
+				if (!add(*c))
+					return;
+			for (const auto& kv : j->obj)
+				if (!add(*kv.second))
+					return;
+			std::sort(ranges.begin(), ranges.end());
+			for (size_t i = 0; i < ranges.size(); i++)
+				host().sci(i ? SCI_ADDSELECTION : SCI_SETSELECTION, ranges[i].first, ranges[i].second);
+			return;
+		}
 		if (j->isArray())
 			for (const JNodePtr& c : j->arr)
 				positions.push_back(selStart + c->position);
@@ -1972,8 +2104,21 @@ public:
 			return;
 		transferToNewFile(cur);
 		json = r.json;
-		jsonTreePopulate();
+		showResult(json);
 	}
+
+	DocumentType documentType() const
+	{
+		const JsonFileInfo* info = infoFor(fname);
+		return info ? info->documentType : DocumentType::JSON;
+	}
+
+	void submitQuery();
+	void saveQueryResult();
+	void queryToCsv();
+	void openFindReplaceForm();
+	QPointer<QDialog> findReplaceForm;
+	RemesParser remesParser;
 
 protected:
 	void showEvent(QShowEvent* e) override
@@ -1986,22 +2131,60 @@ protected:
 	{
 		QWidget::hideEvent(e);
 		setTreeMenuCheck(false);
+		if (findReplaceForm)
+			findReplaceForm->close();
 	}
 
 	bool eventFilter(QObject* o, QEvent* e) override
 	{
-		// TreeViewer_KeyUp: Enter on a node selects its JSON, Escape goes back to the editor
-		if (o == tree && e->type() == QEvent::KeyPress)
+		// the keys below are the plugin's while the focus is here, also where a menu item has them as its shortcut
+		if (e->type() == QEvent::ShortcutOverride && (o == tree || o == queryBox))
 		{
 			auto* ke = static_cast<QKeyEvent*>(e);
+			const int k = ke->key();
+			if (k == Qt::Key_Return || k == Qt::Key_Enter || k == Qt::Key_Escape || (o == tree && (k == Qt::Key_Space || k == Qt::Key_Up || k == Qt::Key_Down)))
+			{
+				e->accept();
+				return true;
+			}
+		}
+		// TreeViewer_KeyUp
+		if (e->type() == QEvent::KeyPress && (o == tree || o == queryBox))
+		{
+			auto* ke = static_cast<QKeyEvent*>(e);
+			const bool enter = ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter;
+			const bool ctrl = ke->modifiers() & Qt::ControlModifier;
 			if (ke->key() == Qt::Key_Escape)
 			{
 				host().sci(SCI_GRABFOCUS);
 				return true;
 			}
-			if ((ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter) && tree->currentItem())
+			if (o == queryBox)
 			{
-				selectTreeNodeJson(tree->currentItem());
+				if (!enter || !ctrl)
+					return false;
+				submitQueryButton->click();
+				return true;
+			}
+			QTreeWidgetItem* item = tree->currentItem();
+			if (!item)
+				return false;
+			if (enter || ke->key() == Qt::Key_Space)
+			{
+				item->setExpanded(!item->isExpanded());
+				return true;
+			}
+			if (ctrl && ke->key() == Qt::Key_Up)
+			{
+				if (item->parent())
+					tree->setCurrentItem(item->parent());
+				return true;
+			}
+			if (ctrl && ke->key() == Qt::Key_Down)
+			{
+				item->setExpanded(true);
+				if (item->childCount() > 0)
+					tree->setCurrentItem(item->child(item->childCount() - 1));
 				return true;
 			}
 		}
@@ -2009,6 +2192,39 @@ protected:
 	}
 
 private:
+	// LengthOfStringInRegexMode: how long the text of a node is in the document, -1 when it has none
+	int lengthInRegexMode(const JNode& node, int start, int end)
+	{
+		if (node.isIterable())
+		{
+			showMessage(QStringLiteral("Cannot select an object or an array in a non-JSON document, as it does not correspond to a specific text region"),
+				QStringLiteral("Can't select object or array in non-JSON"), true);
+			return -1;
+		}
+		if (node.type == Dtype::INT || node.type == Dtype::FLOAT)
+		{
+			static const QRegularExpression number(QStringLiteral("\\A[+-]?(?:0x[\\da-fA-F]+|\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?"));
+			const QRegularExpressionMatch m = number.match(sliceOf(start, std::min(end, start + 400)));
+			if (m.hasMatch())
+			{
+				const JNodePtr parsed = tryParseNumber(m.captured(0), 0);
+				if (parsed->type != Dtype::STR && convertToDouble(*parsed) == convertToDouble(node))
+					return static_cast<int>(m.capturedLength());
+			}
+			return static_cast<int>(node.toString().size());
+		}
+		QString csv;
+		csvStringToSb(csv, node, csvDelim, csvQuote, false);
+		int length = static_cast<int>(csv.toUtf8().size());
+		if ((csv.isEmpty() || csv.at(0) != csvQuote) && start < docLength())
+		{
+			const int quoteLength = 1 + extraUtf8Bytes(csvQuote);
+			if (sliceOf(start, std::min(start + quoteLength, docLength())) == QString(csvQuote))
+				length += 2 * quoteLength;
+		}
+		return std::min(length, end - start);
+	}
+
 	// JsonTreePopulateHelper_DirectChildren
 	void populateDirectChildren(QTreeWidgetItem* parent, const JNodePtr& j)
 	{
@@ -2147,6 +2363,8 @@ private:
 		connect(toggle, &QAction::triggered, this, [this, item, j] {
 			if (!j || !j->isIterable() || j->length() == 0)
 				return;
+			if (!item->isExpanded() && showMessageIfJsonTooDeep(*j, QStringLiteral("Could not expand tree node")))
+				return;
 			if (item->isExpanded())
 			{
 				item->setExpanded(false);
@@ -2164,6 +2382,9 @@ private:
 		connect(selectThis, &QAction::triggered, this, [this, item] { selectTreeNodeJson(item); });
 		if (j && j->isIterable())
 		{
+			QAction* sort = menu.addAction(QStringLiteral("Sort array..."));
+			sort->setObjectName(QStringLiteral("OpenSortFormItem"));
+			connect(sort, &QAction::triggered, this, [this, item] { openSortForm(pathToTreeNode(item, KeyStyle::RemesPath)); });
 			QAction* selectChildren = menu.addAction(QStringLiteral("Select all children"));
 			selectChildren->setObjectName(QStringLiteral("SelectAllChildrenItem"));
 			connect(selectChildren, &QAction::triggered, this, [this, item] { selectTreeNodeJsonChildren(item); });
@@ -2191,7 +2412,7 @@ private:
 		ParseResult r = tryParseJson(newType);
 		transferToNewFile(currentFname());
 		json = r.json;
-		jsonTreePopulate();
+		showResult(json);
 	}
 
 	// TransferToNewFile
@@ -2213,6 +2434,7 @@ private:
 	bool isExpandingAllSubtrees = false;
 	bool indexChangeWasAutomatic = false;
 	bool hasWarnedNoPathSeparator = false;
+	QChar csvDelim, csvQuote;
 };
 
 // TryParseJson: the open tree of the file gets the new JSON
@@ -2265,14 +2487,1393 @@ void openJsonTree(DocumentType documentType = DocumentType::JSON)
 	info = infoFor(fname);
 	if (!r.json || !info)
 		return;
-	if (g_tree && g_tree->fname != fname)
-		if (JsonFileInfo* old = infoFor(g_tree->fname))
-			old->hasTree = false;
 	ensureTree();
 	info->hasTree = true;
+	info->queryResult = nullptr;
 	setLangBasedOnDocType(r.state == ParserState::FATAL, r.usesSelections, r.documentType);
 	g_tree->display(fname, r.json, r.documentType);
-	g_tree->tree->setFocus();
+	g_tree->queryBox->setFocus();
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// TreeViewer.cs: the queries
+
+QString pluginDir()
+{
+	Dl_info info;
+	if (dladdr(reinterpret_cast<const void*>(&pluginDir), &info) && info.dli_fname)
+		return QFileInfo(QString::fromLocal8Bit(info.dli_fname)).absolutePath();
+	return {};
+}
+
+QString configFile(const char* name)
+{
+	return qs(host().pluginsConfigDir()) + QStringLiteral("/JsonTools/") + QString::fromLatin1(name);
+}
+
+bool writeConfigFile(const QString& path, const QString& text)
+{
+	QDir().mkpath(QFileInfo(path).absolutePath());
+	QSaveFile f(path);
+	return f.open(QIODevice::WriteOnly) && f.write(text.toUtf8()) >= 0 && f.commit();
+}
+
+bool readConfigFile(const QString& path, QString* text)
+{
+	QFile f(path);
+	if (!f.open(QIODevice::ReadOnly))
+		return false;
+	QByteArray bytes = f.readAll();
+	if (bytes.startsWith("\xEF\xBB\xBF"))
+		bytes.remove(0, 3);
+	*text = QString::fromUtf8(bytes);
+	return true;
+}
+
+void openDocument(const QString& path)
+{
+	host().npp(NPPM_DOOPEN, 0, reinterpret_cast<LPARAM>(path.toStdWString().c_str()));
+}
+
+// a window of the plugin that does not block the editor: Escape goes back to the text, as upstream
+class ToolForm : public QDialog
+{
+public:
+	ToolForm(const char* name, const char* title) : QDialog(mainWindow())
+	{
+		setObjectName(QString::fromLatin1(name));
+		setWindowTitle(QString::fromLatin1(title));
+		setAttribute(Qt::WA_DeleteOnClose);
+	}
+	QPushButton* button(const char* text, const char* name)
+	{
+		auto* b = new QPushButton(QString::fromLatin1(text), this);
+		b->setObjectName(QString::fromLatin1(name));
+		b->setAutoDefault(false);
+		return b;
+	}
+	QCheckBox* checkBox(const char* text, const char* name, bool checked = false)
+	{
+		auto* b = new QCheckBox(QString::fromLatin1(text), this);
+		b->setObjectName(QString::fromLatin1(name));
+		b->setChecked(checked);
+		return b;
+	}
+	QLineEdit* lineEdit(const char* name, const char* text = "")
+	{
+		auto* e = new QLineEdit(QString::fromLatin1(text), this);
+		e->setObjectName(QString::fromLatin1(name));
+		return e;
+	}
+	QComboBox* comboBox(const char* name, const QStringList& items)
+	{
+		auto* c = new QComboBox(this);
+		c->setObjectName(QString::fromLatin1(name));
+		c->addItems(items);
+		return c;
+	}
+
+protected:
+	void keyPressEvent(QKeyEvent* e) override
+	{
+		if (e->key() == Qt::Key_Escape && !isModal())
+		{
+			host().sci(SCI_GRABFOCUS);
+			return;
+		}
+		QDialog::keyPressEvent(e);
+	}
+};
+
+QList<QDialog*> openForms()
+{
+	QList<QDialog*> forms;
+	for (QObject* o : mainWindow()->children())
+		if (auto* f = dynamic_cast<ToolForm*>(o))
+			forms << f;
+	return forms;
+}
+
+void present(QDialog* form)
+{
+	form->show();
+	form->raise();
+	form->activateWindow();
+}
+
+constexpr int MAX_RECENT_QUERIES = 16;
+QStringList g_recentQueries; // the last one first
+bool g_recentQueriesLoaded = false;
+
+// LoadRemesPathQueryCache
+void loadRecentQueries()
+{
+	g_recentQueriesLoaded = true;
+	const QString path = configFile("recentRemesPathQueries.json5");
+	QString text;
+	if (!readConfigFile(path, &text))
+		return;
+	try
+	{
+		const JNodePtr json = JsonParser(LoggerLevel::JSON5).parse(text);
+		for (const JNodePtr& n : asArray(json).arr)
+			if (g_recentQueries.size() < MAX_RECENT_QUERIES)
+				g_recentQueries << asString(n);
+	}
+	catch (const std::exception& ex)
+	{
+		showMessage(QStringLiteral("Failed to parse %1. Got error\n%2").arg(path, prettifyException(ex)), QStringLiteral("Couldn't parse %1").arg(path), true);
+	}
+}
+
+// StoreRemesPathQueryCache
+void storeRecentQueries()
+{
+	if (!g_recentQueriesLoaded)
+		loadRecentQueries();
+	JNodePtr arr = JNode::array();
+	for (const QString& query : g_recentQueries)
+		arr->arr.push_back(JNode::string(query));
+	setNewLine(QStringLiteral("\n"));
+	writeConfigFile(configFile("recentRemesPathQueries.json5"),
+		QStringLiteral("// This array contains the last %1 RemesPath queries made in any tree view, in reverse chronological order.\n").arg(MAX_RECENT_QUERIES)
+			+ arr->prettyPrintAndChangePositions());
+}
+
+void getRecentRemesPathQueries()
+{
+	storeRecentQueries();
+	openDocument(configFile("recentRemesPathQueries.json5"));
+}
+
+void rememberQuery(const QString& query)
+{
+	if (query.trimmed() == QLatin1String("@"))
+		return;
+	if (!g_recentQueriesLoaded)
+		loadRecentQueries();
+	g_recentQueries.removeAll(query);
+	g_recentQueries.prepend(query);
+	while (g_recentQueries.size() > MAX_RECENT_QUERIES)
+		g_recentQueries.removeLast();
+}
+
+// JObject.StringifyAllValuesInIniFile
+void stringifyAllValuesInIniFile(JNode& json)
+{
+	for (const auto& section : json.obj)
+		if (!section.second->isObject())
+			throw std::runtime_error("Only objects where all children are objects with only string values can be converted to ini files");
+	for (auto& section : json.obj)
+		for (auto& kv : section.second->obj)
+			if (kv.second->type != Dtype::STR)
+				kv.second = JNode::string(kv.second->toString());
+}
+
+// SubmitQueryButton_Click
+void TreeViewer::submitQuery()
+{
+	if (!json)
+		return;
+	if (shouldRefresh && currentFname() == fname)
+		refresh();
+	const bool selections = usesSelections() && json->isObject();
+	const QString query = queryBox->toPlainText();
+	JNodePtr compiled;
+	try
+	{
+		compiled = remesParser.compile(query);
+	}
+	catch (const std::exception& ex)
+	{
+		showMessage(QStringLiteral("Could not execute query %1 because of compilation error:\n%2").arg(query, prettifyException(ex)),
+			QStringLiteral("Compilation error in RemesPath query"), true);
+		return;
+	}
+	int errorsShown = 0;
+	bool suppressErrors = false;
+	auto runtimeError = [&](const std::exception& ex, const QString& selection = QString()) {
+		if (!suppressErrors && ++errorsShown % 5 == 0
+			&& askYesNo(QStringLiteral("Select Yes to stop seeing error message boxes for this query"), QStringLiteral("Stop seeing errors?")))
+			suppressErrors = true;
+		if (suppressErrors)
+			return;
+		const QString pretty = prettifyException(ex);
+		if (isStartEnd(selection))
+		{
+			const Range r = parseStartEnd(selection);
+			showMessage(QStringLiteral("While executing query %1 on selection between positions %2 and %3, encountered runtime error:\n%4")
+							.arg(query, QString::number(r.first), QString::number(r.second), pretty),
+				QStringLiteral("Runtime error while executing query on selection"), true);
+		}
+		else
+			showMessage(QStringLiteral("While executing query %1, encountered runtime error:\n%2").arg(query, pretty),
+				QStringLiteral("Runtime error while executing query"), true);
+	};
+	JNodePtr result = compiled;
+	if (RemesParser::isMutator(compiled))
+	{
+		const bool isMultiStep = compiled->kind() == KindContext;
+		JNodePtr mutated;
+		if (selections)
+		{
+			mutated = JNode::object();
+			result = isMultiStep ? JNode::object() : mutated;
+			for (const auto& [key, value] : json->obj)
+			{
+				try
+				{
+					const JNodePtr one = RemesParser::operate(compiled, value);
+					if (isMultiStep)
+						result->set(key, one);
+					mutated->set(key, isMultiStep ? value : one);
+				}
+				catch (const std::exception& ex)
+				{
+					runtimeError(ex, key);
+				}
+			}
+		}
+		else
+		{
+			try
+			{
+				result = RemesParser::operate(compiled, json);
+				mutated = isMultiStep ? json : result;
+			}
+			catch (const std::exception& ex)
+			{
+				runtimeError(ex);
+				return;
+			}
+		}
+		Formatter formatter = prettyPrintFromSettings;
+		const DocumentType type = documentType();
+		if (type == DocumentType::INI && mutated->isObject())
+		{
+			try
+			{
+				stringifyAllValuesInIniFile(*mutated);
+			}
+			catch (const std::exception& ex)
+			{
+				showMessage(QStringLiteral("Could not mutate ini file because of error while trying to stringify all values:\n%1").arg(QString::fromUtf8(ex.what())),
+					QStringLiteral("Error while formatting ini file values as strings after RemesPath mutation"), true);
+				return;
+			}
+		}
+		else if (type == DocumentType::JSONL && mutated->isArray())
+			formatter = toJsonLinesFromSettings;
+		else if (type == DocumentType::REGEX)
+			formatter = [](JNode& n) { return n.valueOrToString(); };
+		const KeyChanges changes = reformatFileWithJson(mutated, formatter, selections);
+		if (isMultiStep && selections)
+			renameAll(changes, *result);
+		json = mutated;
+	}
+	else if (RemesParser::canOperate(compiled))
+	{
+		if (selections)
+		{
+			result = JNode::object();
+			for (const auto& [key, value] : json->obj)
+			{
+				try
+				{
+					result->set(key, RemesParser::operate(compiled, value));
+				}
+				catch (const std::exception& ex)
+				{
+					runtimeError(ex, key);
+				}
+			}
+		}
+		else
+		{
+			try
+			{
+				result = RemesParser::operate(compiled, json);
+			}
+			catch (const std::exception& ex)
+			{
+				runtimeError(ex);
+				return;
+			}
+		}
+	}
+	rememberQuery(query);
+	csvDelim = g_csvDelimiterInLastQuery;
+	csvQuote = g_csvQuoteCharInLastQuery;
+	showResult(result);
+}
+
+void TreeViewer::saveQueryResult()
+{
+	if (queryResult && !showMessageIfJsonTooDeep(*queryResult, QStringLiteral("Could not display query result")))
+		prettyPrintJsonInNewFile(queryResult->copy());
+}
+
+// JsonToCsvForm.cs
+void TreeViewer::queryToCsv()
+{
+	if (!queryResult || showMessageIfJsonTooDeep(*queryResult, QStringLiteral("Could not open JSON to CSV form")))
+		return;
+	const JNodePtr toConvert = queryResult;
+	auto* form = new ToolForm("JsonToCsvForm", "JSON to CSV");
+	applyStyle(form);
+	auto* layout = new QFormLayout(form);
+	QLineEdit* keySep = form->lineEdit("KeySepBox", ".");
+	keySep->setMaxLength(1);
+	QComboBox* delimiter = form->comboBox("DelimBox", {QStringLiteral(","), QStringLiteral("\\t (Tab)"), QStringLiteral("|")});
+	QComboBox* eol = form->comboBox("eolComboBox", {QStringLiteral("CRLF"), QStringLiteral("CR"), QStringLiteral("LF")});
+	const QString csvNewline = settings().str("csv_newline");
+	eol->setCurrentText(csvNewline);
+	QComboBox* strategy = form->comboBox("StrategyBox",
+		{QStringLiteral("Default"), QStringLiteral("Full recursive"), QStringLiteral("No recursion"), QStringLiteral("Stringify iterables")});
+	QCheckBox* boolsToInts = form->checkBox("Convert true/false to 1/0?", "BoolsToIntsCheckBox");
+	QCheckBox* sortColumns = form->checkBox("Sort column names alphabetically", "SortColNamesCheckBox", true);
+	QPushButton* generate = form->button("Generate CSV", "GenerateCSVButton");
+	QPushButton* docsButton = form->button("Docs", "DocsButton");
+	layout->addRow(QStringLiteral("Key Separator"), keySep);
+	layout->addRow(QStringLiteral("Delimiter in output file"), delimiter);
+	layout->addRow(QStringLiteral("Line terminator in output file"), eol);
+	layout->addRow(boolsToInts);
+	layout->addRow(sortColumns);
+	layout->addRow(QStringLiteral("Strategy"), strategy);
+	auto* buttons = new QHBoxLayout();
+	buttons->addWidget(docsButton);
+	buttons->addStretch();
+	buttons->addWidget(generate);
+	layout->addRow(buttons);
+	generate->setDefault(true);
+	connect(docsButton, &QPushButton::clicked, form,
+		[] { nplx::openUrl("https://github.com/molsonkiko/JsonToolsNppPlugin/blob/main/docs/json-to-csv.md"); });
+	connect(generate, &QPushButton::clicked, form, [=] {
+		static const char delimiters[] = {',', '\t', '|'};
+		static const TabularizerStrategy strategies[] = {TabularizerStrategy::DEFAULT, TabularizerStrategy::FULL_RECURSIVE, TabularizerStrategy::NO_RECURSION,
+			TabularizerStrategy::STRINGIFY_ITERABLES};
+		static const char* const eols[] = {"\r\n", "\r", "\n"};
+		QString csv;
+		try
+		{
+			if (keySep->text().isEmpty())
+				throw RemesPathError(QStringLiteral("the key separator must have one character"));
+			const JNodePtr table = buildTable(toConvert, *buildSchema(*toConvert), strategies[strategy->currentIndex()], keySep->text());
+			csv = tableToCsv(*table, QLatin1Char(delimiters[delimiter->currentIndex()]), QLatin1Char('"'), QString::fromLatin1(eols[eol->currentIndex()]), {},
+				boolsToInts->isChecked(), !sortColumns->isChecked());
+		}
+		catch (const std::exception& ex)
+		{
+			showMessage(QStringLiteral("While trying to create CSV from JSON, raised this exception:\n%1").arg(prettifyException(ex)),
+				QStringLiteral("Exception while converting JSON to CSV"), true);
+			return;
+		}
+		newFile();
+		static const int modes[] = {SC_EOL_CRLF, SC_EOL_CR, SC_EOL_LF};
+		host().sci(SCI_SETEOLMODE, modes[eol->currentIndex()]);
+		setDocumentText(csv);
+		form->close();
+	});
+	form->setModal(true);
+	form->exec();
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Forms/FindReplaceForm.cs
+
+class FindReplaceForm : public ToolForm
+{
+public:
+	explicit FindReplaceForm(TreeViewer* viewer) : ToolForm("FindReplaceForm", "Find/replace in JSON"), tv(viewer)
+	{
+		find = lineEdit("FindTextBox");
+		replace = lineEdit("ReplaceTextBox");
+		root = lineEdit("RootTextBox");
+		if (QTreeWidgetItem* item = tv->tree->currentItem())
+			root->setText(tv->pathToTreeNode(item, KeyStyle::RemesPath));
+		if (tv->usesSelections())
+		{
+			// the path within the selection
+			static const QRegularExpression re(QStringLiteral("\\d+[\"'`]\\]?"));
+			const QRegularExpressionMatch m = re.match(root->text());
+			if (m.hasMatch())
+				root->setText(root->text().mid(m.capturedEnd()));
+		}
+		auto* grid = new QGridLayout(this);
+		grid->addWidget(new QLabel(QStringLiteral("Find..."), this), 0, 0);
+		grid->addWidget(find, 0, 1);
+		QPushButton* swap = button("Swap", "SwapFindReplaceButton");
+		grid->addWidget(swap, 0, 2, 2, 1);
+		grid->addWidget(new QLabel(QStringLiteral("Replace with..."), this), 1, 0);
+		grid->addWidget(replace, 1, 1);
+		auto* buttons = new QHBoxLayout();
+		QPushButton* findButton = button("Find all", "FindButton");
+		QPushButton* replaceButton = button("Replace all", "ReplaceButton");
+		buttons->addWidget(findButton);
+		buttons->addWidget(replaceButton);
+		grid->addLayout(buttons, 2, 0, 1, 3);
+		QCheckBox* showAdvanced = checkBox("Show advanced options", "ShowAdvancedOptionsCheckBox");
+		grid->addWidget(showAdvanced, 3, 0, 1, 3);
+		auto* advanced = new QGroupBox(this);
+		advanced->setObjectName(QStringLiteral("AdvancedGroupBox"));
+		advanced->setVisible(false);
+		grid->addWidget(advanced, 4, 0, 1, 3);
+		keysValsBoth = comboBox("KeysValsBothBox", {QStringLiteral("Keys"), QStringLiteral("Values"), QStringLiteral("Keys and values")});
+		keysValsBoth->setCurrentIndex(2);
+		recursive = checkBox("Recursive &search?", "RecursiveSearchBox", true);
+		regex = checkBox("Use re&gular expressions?", "RegexBox", true);
+		ignoreCase = checkBox("Ignore &case?", "IgnoreCaseCheckBox");
+		matchExactly = checkBox("Match &exactly?", "MatchExactlyBox");
+		matchExactly->setEnabled(false);
+		math = checkBox("&Math expression", "MathBox");
+		auto* form = new QFormLayout(advanced);
+		form->addRow(QStringLiteral("Root"), root);
+		form->addRow(QStringLiteral("Search in keys or values?"), keysValsBoth);
+		for (QCheckBox* c : {recursive, regex, ignoreCase, matchExactly, math})
+			form->addRow(c);
+		connect(swap, &QPushButton::clicked, this, [this] {
+			const QString text = find->text();
+			find->setText(replace->text());
+			replace->setText(text);
+		});
+		connect(showAdvanced, &QCheckBox::toggled, this, [this, showAdvanced, advanced](bool on) {
+			showAdvanced->setText(on ? QStringLiteral("Hide advanced options") : QStringLiteral("Show advanced options"));
+			advanced->setVisible(on);
+			adjustSize();
+		});
+		connect(matchExactly, &QCheckBox::toggled, this, [this](bool on) {
+			if (on)
+				regex->setChecked(false);
+			regex->setEnabled(!on);
+		});
+		connect(regex, &QCheckBox::toggled, this, [this](bool on) {
+			if (on)
+				matchExactly->setChecked(false);
+			matchExactly->setEnabled(!on);
+		});
+		connect(math, &QCheckBox::toggled, this, [this](bool on) {
+			if (on)
+				previousKeysValsBoth = keysValsBoth->currentIndex();
+			keysValsBoth->setCurrentIndex(on ? 1 : previousKeysValsBoth);
+			keysValsBoth->setEnabled(!on);
+		});
+		connect(findButton, &QPushButton::clicked, this, [this] {
+			tv->refresh();
+			assignQueries(keysValsBoth->currentIndex());
+			submit(findQuery);
+		});
+		connect(replaceButton, &QPushButton::clicked, this, [this] {
+			assignQueries(1);
+			const QString path = recursive->isChecked() ? QStringLiteral("(@%1)..*").arg(root->text()) : QLatin1Char('@') + root->text();
+			submit((math->isChecked() ? QStringLiteral("var x = ") + findQuery : QStringLiteral("var x = %1[is_str(@)]").arg(path)) + QStringLiteral(";\nx = ")
+				+ replaceQuery + QStringLiteral(";\nx"));
+		});
+		applyStyle(this);
+	}
+
+private:
+	void submit(const QString& query)
+	{
+		tv->queryBox->setPlainText(query);
+		tv->submitQueryButton->click();
+		if (QTreeWidgetItem* top = tv->tree->topLevelItem(0))
+			top->setExpanded(true);
+	}
+
+	// AssignFindReplaceQueries; keysOrValues: 0 keys, 1 values, 2 both
+	void assignQueries(int keysOrValues)
+	{
+		const QString path = QLatin1Char('@') + root->text();
+		const QString toFind = find->text();
+		if (math->isChecked()) // an expression like "> 2" or "% 2 == 1"
+		{
+			static const QRegularExpression binop(QStringLiteral("[\\+\\-\\|&^%\\*/]|\\*\\*|//|[<>]=?|[=!]="));
+			replaceQuery = binop.match(replace->text()).hasMatch() ? QStringLiteral("@ ") + replace->text() : replace->text();
+			findQuery = QLatin1Char('(') + path + (recursive->isChecked() ? QStringLiteral(")..*[is_num(@)][@ ") : QStringLiteral(").*[is_num(@)][@ ")) + toFind + QLatin1Char(']');
+			return;
+		}
+		auto backticks = [](QString s) { return s.replace(QLatin1Char('`'), QLatin1String("\\`")); };
+		const QString escaped = backticks(regexEscape(toFind).replace(QLatin1Char('\\'), QLatin1String("\\\\")));
+		const QString flags = ignoreCase->isChecked() ? QStringLiteral("g`(?i)") : QStringLiteral("g`");
+		QString keys, op = QStringLiteral("=~");
+		if (regex->isChecked())
+			keys = flags + backticks(toFind) + QLatin1Char('`');
+		else if (!matchExactly->isChecked())
+			keys = flags + escaped + QLatin1Char('`');
+		else if (ignoreCase->isChecked())
+			keys = flags + QStringLiteral("\\A") + escaped + QStringLiteral("\\z`");
+		else
+		{
+			keys = QLatin1Char('`') + backticks(toFind) + QLatin1Char('`');
+			op = QStringLiteral("==");
+		}
+		const QString values = QStringLiteral("[str(@) ") + op + QLatin1Char(' ') + keys + QLatin1Char(']');
+		replaceQuery = QStringLiteral("s_sub(@, ") + keys + QStringLiteral(", `") + backticks(replace->text()) + QStringLiteral("`)");
+		const bool deep = recursive->isChecked();
+		const QString inKeys = QLatin1Char('(') + path + (deep ? QStringLiteral(")..") : QStringLiteral(").")) + keys;
+		const QString inValues = (deep ? QLatin1Char('(') + path + QStringLiteral(")..*") : path) + values;
+		findQuery = keysOrValues == 0 ? inKeys : keysOrValues == 1 ? inValues : QStringLiteral("concat(\n    ") + inKeys + QStringLiteral(",\n    ") + inValues + QStringLiteral("\n)");
+	}
+
+	TreeViewer* tv;
+	QLineEdit *find, *replace, *root;
+	QComboBox* keysValsBoth;
+	QCheckBox *recursive, *regex, *ignoreCase, *matchExactly, *math;
+	int previousKeysValsBoth = 2;
+	QString findQuery, replaceQuery;
+};
+
+void TreeViewer::openFindReplaceForm()
+{
+	if (!findReplaceForm)
+		findReplaceForm = new FindReplaceForm(this);
+	present(findReplaceForm);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Forms/SortForm.cs
+
+class SortForm : public ToolForm
+{
+public:
+	SortForm() : ToolForm("SortForm", "Sort JSON arrays")
+	{
+		auto* layout = new QFormLayout(this);
+		path = lineEdit("PathTextBox");
+		method = comboBox("SortMethodBox",
+			{QStringLiteral("Default"), QStringLiteral("As strings (ignoring case)"), QStringLiteral("By index/key of each child"), QStringLiteral("By query on each child"),
+				QStringLiteral("Shuffle")});
+		query = lineEdit("QueryKeyIndexTextBox");
+		query->setEnabled(false);
+		multiple = checkBox("Path goes to &multiple arrays; sort each subarray", "IsMultipleArraysCheckBox");
+		reverse = checkBox("&Biggest to smallest?", "ReverseOrderCheckBox");
+		QPushButton* sort = button("Sort", "SortButton");
+		layout->addRow(QStringLiteral("Path to array(s)"), path);
+		layout->addRow(multiple);
+		layout->addRow(reverse);
+		layout->addRow(QStringLiteral("Sort method"), method);
+		layout->addRow(QStringLiteral("Key/index/query"), query);
+		layout->addRow(sort);
+		connect(method, &QComboBox::currentIndexChanged, this, [this](int i) {
+			query->setEnabled(i == 2 || i == 3);
+			reverse->setEnabled(i != 4);
+		});
+		connect(sort, &QPushButton::clicked, this, [this] { sortClicked(); });
+		applyStyle(this);
+	}
+	QLineEdit* path;
+
+private:
+	void sortClicked()
+	{
+		ParseResult r = tryParseJson(DocumentType::JSON, false, true);
+		if (r.state == ParserState::FATAL || !r.json)
+			return;
+		const QString pathQuery = QLatin1Char('@') + path->text();
+		JNodePtr at;
+		try
+		{
+			at = remesParser.search(pathQuery, r.json);
+		}
+		catch (const std::exception& ex)
+		{
+			showMessage(QStringLiteral("Could not find json at the specified path (%1).\nGot the following error:\n%2").arg(pathQuery, prettifyException(ex)),
+				QStringLiteral("Could not find json at that path"), true);
+			return;
+		}
+		JFunc keyOf;
+		if (const int m = method->currentIndex(); m == 2 || m == 3)
+		{
+			const QString text = m == 2 ? QStringLiteral("@[%1]").arg(query->text()) : query->text();
+			try
+			{
+				const JNodePtr compiled = remesParser.compile(text);
+				if (!RemesParser::canOperate(compiled))
+					throw RemesPathError(QStringLiteral("the query must be a function of its input"));
+				keyOf = [compiled](const JNodePtr& n) { return RemesParser::operate(compiled, n); };
+			}
+			catch (const std::exception& ex)
+			{
+				showMessage(QStringLiteral("Based on selected sort method, attempted to compile query \"%1\",\nbut got the following error:\n%2").arg(text, prettifyException(ex)),
+					QStringLiteral("Failed to compile query for sorting"), true);
+				return;
+			}
+		}
+		if (!multiple->isChecked())
+		{
+			if (!sortOne(*at, keyOf))
+				return;
+		}
+		else if (at->isIterable())
+		{
+			for (const JNodePtr& child : at->arr)
+				if (!sortOne(*child, keyOf))
+					return;
+			for (const auto& kv : at->obj)
+				if (!sortOne(*kv.second, keyOf))
+					return;
+		}
+		else
+		{
+			showMessage(QStringLiteral("JSON at the specified path must be object or array, got type %1").arg(formatDtype(typeOf(at))),
+				QStringLiteral("JSON at specified path must be object or array"), true);
+			return;
+		}
+		reformatFileWithJson(r.json, r.documentType == DocumentType::JSONL ? Formatter(toJsonLinesFromSettings) : Formatter(prettyPrintFromSettings), r.usesSelections);
+	}
+
+	// SortSingleJson
+	bool sortOne(JNode& json, const JFunc& keyOf)
+	{
+		if (!json.isArray())
+		{
+			showMessage(QStringLiteral("Can only sort arrays, got JSON of type %1").arg(formatDtype(static_cast<int>(json.type))), QStringLiteral("Can only sort arrays"), true);
+			return false;
+		}
+		try
+		{
+			std::vector<JNodePtr>& arr = json.arr;
+			switch (method->currentIndex())
+			{
+			case 0:
+				sortNodes(arr);
+				break;
+			case 1:
+			{
+				QCollator collator;
+				collator.setCaseSensitivity(Qt::CaseInsensitive);
+				std::vector<std::pair<QString, JNodePtr>> keyed;
+				for (const JNodePtr& n : arr)
+					keyed.emplace_back(n->toString(), n);
+				std::stable_sort(keyed.begin(), keyed.end(), [&](const auto& a, const auto& b) { return collator.compare(a.first, b.first) < 0; });
+				for (size_t i = 0; i < arr.size(); i++)
+					arr[i] = keyed[i].second;
+				break;
+			}
+			case 4:
+				std::shuffle(arr.begin(), arr.end(), *QRandomGenerator::global());
+				break;
+			default:
+			{
+				std::vector<std::pair<JNodePtr, JNodePtr>> keyed;
+				for (const JNodePtr& n : arr)
+					keyed.emplace_back(keyOf(n), n);
+				std::stable_sort(keyed.begin(), keyed.end(), [](const auto& a, const auto& b) { return compareNodes(*a.first, *b.first) < 0; });
+				for (size_t i = 0; i < arr.size(); i++)
+					arr[i] = keyed[i].second;
+				break;
+			}
+			}
+			if (reverse->isChecked() && reverse->isEnabled())
+				std::reverse(arr.begin(), arr.end());
+		}
+		catch (const std::exception& ex)
+		{
+			showMessage(QStringLiteral("While sorting an array, got the following error:\n%1").arg(prettifyException(ex)), QStringLiteral("Error while sorting array"), true);
+			return false;
+		}
+		return true;
+	}
+
+	QComboBox* method;
+	QLineEdit* query;
+	QCheckBox *multiple, *reverse;
+	RemesParser remesParser;
+};
+
+QPointer<SortForm> g_sortForm;
+
+void openSortForm(const QString& path)
+{
+	if (!g_sortForm)
+		g_sortForm = new SortForm();
+	g_sortForm->path->setText(path);
+	present(g_sortForm);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Main.cs: JSON schemas
+
+struct CachedSchema
+{
+	QDateTime modified;
+	ValidationFunc validate;
+};
+QHash<QString, CachedSchema> g_schemaCache;
+std::vector<std::pair<QString, std::vector<Regex>>> g_schemaPatterns; // schemasToFnamePatterns
+
+// SchemaCache.Get and TryAdd; null when the schema cannot be used
+ValidationFunc schemaValidator(const QString& path)
+{
+	const QDateTime modified = QFileInfo(path).lastModified();
+	if (const auto it = g_schemaCache.constFind(path); it != g_schemaCache.constEnd() && it->modified == modified)
+		return it->validate;
+	QString text;
+	if (!readConfigFile(path, &text))
+	{
+		showMessage(QStringLiteral("No schema exists at path %1.").arg(path), QStringLiteral("No schema exists at path %1.").arg(path), true);
+		return nullptr;
+	}
+	JNodePtr schema;
+	try
+	{
+		schema = JsonParser(LoggerLevel::JSON5).parse(text);
+	}
+	catch (const std::exception& ex)
+	{
+		showMessage(QStringLiteral("While trying to parse the schema at path %1, the following error occurred:\n%2").arg(path, prettifyException(ex)),
+			QStringLiteral("Error while trying to parse schema"), true);
+		return nullptr;
+	}
+	try
+	{
+		ValidationFunc f = compileValidationFunc(schema, settings().integer("max_schema_validation_problems"));
+		g_schemaCache[path] = {modified, f};
+		return f;
+	}
+	catch (const std::exception& ex)
+	{
+		showMessage(QStringLiteral("While compiling schema for file \"%1\", got exception:\n%2").arg(path, prettifyException(ex)),
+			QStringLiteral("Error while compiling JSON schema"), true);
+		return nullptr;
+	}
+}
+
+// ValidateJson
+void validateJson(const QString& schemaPath, bool messageOnSuccess, bool ignoreSelections, bool wasAutotriggered)
+{
+	ParseResult r = tryParseJson(DocumentType::JSON, wasAutotriggered, true, false, ignoreSelections);
+	const QString fname = currentFname();
+	if (r.state == ParserState::FATAL || !r.json)
+	{
+		reloadErrorFormIfOpen(fname, wasAutotriggered);
+		return;
+	}
+	QString path = schemaPath;
+	if (path.isEmpty())
+	{
+		QFileDialog dlg(mainWindow(), QStringLiteral("Select JSON schema file to validate against"), QFileInfo(fname).absolutePath(),
+			QStringLiteral("JSON files (*.json);;All files (*)"));
+		dlg.setObjectName(QStringLiteral("JsonToolsSchemaFile"));
+		dlg.setFileMode(QFileDialog::ExistingFile);
+		if (dlg.exec() != QDialog::Accepted || dlg.selectedFiles().isEmpty())
+			return;
+		path = dlg.selectedFiles().constFirst();
+	}
+	const ValidationFunc validator = schemaValidator(path);
+	if (!validator)
+		return;
+	std::vector<JsonLint> problems;
+	bool validates;
+	try
+	{
+		validates = validator(r.json, problems);
+	}
+	catch (const std::exception& ex)
+	{
+		showMessage(QStringLiteral("While validating JSON against the schema at path %1, the following error occurred:\n%2").arg(path, prettifyException(ex)),
+			QStringLiteral("Error while validating JSON against schema"), true);
+		return;
+	}
+	JsonFileInfo* info = infoFor(fname);
+	if (!info)
+		info = &addJsonForFile(fname, r.json);
+	info->validatingSchema = path;
+	info->lints.insert(info->lints.end(), problems.begin(), problems.end());
+	info->hasLints = true;
+	reloadErrorFormIfOpen(fname, wasAutotriggered);
+	setStatusBarSection(r.state, fname, *info, r.documentType, static_cast<int>(info->lints.size()));
+	if (!validates && !problems.empty())
+	{
+		if (!wasAutotriggered)
+			goToLegalPos(problems[0].pos);
+		showMessage(QStringLiteral("The JSON in file %1 DOES NOT validate against the schema at path %2. Problem 1 of %3:\n%4")
+						.arg(fname, path, QString::number(problems.size()), problems[0].toString()),
+			QStringLiteral("Validation failed..."), true);
+		return;
+	}
+	if (messageOnSuccess)
+		showMessage(QStringLiteral("The JSON in file %1 validates against the schema at path %2.").arg(fname, path), QStringLiteral("Validation succeeded!"));
+}
+
+void cmdValidate()
+{
+	validateJson(QString(), true, false, false);
+}
+
+void generateJsonSchema()
+{
+	ParseResult r = tryParseJson(DocumentType::JSON, false, true);
+	if (r.state == ParserState::FATAL || !r.json)
+		return;
+	JNodePtr schema;
+	try
+	{
+		schema = getSchema(*r.json);
+	}
+	catch (const std::exception& ex)
+	{
+		showMessage(QStringLiteral("Could not generate a JSON schema. Got the following error:\n%1").arg(prettifyException(ex)), QStringLiteral("JSON schema generation error"), true);
+		return;
+	}
+	prettyPrintJsonInNewFile(schema);
+}
+
+bool g_warnAboutPatterns = true;
+
+// GenerateRandomJson: from the document as a schema, or from the schema of the document
+void generateRandomJson()
+{
+	ParseResult r = tryParseJson(DocumentType::JSON, false, true);
+	if (r.state == ParserState::FATAL || !r.json)
+		return;
+	auto random = [](const JNodePtr& schema) {
+		return randomJson(schema, settings().integer("minArrayLength"), settings().integer("maxArrayLength"), settings().flag("extended_ascii_strings"),
+			settings().flag("generate_random_patterns"));
+	};
+	JNodePtr json;
+	try
+	{
+		json = random(r.json);
+		if (settings().flag("generate_random_patterns") && g_warnAboutPatterns)
+		{
+			QStringList errors;
+			for (const auto& [regex, message] : incompatiblePatterns(r.json))
+				errors << QStringLiteral("Regex: %1\nError message:\n%2").arg(regex, message);
+			if (!errors.isEmpty()
+				&& !askYesNo(QStringLiteral("Select \"No\" to stop seeing these messages.\nSome regular expressions (\"patternProperties\" keys or \"pattern\" values) in this schema could not be used to generate random strings from regex.\nBelow are the (regex, error message) pairs:\n%1")
+								 .arg(errors.join(QStringLiteral("\n------------\n"))),
+					QStringLiteral("Schema contained regular expressions that can't be used to generate random strings")))
+				g_warnAboutPatterns = false;
+		}
+	}
+	catch (const std::exception&)
+	{
+		try
+		{
+			json = random(getSchema(*r.json));
+		}
+		catch (const std::exception& ex)
+		{
+			showMessage(QStringLiteral("While trying to generate random JSON from this schema, got an error:\n%1").arg(prettifyException(ex)),
+				QStringLiteral("Error while generating random JSON from schema"), true);
+			return;
+		}
+	}
+	prettyPrintJsonInNewFile(json);
+}
+
+// WriteSchemasToFnamePatternsFile
+void writeSchemasToFnamePatternsFile()
+{
+	const QString path = configFile("schemasToFnamePatterns.json");
+	if (QFileInfo(path).size() > 0)
+		return;
+	writeConfigFile(path,
+		QStringLiteral("// this file determines when automatic JSON validation should be performed\n"
+					   "// each key must be the filename of a JSON schema file\n"
+					   "// each value must be a non-empty list of valid regular expressions (e.g., [\"blah.*\\\\.txt\"])\n"
+					   "// thus, if this file contained {\"/path/to/foo_schema.json\": [\"blah.*\\\\.txt\"]}\n"
+					   "// it would automatically perform validation using \"/path/to/foo_schema.json\" whenever a \".txt\" file with the substring \"blah\" in its name was opened.\n"
+					   "{\n}\n"));
+}
+
+// ParseSchemasToFnamePatternsFile
+void parseSchemasToFnamePatternsFile()
+{
+	writeSchemasToFnamePatternsFile();
+	g_schemaPatterns.clear();
+	QString text;
+	if (!readConfigFile(configFile("schemasToFnamePatterns.json"), &text))
+		return;
+	JNodePtr json;
+	try
+	{
+		json = JsonParser(LoggerLevel::JSON5).parse(text);
+	}
+	catch (const std::exception& ex)
+	{
+		showMessage(QStringLiteral("Failed to parse schemasToFnamePatterns.json. Got error\n%1").arg(prettifyException(ex)),
+			QStringLiteral("Couldn't parse schemasToFnamePatterns.json"), true);
+		return;
+	}
+	static const ValidationFunc validate = compileValidationFunc(
+		JsonParser(LoggerLevel::JSON5).parse(QStringLiteral("{\"type\":\"object\",\"patternProperties\":{\".+\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"minItems\":1}}}")), 10);
+	std::vector<JsonLint> lints;
+	if (!validate(json, lints) && !lints.empty())
+	{
+		QStringList messages;
+		for (const JsonLint& l : lints)
+			messages << l.toString();
+		showMessage(QStringLiteral("schemasToFnamePatterns.json must be an object mapping filenames to non-empty arrays of valid regexes (strings).\nThere were the following validation problem(s):\n%1")
+						.arg(messages.join(QLatin1Char('\n'))),
+			QStringLiteral("schemasToFnamePatterns.json badly formatted"), true);
+		return;
+	}
+	for (const auto& [schemaFile, patterns] : json->obj)
+	{
+		if (!schemaValidator(schemaFile))
+			continue;
+		std::vector<Regex> regexes;
+		for (const JNodePtr& p : patterns->arr)
+		{
+			try
+			{
+				regexes.push_back(makeRegex(p->strValue));
+			}
+			catch (const std::exception& ex)
+			{
+				showMessage(QStringLiteral("While testing all the regexes associated with file %1,\nregular expression %2 failed to compile due to an error:\n%3")
+								.arg(schemaFile, p->strValue, prettifyException(ex)),
+					QStringLiteral("Regex did not compile (in schemasToFnamePatterns.json)"), true);
+			}
+		}
+		if (!regexes.empty())
+			g_schemaPatterns.emplace_back(schemaFile, std::move(regexes));
+	}
+}
+
+void mapSchemasToFnamePatterns()
+{
+	writeSchemasToFnamePatternsFile();
+	openDocument(configFile("schemasToFnamePatterns.json"));
+}
+
+// ValidateIfFilenameMatches
+bool validateIfFilenameMatches(const QString& fname, bool wasAutotriggered)
+{
+	if (wasAutotriggered && docLength() > settings().number("max_file_size_MB_slow_actions") * 1e6)
+		return false;
+	for (const auto& [schemaFile, patterns] : g_schemaPatterns)
+		for (const Regex& re : patterns)
+			if (regexIsMatch(re, fname))
+			{
+				const QString schema = schemaFile; // validating may show messages, and the patterns change under it
+				validateJson(schema, false, true, wasAutotriggered);
+				return true;
+			}
+	return false;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Forms/RegexSearchForm.cs
+
+class RegexSearchForm : public ToolForm
+{
+public:
+	RegexSearchForm() : ToolForm("RegexSearchForm", "Regex search to JSON")
+	{
+		auto* layout = new QFormLayout(this);
+		regex = lineEdit("RegexTextBox");
+		ignoreCase = checkBox("Ignore case?", "IgnoreCaseCheckBox", true);
+		fullMatch = checkBox("Include full match text as first item?", "IncludeFullMatchAsFirstItemCheckBox");
+		numberColumns = lineEdit("ColumnsToParseAsNumberTextBox");
+		parseAsCsv = checkBox("Parse as CSV?", "ParseAsCsvCheckBox");
+		delimiter = lineEdit("DelimiterTextBox", ",");
+		delimiter->setMaxLength(2);
+		quote = lineEdit("QuoteCharTextBox", "\"");
+		quote->setMaxLength(1);
+		newline = comboBox("NewlineComboBox", {QStringLiteral("CR LF"), QStringLiteral("LF"), QStringLiteral("CR")});
+		nColumns = lineEdit("NColumnsTextBox");
+		header = comboBox("HeaderHandlingComboBox", {QStringLiteral("Skip header"), QStringLiteral("Include header"), QStringLiteral("Use header as keys")});
+		QPushButton* search = button("Search", "SearchButton");
+		layout->addRow(QStringLiteral("Enter a regex"), regex);
+		layout->addRow(ignoreCase);
+		layout->addRow(fullMatch);
+		layout->addRow(QStringLiteral("Groups to parse as number (int array)"), numberColumns);
+		layout->addRow(parseAsCsv);
+		layout->addRow(QStringLiteral("Delimiter"), delimiter);
+		layout->addRow(QStringLiteral("Quote character"), quote);
+		layout->addRow(QStringLiteral("Newline"), newline);
+		layout->addRow(QStringLiteral("Number of columns"), nColumns);
+		layout->addRow(QStringLiteral("Header handling"), header);
+		layout->addRow(search);
+		connect(parseAsCsv, &QCheckBox::toggled, this, [this](bool on) {
+			showCsvRows(on);
+			if (!setting && on && settings().flag("auto_try_guess_csv_delim_newline"))
+				guess(true);
+		});
+		connect(search, &QPushButton::clicked, this, [this] { searchClicked(); });
+		connect(regex, &QLineEdit::returnPressed, this, [this] { searchClicked(); });
+		showCsvRows(false);
+		applyStyle(this);
+	}
+
+	// GrabFocus
+	void grab()
+	{
+		present(this);
+		treeInRegexMode();
+		regex->setFocus();
+	}
+
+	// TrySniffCommonDelimsAndEols and SetCsvSettingsFromEolNColumnsDelim
+	void guess(bool onlyWhenFound)
+	{
+		const QString text = sliceOf(0, std::min(docLength(), CSV_MAX_CHARS_TO_SNIFF * 12 / 10));
+		const qsizetype crlf = text.count(QStringLiteral("\r\n"));
+		const qsizetype cr = text.count(QLatin1Char('\r')) - crlf, lf = text.count(QLatin1Char('\n')) - crlf;
+		const int eol = cr > crlf && cr > lf ? 2 : lf > cr && lf > crlf ? 1 : 0;
+		static const char* const eols[] = {"\r\n", "\n", "\r"};
+		int columns = -1;
+		QChar found;
+		for (const QChar d : {QLatin1Char(','), QLatin1Char('\t')})
+		{
+			columns = sniffCsv(text, QString::fromLatin1(eols[eol]), d, QLatin1Char('"'));
+			if (columns >= 2)
+			{
+				found = d;
+				break;
+			}
+		}
+		if (columns < 2 && onlyWhenFound)
+			return;
+		setting = true;
+		parseAsCsv->setChecked(columns >= 2);
+		setting = false;
+		if (columns < 2)
+			return;
+		nColumns->setText(QString::number(columns));
+		delimiter->setText(csvCleanChar(found));
+		quote->setText(QStringLiteral("\""));
+		newline->setCurrentIndex(eol);
+	}
+
+private:
+	void showCsvRows(bool on)
+	{
+		auto* layout = static_cast<QFormLayout*>(this->layout());
+		for (QWidget* w : std::initializer_list<QWidget*>{delimiter, quote, newline, nColumns, header})
+			layout->setRowVisible(w, on);
+		for (QWidget* w : std::initializer_list<QWidget*>{regex, ignoreCase, fullMatch})
+			w->setEnabled(!on);
+		adjustSize();
+	}
+
+	// GetTreeViewInRegexMode
+	static bool treeInRegexMode()
+	{
+		if (!g_tree || !treeVisible() || g_tree->fname != currentFname())
+			openJsonTree(DocumentType::REGEX);
+		else
+			g_tree->documentTypeComboBox->setCurrentIndex(3);
+		return g_tree && g_tree->fname == currentFname() && treeVisible();
+	}
+
+	// SearchButton_Click
+	void searchClicked()
+	{
+		if (!treeInRegexMode())
+			return;
+		QString numbers;
+		if (!numberColumns->text().trimmed().isEmpty())
+		{
+			JsonParser parser(LoggerLevel::JSON5, false, false);
+			const JNodePtr arr = parser.parse(numberColumns->text());
+			if (parser.fatal() || !arr->isArray() || arr->arr.empty()
+				|| std::any_of(arr->arr.begin(), arr->arr.end(), [](const JNodePtr& n) { return n->type != Dtype::INT; }))
+				showMessage(QStringLiteral("Columns to parse as number must be a nonempty JSON array of integers"),
+					QStringLiteral("Columns to parse as number must be array of integers"), true);
+			else
+			{
+				const QString text = arr->toString();
+				numbers = QStringLiteral(", ") + text.mid(1, text.size() - 2);
+			}
+		}
+		if (parseAsCsv->isChecked())
+		{
+			static const char* const eols[] = {"`\\r\\n`", "`\\n`", "`\\r`"};
+			static const char headers[] = {'n', 'h', 'd'};
+			const QString delim = delimiter->text() == QLatin1String("\\t") ? QStringLiteral("`\\t`") : stringToBacktickString(delimiter->text());
+			g_tree->queryBox->setPlainText(QStringLiteral("s_csv(@, ") + nColumns->text() + QStringLiteral(", ") + delim + QStringLiteral(", ")
+				+ QString::fromLatin1(eols[newline->currentIndex()]) + QStringLiteral(", ") + stringToBacktickString(quote->text()) + QStringLiteral(", ")
+				+ QLatin1Char(headers[header->currentIndex()]) + numbers + QLatin1Char(')'));
+		}
+		else
+			g_tree->queryBox->setPlainText(QStringLiteral("s_fa(@, ")
+				+ stringToBacktickString((ignoreCase->isChecked() ? QStringLiteral("(?i)") : QStringLiteral("(?-i)")) + regex->text()) + QStringLiteral(", ")
+				+ (fullMatch->isChecked() ? QStringLiteral("true") : QStringLiteral("false")) + numbers + QLatin1Char(')'));
+		g_tree->submitQueryButton->click();
+	}
+
+	QLineEdit *regex, *numberColumns, *delimiter, *quote, *nColumns;
+	QCheckBox *ignoreCase, *fullMatch, *parseAsCsv;
+	QComboBox *newline, *header;
+	bool setting = false;
+};
+
+QPointer<RegexSearchForm> g_regexSearchForm;
+
+// RegexSearchToJson
+void regexSearchToJson()
+{
+	if (g_regexSearchForm && g_regexSearchForm->isActiveWindow())
+	{
+		host().sci(SCI_GRABFOCUS);
+		return;
+	}
+	if (!g_regexSearchForm)
+		g_regexSearchForm = new RegexSearchForm();
+	g_regexSearchForm->grab();
+	if (settings().flag("auto_try_guess_csv_delim_newline"))
+		g_regexSearchForm->guess(false);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Forms/GrepperForm.cs
+
+QString g_grepperFname; // the document with the results: grepperForm.tv.fname
+
+bool isGrepperFile(const QString& fname)
+{
+	return !g_grepperFname.isEmpty() && fname == g_grepperFname;
+}
+
+class GrepperForm : public ToolForm
+{
+public:
+	GrepperForm()
+		: ToolForm("GrepperForm", "JSON from files and APIs"),
+		  grepper(jsonParserFromSettings(), QByteArray("JsonTools NotePadLX plugin v") + NPLX_PORT_INFO.version)
+	{
+		auto* columns = new QHBoxLayout(this);
+		auto* apis = new QGroupBox(QStringLiteral("Get JSON from APIs"), this);
+		auto* apiLayout = new QVBoxLayout(apis);
+		auto* urlsLabel = new QLabel(QStringLiteral("Enter URLs of APIs you want to request JSON from (one per line or as JSON array)"), apis);
+		urlsLabel->setWordWrap(true);
+		urls = new QPlainTextEdit(apis);
+		urls->setObjectName(QStringLiteral("UrlsBox"));
+		urls->setTabChangesFocus(true);
+		urls->setLineWrapMode(QPlainTextEdit::NoWrap);
+		QPushButton* send = button("Send &API requests", "SendRequestsButton");
+		apiLayout->addWidget(urlsLabel);
+		apiLayout->addWidget(urls, 1);
+		apiLayout->addWidget(send);
+		auto* files = new QGroupBox(QStringLiteral("Get JSON from local files"), this);
+		auto* fileLayout = new QVBoxLayout(files);
+		patterns = new QPlainTextEdit(QStringLiteral("*.json"), files);
+		patterns->setObjectName(QStringLiteral("SearchPatternsBox"));
+		patterns->setTabChangesFocus(true);
+		recursive = checkBox("&Search in subdirectories?", "RecursiveSearchCheckBox");
+		QPushButton* choose = button("&Choose directory...", "ChooseDirectoriesButton");
+		directories = comboBox("DirectoriesVisitedBox", {QStringLiteral("Previously visited directories...")});
+		directories->setEditable(true);
+		directories->setInsertPolicy(QComboBox::NoInsert);
+		directories->setMinimumContentsLength(28);
+		directories->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+		QPushButton* search = button("Search directories", "SearchDirectoriesButton");
+		fileLayout->addWidget(new QLabel(QStringLiteral("Enter search pattern(s)\n(one per line)"), files));
+		fileLayout->addWidget(patterns, 1);
+		fileLayout->addWidget(recursive);
+		fileLayout->addWidget(choose);
+		fileLayout->addWidget(directories);
+		fileLayout->addWidget(search);
+		auto* found = new QGroupBox(QStringLiteral("Choose files and URLs"), this);
+		auto* foundLayout = new QVBoxLayout(found);
+		filesFound = new QListWidget(found);
+		filesFound->setObjectName(QStringLiteral("FilesFoundBox"));
+		filesFound->setSelectionMode(QAbstractItemView::ExtendedSelection);
+		QPushButton* remove = button("&Remove selected files", "RemoveSelectedFilesButton");
+		QPushButton* view = button("View results in &buffer", "ViewResultsButton");
+		QPushButton* errors = button("View &errors", "ViewErrorsButton");
+		QPushButton* docsButton = button("&Documentation", "DocsButton");
+		foundLayout->addWidget(filesFound, 1);
+		for (QPushButton* b : {remove, view, errors, docsButton})
+			foundLayout->addWidget(b);
+		columns->addWidget(apis, 1);
+		columns->addWidget(files, 1);
+		columns->addWidget(found, 1);
+		resize(820, 420);
+
+		QString text;
+		if (readConfigFile(configFile("JsonTools directories visited.txt"), &text))
+			for (const QString& d : text.split(QLatin1Char('\n'), Qt::SkipEmptyParts))
+				addDirectory(d);
+		if (readConfigFile(configFile("JsonTools urls queried.txt"), &text))
+		{
+			urlsQueried = text.remove(QLatin1Char('\r')).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+			urls->setPlainText(urlsQueried.join(QLatin1Char('\n')));
+		}
+		connect(send, &QPushButton::clicked, this, [this] { sendRequests(); });
+		connect(choose, &QPushButton::clicked, this, [this] {
+			const QString last = directories->count() > 1 ? directories->itemText(directories->count() - 1) : QDir::homePath();
+			const QString dir = QFileDialog::getExistingDirectory(this, QStringLiteral("Choose folder to find JSON files in"), last);
+			if (dir.isEmpty())
+				return;
+			addDirectory(dir);
+			directories->setEditText(dir);
+		});
+		connect(search, &QPushButton::clicked, this, [this] { searchDirectory(); });
+		connect(directories->lineEdit(), &QLineEdit::returnPressed, this, [this] {
+			if (QFileInfo(directories->currentText()).isDir())
+				searchDirectory();
+		});
+		connect(remove, &QPushButton::clicked, this, [this] { removeSelected(); });
+		connect(view, &QPushButton::clicked, this, [this] { viewResults(); });
+		connect(errors, &QPushButton::clicked, this, [this] {
+			if (grepper.exceptions->length() == 0)
+				showMessage(QStringLiteral("No exceptions! \U0001f600"), QStringLiteral("No errors while searching documents"));
+			else
+				prettyPrintJsonInNewFile(grepper.exceptions->copy());
+		});
+		connect(docsButton, &QPushButton::clicked, this,
+			[] { nplx::openUrl("https://github.com/molsonkiko/JsonToolsNppPlugin/blob/main/docs/README.md#get-json-from-files-and-apis"); });
+		grepper.progress = [this](const JsonGrepper::Progress& p) { showProgress(p); };
+		grepper.finished = [this] {
+			delete progressDialog;
+			unsetCursor();
+			addFilesToFilesFound();
+		};
+		grepper.tooMuchText = [](qint64 length, qint64 max) {
+			showMessage(QStringLiteral("The total length of text (%1) to be parsed exceeded the maximum length (%2)").arg(length).arg(max), QStringLiteral("Too much text to parse"), true);
+		};
+		applyStyle(this);
+		search->setFocus();
+	}
+
+	~GrepperForm() override
+	{
+		grepper.finished = nullptr;
+		if (directories->count() > 1)
+		{
+			QString text;
+			for (int i = 1; i < directories->count(); i++)
+				text += directories->itemText(i) + QLatin1Char('\n');
+			writeConfigFile(configFile("JsonTools directories visited.txt"), text);
+		}
+		if (!urlsQueried.isEmpty())
+			writeConfigFile(configFile("JsonTools urls queried.txt"), urlsQueried.join(QLatin1Char('\n')) + QLatin1Char('\n'));
+	}
+
+private:
+	void addDirectory(const QString& dir)
+	{
+		if (!QFileInfo(dir).isDir() || directories->findText(dir, Qt::MatchExactly | Qt::MatchCaseSensitive) >= 0)
+			return;
+		directories->addItem(dir);
+		if (directories->count() > 11)
+			directories->removeItem(1);
+	}
+
+	void sendRequests()
+	{
+		if (grepper.isBusy())
+			return;
+		QStringList list;
+		try
+		{
+			for (const JNodePtr& n : asArray(JsonParser(LoggerLevel::JSON5).parse(urls->toPlainText())).arr)
+				list << asString(n);
+		}
+		catch (const std::exception&)
+		{
+			list = urls->toPlainText().split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+		}
+		grepper.getJsonFromApis(list);
+	}
+
+	void searchDirectory()
+	{
+		const QString dir = directories->currentText();
+		if (grepper.isBusy() || !QFileInfo(dir).isDir())
+			return;
+		addDirectory(dir);
+		setCursor(Qt::BusyCursor);
+		grepper.grep(QDir::cleanPath(dir), recursive->isChecked(), patterns->toPlainText().split(QLatin1Char('\n'), Qt::SkipEmptyParts));
+	}
+
+	void showProgress(const JsonGrepper::Progress& p)
+	{
+		if (!progressDialog)
+		{
+			progressDialog = new QProgressDialog(this);
+			progressDialog->setObjectName(QStringLiteral("GrepperFormProgressBar"));
+			progressDialog->setAutoClose(false);
+			progressDialog->setAutoReset(false);
+			progressDialog->setMinimumDuration(0);
+			progressDialog->setRange(0, 1000);
+			connect(progressDialog, &QProgressDialog::canceled, this, [this] { grepper.cancel(); });
+		}
+		auto mb = [](qint64 n) { return QString::number(n / 1e6, 'f', 3); };
+		progressDialog->setWindowTitle(p.parsing ? QStringLiteral("JSON parsing in progress") : QStringLiteral("File reading in progress"));
+		progressDialog->setLabelText(p.parsing
+				? QStringLiteral("File reading complete.\nNow parsing %1 documents with combined length of about %2 MB\n\n%3 MB of %2 MB parsed").arg(QString::number(p.files), mb(p.total), mb(p.done))
+				: QStringLiteral("Now reading %1 files with a combined length of about %2 MB\n\n%3 of %1 files read").arg(QString::number(p.files), mb(p.bytes), QString::number(p.done)));
+		progressDialog->setValue(p.total ? static_cast<int>(p.done * 1000 / p.total) : 0);
+	}
+
+	// AddFilesToFilesFound
+	void addFilesToFilesFound()
+	{
+		QSet<QString> listed;
+		for (int i = 0; i < filesFound->count(); i++)
+			listed << filesFound->item(i)->text();
+		for (const auto& kv : grepper.fnameJsons->obj)
+		{
+			if (!listed.contains(kv.first))
+				filesFound->addItem(kv.first);
+			if ((kv.first.startsWith(QLatin1String("http://")) || kv.first.startsWith(QLatin1String("https://"))) && !urlsQueried.contains(kv.first))
+			{
+				urlsQueried << kv.first;
+				if (urlsQueried.size() > 10)
+					urlsQueried.removeFirst();
+			}
+		}
+	}
+
+	void viewResults()
+	{
+		if (grepper.isBusy())
+			return;
+		const JNodePtr json = grepper.fnameJsons;
+		prettyPrintJsonInNewFile(json);
+		g_grepperFname = currentFname();
+		ensureTree();
+		JsonFileInfo& info = addJsonForFile(g_grepperFname, json);
+		info.documentType = DocumentType::JSON;
+		info.hasTree = true;
+		g_tree->display(g_grepperFname, json, DocumentType::JSON);
+	}
+
+	void removeSelected()
+	{
+		if (grepper.isBusy())
+			return;
+		for (QListWidgetItem* item : filesFound->selectedItems())
+		{
+			grepper.fnameJsons->remove(item->text());
+			delete item;
+		}
+		JsonFileInfo* info = g_grepperFname.isEmpty() ? nullptr : infoFor(g_grepperFname);
+		if (!info)
+			return;
+		// the document with the results follows
+		const std::wstring open = currentFname().toStdWString(), results = g_grepperFname.toStdWString();
+		host().npp(NPPM_SWITCHTOFILE, 0, reinterpret_cast<LPARAM>(results.c_str()));
+		if (currentFname() != g_grepperFname)
+			return;
+		reformatFileWithJson(grepper.fnameJsons, prettyPrintFromSettings, false);
+		if (g_tree && g_tree->fname == g_grepperFname)
+			g_tree->submitQuery();
+		host().npp(NPPM_SWITCHTOFILE, 0, reinterpret_cast<LPARAM>(open.c_str()));
+	}
+
+	QPlainTextEdit *urls, *patterns;
+	QCheckBox* recursive;
+	QComboBox* directories;
+	QListWidget* filesFound;
+	QStringList urlsQueried;
+	QPointer<QProgressDialog> progressDialog;
+	JsonGrepper grepper;
+};
+
+QPointer<GrepperForm> g_grepperForm;
+
+void openGrepperForm()
+{
+	if (!g_grepperForm)
+		g_grepperForm = new GrepperForm();
+	present(g_grepperForm);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -2411,6 +4012,8 @@ void openSettings()
 			g_tree->applyStyles();
 		if (g_errorForm)
 			applyStyle(g_errorForm);
+		for (QDialog* d : openForms())
+			applyStyle(d);
 	}
 }
 
@@ -2427,8 +4030,16 @@ enum Cmd
 	CmdCheckSyntax,
 	CmdSep1,
 	CmdTree,
+	CmdGrepper,
+	CmdSort,
 	CmdSettings,
 	CmdSep2,
+	CmdValidate,
+	CmdSchemaPatterns,
+	CmdGenerateSchema,
+	CmdRandomJson,
+	CmdSepTests,
+	CmdRunTests,
 	CmdAbout,
 	CmdErrors,
 	CmdYaml,
@@ -2440,11 +4051,15 @@ enum Cmd
 	CmdDumpStringsAsText,
 	CmdSep5,
 	CmdIniTree,
+	CmdSep6,
+	CmdRegexSearch,
+	CmdSep7,
+	CmdRecentQueries,
 	CmdCount
 };
 
 FuncItem g_funcs[CmdCount];
-ShortcutKey g_keys[5];
+ShortcutKey g_keys[6];
 
 void setTreeMenuCheck(bool checked)
 {
@@ -2459,8 +4074,8 @@ void docs()
 void about()
 {
 	nplx::showAbout(NPLX_PORT_INFO,
-		"A JSON parser, linter, pretty-printer, compressor and tree viewer, with JSON Lines, JSON5, INI and YAML.\n"
-		"Not ported yet: RemesPath queries, JSON schema tools, random JSON, sorting, the grepper and regex search.",
+		"A JSON parser, linter, pretty-printer, compressor and tree viewer, with RemesPath queries,\n"
+		"JSON Lines, JSON5, INI and YAML, JSON schemas, random JSON, CSV, and JSON from files and APIs.",
 		mainWindow());
 }
 
@@ -2476,6 +4091,20 @@ void guarded()
 	{
 		showMessage(QString::fromUtf8(ex.what()), QStringLiteral("JsonTools"), true);
 	}
+}
+
+void cmdSort()
+{
+	openSortForm(pathToPosition(KeyStyle::RemesPath, DEFAULT_PATH_SEPARATOR, -1));
+}
+
+// Tests/TestRunner.cs
+void cmdRunTests()
+{
+	newFile();
+	const QString header = QStringLiteral("Test results for JsonTools v%1 on NotePadLX\nTests started at %2\n")
+							   .arg(QString::fromLatin1(NPLX_PORT_INFO.version), QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));
+	setDocumentText(header + runTests(pluginDir() + QStringLiteral("/tests/cases.json")));
 }
 
 void cmdOpenTree()
@@ -2529,8 +4158,16 @@ FuncItem* funcs()
 	setCommand(CmdCheckSyntax, "Chec&k JSON syntax now", guarded<checkJsonSyntaxNow>);
 	setCommand(CmdSep1, "---", nullptr);
 	setCommand(CmdTree, "Open &JSON tree viewer", guarded<cmdOpenTree>, key(3, 'J'));
+	setCommand(CmdGrepper, "&Get JSON from files and APIs", guarded<openGrepperForm>, key(5, 'G'));
+	setCommand(CmdSort, "Sort arra&ys", guarded<cmdSort>);
 	setCommand(CmdSettings, "&Settings", openSettings, key(4, 'S'));
 	setCommand(CmdSep2, "---", nullptr);
+	setCommand(CmdValidate, "&Validate JSON against JSON schema", guarded<cmdValidate>);
+	setCommand(CmdSchemaPatterns, "Validate &files with JSON schema if name matches pattern", guarded<mapSchemasToFnamePatterns>);
+	setCommand(CmdGenerateSchema, "Generate sc&hema from JSON", guarded<generateJsonSchema>);
+	setCommand(CmdRandomJson, "Generate &random JSON from schema", guarded<generateRandomJson>);
+	setCommand(CmdSepTests, "---", nullptr);
+	setCommand(CmdRunTests, "Run &tests", guarded<cmdRunTests>);
 	setCommand(CmdAbout, "A&bout", about);
 	setCommand(CmdErrors, "See most recent syntax &errors in this file", guarded<cmdErrors>);
 	setCommand(CmdYaml, "JSON to YAML", guarded<dumpYamlCommand>);
@@ -2542,6 +4179,10 @@ FuncItem* funcs()
 	setCommand(CmdDumpStringsAsText, "Dump JSON string(s) as ra&w text", guarded<dumpSelectedJsonStringsAsText>);
 	setCommand(CmdSep5, "---", nullptr);
 	setCommand(CmdIniTree, "Open tree for &INI file", guarded<cmdIniTree>);
+	setCommand(CmdSep6, "---", nullptr);
+	setCommand(CmdRegexSearch, "Rege&x search to JSON", guarded<regexSearchToJson>);
+	setCommand(CmdSep7, "---", nullptr);
+	setCommand(CmdRecentQueries, "Get recent RemesPath queries", guarded<getRecentRemesPathQueries>);
 	g_treeCmdIndex = CmdTree;
 	return g_funcs;
 }
@@ -2564,7 +4205,10 @@ void delayedParseAfterEditing()
 	g_lastEditedTime = std::numeric_limits<qint64>::max();
 	const QString fname = currentFname();
 	const QString ext = fileExtension(fname);
-	if (const JsonFileInfo* info = infoFor(fname); info && (info->documentType == DocumentType::INI || info->usesSelections))
+	if (const JsonFileInfo* info = infoFor(fname);
+		info && (info->documentType == DocumentType::INI || info->documentType == DocumentType::REGEX || info->usesSelections))
+		return;
+	if (validateIfFilenameMatches(fname, true))
 		return;
 	if (!FILE_EXTENSIONS_TO_AUTO_PARSE.contains(ext))
 		return;
@@ -2584,6 +4228,7 @@ void onReady()
 	}
 	hideSelectionRememberingIndicators();
 	g_activeFname = currentFname();
+	parseSchemasToFnamePatternsFile();
 	if (!g_parseTimer)
 	{
 		g_parseTimer = new QTimer(mainWindow());
@@ -2613,6 +4258,11 @@ void bufferActivated()
 	else if (treeVisible())
 		hideTree();
 	g_activeFname = newFname;
+	if (!settings().flag("auto_validate") && !g_schemaPatterns.empty())
+		QTimer::singleShot(0, mainWindow(), [newFname] { // not while the document is being shown: it may show a message
+			if (currentFname() == newFname)
+				validateIfFilenameMatches(newFname, false);
+		});
 	if (info && !info->statusBarSection.isEmpty())
 		host().setStatus(ss(info->statusBarSection));
 }
@@ -2638,6 +4288,8 @@ void onNotify(SCNotification* n)
 		if (g_tree && g_tree->fname == closed)
 			hideTree();
 		g_infos.erase(closed);
+		if (closed == g_grepperFname)
+			g_grepperFname.clear();
 		break;
 	}
 	case NPPN_FILEBEFORESAVE:
@@ -2653,8 +4305,12 @@ void onNotify(SCNotification* n)
 		const QString oldName = it->second;
 		g_renamed.erase(it);
 		const QString newName = qs(host().pathOfBuffer(n->nmhdr.idFrom));
+		if (newName == configFile("schemasToFnamePatterns.json"))
+			QTimer::singleShot(0, mainWindow(), [] { parseSchemasToFnamePatternsFile(); });
 		if (oldName == newName)
 			break;
+		if (g_grepperFname == oldName)
+			g_grepperFname = newName;
 		auto info = g_infos.find(oldName);
 		if (info != g_infos.end())
 		{
@@ -2680,6 +4336,8 @@ void onNotify(SCNotification* n)
 			g_tree->applyStyles();
 		if (g_errorForm)
 			applyStyle(g_errorForm);
+		for (QDialog* d : openForms())
+			applyStyle(d);
 		break;
 	case SCN_MODIFIED:
 		if (n->modificationType & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT))
@@ -2692,6 +4350,11 @@ void onNotify(SCNotification* n)
 	case NPPN_SHUTDOWN:
 		if (g_parseTimer)
 			g_parseTimer->stop();
+		delete g_grepperForm; // ends its search
+		for (QDialog* d : openForms())
+			d->close();
+		if (g_recentQueriesLoaded)
+			storeRecentQueries();
 		break;
 	default:
 		break;

@@ -21,6 +21,7 @@
 // NPLX: Jump to Tag finds a tag's pattern with a target search (upstream: SCI_FINDTEXT), the same match.
 
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 #include "PluginDockingQt.h"
 
 #include "upstream/readtags.h"
@@ -1408,7 +1409,7 @@ namespace
 		if (!s_panel)
 		{
 			s_panel = new TagsPanel;
-			static const std::string icon = (pluginDir() + QStringLiteral("/ShowTags.png")).toStdString();
+			static const std::string icon = nplx::iconFile(QStringLiteral("tag"));
 			static DockedWidgetData tbd;
 			tbd.hClient = s_panel.data();
 			tbd.pszName = "Tags";
@@ -1536,12 +1537,9 @@ namespace
 		}
 	} init;
 
-	void addToolbarButton(int index, const char* file)
+	void addToolbarButton(int index, const char* icon)
 	{
-		static std::vector<std::string> icons;
-		icons.push_back((pluginDir() + QLatin1Char('/') + QString::fromLatin1(file)).toStdString());
-		toolbarIconsWithDarkMode tbi { nullptr, icons.back().c_str(), icons.back().c_str() };
-		host().npp(NPPM_ADDTOOLBARICON_FORDARKMODE, static_cast<WPARAM>(g_funcItem[index]._cmdID), reinterpret_cast<LPARAM>(&tbi));
+		nplx::addToolbarIcon(g_funcItem[index]._cmdID, QString::fromLatin1(icon));
 	}
 
 	void notify(SCNotification* n)
@@ -1549,10 +1547,10 @@ namespace
 		switch (n->nmhdr.code)
 		{
 			case NPPN_TBMODIFICATION:
-				addToolbarButton(g_iShowTagsIndex, "ShowTags.png");
-				addToolbarButton(s_iJumpToTagIndex, "JumpToTag.png");
-				addToolbarButton(s_iJumpBackIndex, "JumpBack.png");
-				addToolbarButton(s_iRefreshTagsIndex, "RefreshTags.png");
+				addToolbarButton(g_iShowTagsIndex, "tag");
+				addToolbarButton(s_iJumpToTagIndex, "tag_go");
+				addToolbarButton(s_iJumpBackIndex, "tag_back");
+				addToolbarButton(s_iRefreshTagsIndex, "tag_refresh");
 				break;
 			case NPPN_READY:
 				if (!g_DB)

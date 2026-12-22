@@ -6,6 +6,7 @@
 //       double-click (or Enter) opens an object, or connects from the disconnected root; the same context menus.
 
 #include "DockPanel.h"
+#include "NplxIcons.h"
 
 #include "NppS3Plugin.h"
 
@@ -39,7 +40,7 @@ public:
 
 QIcon PluginIcon(const char* name)
 {
-    return QIcon(QString::fromStdString(PluginDir() + "/icons/" + name));
+    return nplx::icon(QString::fromLatin1(name));
 }
 
 std::wstring FormatBytes(uint64_t bytes)
@@ -190,10 +191,10 @@ bool DockPanel::Create()
         buttons->addWidget(b);
         return b;
     };
-    m_btnConnect = makeButton("connectButton", StrId::BtnConnect, "connect.png");
-    m_btnRefresh = makeButton("refreshButton", StrId::BtnRefresh, "arrow_refresh.png");
-    m_btnUpload = makeButton("uploadButton", StrId::BtnUpload, "arrow_up.png");
-    m_btnProfiles = makeButton("gearButton", StrId::BtnGear, "cog.png");
+    m_btnConnect = makeButton("connectButton", StrId::BtnConnect, "plug");
+    m_btnRefresh = makeButton("refreshButton", StrId::BtnRefresh, "refresh");
+    m_btnUpload = makeButton("uploadButton", StrId::BtnUpload, "upload");
+    m_btnProfiles = makeButton("gearButton", StrId::BtnGear, "gear");
     layout->addLayout(buttons);
     QObject::connect(m_btnConnect, &QToolButton::clicked, m_widget, [] { NppS3Plugin::Instance().ConnectActiveProfile(); });
     QObject::connect(m_btnRefresh, &QToolButton::clicked, m_widget, [] { NppS3Plugin::Instance().RefreshTree(); });
@@ -355,7 +356,7 @@ void DockPanel::ClearTree()
 void DockPanel::ResetRoot(const std::wstring& label, bool connected)
 {
     m_tree->clear();
-    NodeItem* root = NewNode(NodeKind::Root, label, "connect.png", connected);
+    NodeItem* root = NewNode(NodeKind::Root, label, "plug", connected);
     root->data.loaded = !connected; // nothing to fetch while disconnected
     m_tree->addTopLevelItem(root);
     m_root = root;
@@ -386,7 +387,7 @@ void DockPanel::ClearPlaceholders(HTREEITEM parent)
 
 HTREEITEM DockPanel::AddBucket(const std::string& bucket)
 {
-    NodeItem* item = NewNode(NodeKind::Bucket, Utf8ToWide(bucket), "database.png", true);
+    NodeItem* item = NewNode(NodeKind::Bucket, Utf8ToWide(bucket), "database", true);
     item->data.bucket = bucket;
     if (m_root)
         m_root->addChild(item);
@@ -413,7 +414,7 @@ void DockPanel::AppendListing(HTREEITEM item, const std::string& parentPrefix, c
             name.pop_back();
         if (name.empty())
             continue;
-        NodeItem* child = NewNode(NodeKind::Prefix, Utf8ToWide(name), "folder.png", true);
+        NodeItem* child = NewNode(NodeKind::Prefix, Utf8ToWide(name), "folder", true);
         child->data.bucket = parent->bucket;
         child->data.key = prefix;
         item->addChild(child);
@@ -423,7 +424,7 @@ void DockPanel::AppendListing(HTREEITEM item, const std::string& parentPrefix, c
         // the zero-byte folder marker of the prefix itself is not a child
         if (obj.key == parentPrefix || obj.key.size() <= parentPrefix.size())
             continue;
-        NodeItem* child = NewNode(NodeKind::Object, Utf8ToWide(obj.key.substr(parentPrefix.size())), "page_white.png", false);
+        NodeItem* child = NewNode(NodeKind::Object, Utf8ToWide(obj.key.substr(parentPrefix.size())), "file", false);
         child->data.bucket = parent->bucket;
         child->data.key = obj.key;
         child->data.size = obj.size;

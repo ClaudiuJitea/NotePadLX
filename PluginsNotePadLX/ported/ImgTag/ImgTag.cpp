@@ -37,6 +37,7 @@
 #include <string>
 
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 
 using nplx::host;
 
@@ -446,9 +447,7 @@ void onNotify(SCNotification* n)
 {
 	if (n->nmhdr.code == NPPN_TBMODIFICATION)
 	{
-		static const std::string png = pluginDir() + "/image.png";
-		toolbarIconsWithDarkMode tb{ nullptr, png.c_str(), png.c_str() };
-		host().npp(NPPM_ADDTOOLBARICON_FORDARKMODE, static_cast<WPARAM>(g_funcs[0]._cmdID), reinterpret_cast<LPARAM>(&tb));
+		nplx::addToolbarIcon(g_funcs[0]._cmdID, QStringLiteral("image"));
 	}
 }
 

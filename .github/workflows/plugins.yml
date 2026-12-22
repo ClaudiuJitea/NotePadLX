@@ -38,6 +38,7 @@ jobs:
           fonts-dejavu-core shared-mime-info python3 git ca-certificates gh
           zlib1g-dev libbrotli-dev libbz2-dev liblzma-dev libzstd-dev
           libqt6sql6-sqlite libsqlite3-0 libxslt1.1 libqrencode4 libplist-2.0-4 hunspell-en-us
+          openssl openssh-client openssh-sftp-server libpython3-dev
       - uses: actions/checkout@v4
       - name: Build the plugins
         run: |

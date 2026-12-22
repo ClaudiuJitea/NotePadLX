@@ -271,6 +271,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "PluginInterface.h"
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 #include "PluginDockingQt.h"
 #include "menuCmdID.h"
 
@@ -1946,8 +1947,8 @@ NPLX_PLUGIN_EXPORT void beNotified(SCNotification *notifyCode)
                 // NPLX: the icons are image files next to the plugin
                 static std::string iconLight;
                 static std::string iconDark;
-                iconLight = (nplxIconsDir() + QStringLiteral("/ConsoleIcon_fluent_light.ico")).toStdString();
-                iconDark = (nplxIconsDir() + QStringLiteral("/ConsoleIcon_fluent_dark.ico")).toStdString();
+                iconLight = nplx::iconFile(QStringLiteral("terminal"), false);
+                iconDark = nplx::iconFile(QStringLiteral("terminal"), true);
                 NppExec.m_TB_IconsWithDarkMode.hToolbarBmp = nullptr;
                 NppExec.m_TB_IconsWithDarkMode.hToolbarIcon = iconLight.c_str();
                 NppExec.m_TB_IconsWithDarkMode.hToolbarIconDarkMode = iconDark.c_str();

@@ -62,6 +62,7 @@
 #include <string>
 
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 #include "PluginDockingQt.h"
 
 using nplx::host;
@@ -79,7 +80,6 @@ std::string pluginDir()
 	return p.substr(0, p.find_last_of('/'));
 }
 
-QString icon(const char* name) { return QString::fromStdString(pluginDir()) + QStringLiteral("/icons/") + QLatin1String(name) + QStringLiteral(".png"); }
 
 QWidget* mainWindow() { return static_cast<QWidget*>(host().data()._nppHandle); }
 
@@ -386,7 +386,7 @@ public:
 		auto* bar = new QHBoxLayout;
 		auto button = [&](const char* iconName, const char* tip, const char* id, auto fn) {
 			auto* b = new QToolButton(this);
-			b->setIcon(QIcon(icon(iconName)));
+			b->setIcon(nplx::icon(QLatin1String(iconName)));
 			b->setToolTip(QString::fromLatin1(tip));
 			b->setObjectName(QString::fromLatin1(id));
 			b->setAutoRaise(true);
@@ -394,24 +394,24 @@ public:
 			bar->addWidget(b);
 			return b;
 		};
-		refresh = button("Refresh", "Refresh", "refresh", [this] { onRefresh(); });
-		exportButton = button("Save", "Export", "export", [this] { exportDiagram(); });
+		refresh = button("refresh", "Refresh", "refresh", [this] { onRefresh(); });
+		exportButton = button("save", "Export", "export", [this] { exportDiagram(); });
 		bar->addSpacing(8);
-		zoomIn = button("ZoomIn", "Zoom in", "zoomIn", [this] { view->setZoom(view->zoom * 1.25); });
-		zoomOut = button("ZoomOut", "Zoom out", "zoomOut", [this] { view->setZoom(view->zoom / 1.25); });
-		zoomFit = button("ZoomFit", "Zoom to fit", "zoomFit", [this] { view->zoomToFit(); });
-		zoomReset = button("ZoomReset", "Reset zoom", "zoomReset", [this] { view->setZoom(1.0); });
+		zoomIn = button("zoom_in", "Zoom in", "zoomIn", [this] { view->setZoom(view->zoom * 1.25); });
+		zoomOut = button("zoom_out", "Zoom out", "zoomOut", [this] { view->setZoom(view->zoom / 1.25); });
+		zoomFit = button("zoom_fit", "Zoom to fit", "zoomFit", [this] { view->zoomToFit(); });
+		zoomReset = button("zoom_reset", "Reset zoom", "zoomReset", [this] { view->setZoom(1.0); });
 		bar->addSpacing(8);
-		prevDiagram = button("NavigateLeft", "Previous diagram", "previousDiagram", [this] { select(diagram - 1, 0); });
+		prevDiagram = button("chevron_left", "Previous diagram", "previousDiagram", [this] { select(diagram - 1, 0); });
 		diagramLabel = new QLabel(QStringLiteral("1"), this);
 		diagramLabel->setObjectName(QStringLiteral("selectedDiagram"));
 		bar->addWidget(diagramLabel);
-		nextDiagram = button("NavigateRight", "Next diagram", "nextDiagram", [this] { select(diagram + 1, 0); });
-		prevPage = button("NavigateUp", "Previous page", "previousPage", [this] { select(diagram, page - 1); });
+		nextDiagram = button("chevron_right", "Next diagram", "nextDiagram", [this] { select(diagram + 1, 0); });
+		prevPage = button("chevron_up", "Previous page", "previousPage", [this] { select(diagram, page - 1); });
 		pageLabel = new QLabel(QStringLiteral("1"), this);
 		pageLabel->setObjectName(QStringLiteral("selectedPage"));
 		bar->addWidget(pageLabel);
-		nextPage = button("NavigateDown", "Next page", "nextPage", [this] { select(diagram, page + 1); });
+		nextPage = button("chevron_down", "Next page", "nextPage", [this] { select(diagram, page + 1); });
 		bar->addStretch(1);
 		layout->addLayout(bar);
 		view = new DiagramView;
@@ -789,7 +789,7 @@ void showPreview()
 		{
 			g_panel = new Panel;
 			static DockedWidgetData dock;
-			static const std::string tab = icon("Image").toStdString();
+			static const std::string tab = nplx::iconFile(QStringLiteral("uml"));
 			dock.hClient = g_panel;
 			dock.pszName = "PlantUML";
 			dock.dlgID = kShowPreview;
@@ -965,9 +965,7 @@ void onNotify(SCNotification* n)
 	{
 		case NPPN_TBMODIFICATION:
 		{
-			static const std::string png = icon("Image").toStdString();
-			toolbarIconsWithDarkMode tb{ nullptr, png.c_str(), png.c_str() };
-			host().npp(NPPM_ADDTOOLBARICON_FORDARKMODE, static_cast<WPARAM>(g_funcs[kShowPreview]._cmdID), reinterpret_cast<LPARAM>(&tb));
+			nplx::addToolbarIcon(g_funcs[kShowPreview]._cmdID, QStringLiteral("uml"));
 			break;
 		}
 		case NPPN_SHUTDOWN:

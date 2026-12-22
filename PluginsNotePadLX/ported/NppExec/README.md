@@ -20,7 +20,7 @@ Console's widgets are Qt (`upstream/NplxDialogs.cpp`, `upstream/NplxConsole.cpp`
   scripts added to the menu), **Change Console Font...**, **Change Execute Script Font...**.
 - **Help/Manual**, **Help/Docs...**, **Help/About...**.
 
-The toolbar button uses upstream's Fluent icon, with its dark-mode variant.
+The toolbar button uses NotePadLX's line icon, which follows the theme of the app.
 
 ## Settings
 

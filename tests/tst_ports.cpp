@@ -15,6 +15,7 @@
 #include <QMenuBar>
 #include <QComboBox>
 #include <QDialog>
+#include <QDirIterator>
 #include <QDockWidget>
 #include <QAbstractScrollArea>
 #include <QScrollBar>
@@ -31,6 +32,8 @@
 #include <QMimeData>
 #include <QImage>
 #include <QTcpServer>
+#include <QSslCertificate>
+#include <QSslConfiguration>
 #include <QTcpSocket>
 #include <QPlainTextEdit>
 #include <QTableWidget>
@@ -289,10 +292,51 @@ private:
 		return path;
 	}
 
+	static QByteArray readBytes(const QString& path)
+	{
+		QFile f(path);
+		return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+	}
+
+	// a picture to look at, with NPLX_SHOTS=<folder>
+	static void saveShot(QWidget* w, const QByteArray& name)
+	{
+		if (const QString dir = qEnvironmentVariable("NPLX_SHOTS"); !dir.isEmpty())
+			w->grab().save(dir + QLatin1Char('/') + QLatin1String(name) + QStringLiteral(".png"));
+	}
+
+	// a file of the plugins' configuration folder
+	static QByteArray readConfig(const QString& name)
+	{
+		QFile f(QString::fromStdWString(NppParameters::getInstance().getUserPluginConfDir()) + QLatin1Char('/') + name);
+		return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+	}
+
 	void open(const QString& path)
 	{
 		_npp->switchToFile(_npp->doOpen(path.toStdWString()));
 		QCoreApplication::processEvents(); // ports apply settings with nplx::post
+		QCoreApplication::processEvents();
+	}
+
+	// for tests that need room in the editor or the first view: the panels earlier tests have left open are closed
+	void tidyWindow()
+	{
+		for (QDockWidget* d : _npp->findChildren<QDockWidget*>())
+			d->close();
+		const auto files = [this](int which) {
+			return _npp->nppMessage(NPPM_GETNBOPENFILES, 0, which);
+		};
+		for (int i = 0; i < 200 && files(SECOND_VIEW) > 0; ++i) // the files of the second view, one by one
+		{
+			if (_npp->currentView() == MAIN_VIEW)
+				_npp->command(IDM_VIEW_SWITCHTO_OTHER_VIEW);
+			if (_npp->currentView() == MAIN_VIEW)
+				break;
+			if (files(SECOND_VIEW) == 1 && files(PRIMARY_VIEW) <= 1)
+				_npp->command(IDM_FILE_NEW); // the only file of the window can't be moved
+			_npp->command(IDM_VIEW_GOTO_ANOTHER_VIEW);
+		}
 		QCoreApplication::processEvents();
 	}
 
@@ -389,6 +433,8 @@ private slots:
 		::setenv("XDG_DATA_HOME", (_tmp.path() + "/share").toUtf8().constData(), 1);
 		::setenv("XDG_CACHE_HOME", (_tmp.path() + "/cache").toUtf8().constData(), 1);
 		::setenv("NPLX_NPPS3_NO_KEYRING", "1", 1); // NppS3 keeps its test secrets in a file, never in the desktop keyring
+		::setenv("NPLX_CALCSTUDIO_NO_KEYRING", "1", 1);
+		::setenv("NPLX_CALCSTUDIO_POLL_MS", "30", 1);
 		::setenv("NPPAI_SECURE_STORAGE_ROOT", (_tmp.path() + "/aikeys").toUtf8().constData(), 1); // NppAIAssistant: likewise
 		::setenv("NPLX_DATA_DIR", NPLX_TEST_SOURCE_DATA_DIR, 1);
 		::setenv("NPLX_PLUGIN_PATH", NPLX_PORTS_DIR, 1);
@@ -479,6 +525,12 @@ private slots:
 								"response_type=openai\nmodel=gpt-4o-mini\ntemperature=0.7\nmax_tokens=0\ntop_p=0.8\nfrequency_penalty=0\n"
 								"presence_penalty=0\nstreaming=1\nkeep_alive=5m\nshow_reasoning=0\n[PLUGIN]\ntotal_tokens_used=0\nkeep_question=1\n"
 								"is_chat=0\nchat_limit=10\n");
+			// CalcStudio: no language installed (and announced) at the start; its test installs it
+			QDir(conf + QStringLiteral("/CalcStudioEPM")).removeRecursively();
+			QDir().mkpath(conf + QStringLiteral("/CalcStudioEPM"));
+			QFile calcStudio(conf + QStringLiteral("/CalcStudioEPM/settings.json"));
+			if (calcStudio.open(QIODevice::WriteOnly))
+				calcStudio.write("{ \"InstallCalcScriptLanguage\": false }\n");
 			// Compose: off, upstream's defaults, from a previous run too
 			QFile::remove(conf + QStringLiteral("/Compose.json"));
 			// NppEventExec: upstream's sample rule (disabled, "false" booleans) and a background rule on saves
@@ -8106,7 +8158,6 @@ for line in sys.stdin:
 		f.close();
 
 		// the toolbar icons: upstream's drawings as PNG files
-		QVERIFY(QImage(QString::fromWCharArray(NppParameters::getInstance().getPluginConfDir()) + QStringLiteral("/MarkdownTableEditor/toolbar-0.png")).width() == 32);
 		sci(SCI_SETSAVEPOINT);
 		_npp->command(IDM_FILE_CLOSE);
 	}
@@ -12742,6 +12793,254 @@ for line in sys.stdin:
 		_npp->command(IDM_FILE_CLOSEALL);
 	}
 
+	// JSON Tools: RemesPath queries, find/replace, CSV, sorting, schemas, random JSON, regex search and the file search
+	void jsonToolsQueries()
+	{
+		if (!loaded("JsonTools"))
+			QSKIP("JSON Tools not built");
+		const QString plugin = QStringLiteral("JsonTools");
+		auto action = [&](const char* name) { return pluginAction(plugin, QString::fromUtf8(name)); };
+		auto onModal = [this](const QString& name, std::function<void(QWidget*)> step) {
+			auto* timer = new QTimer(this);
+			timer->setObjectName(QStringLiteral("answerMessageBox"));
+			connect(timer, &QTimer::timeout, this, [timer, name, step] {
+				QWidget* modal = QApplication::activeModalWidget();
+				if (!modal || modal->objectName() != name)
+					return;
+				timer->stop();
+				step(modal);
+			});
+			timer->start(20);
+		};
+		QAction* treeAction = action("Open &JSON tree viewer");
+		QAction* grepper = action("&Get JSON from files and APIs");
+		QAction* sortAction = action("Sort arra&ys");
+		QAction* validate = action("&Validate JSON against JSON schema");
+		QAction* patterns = action("Validate &files with JSON schema if name matches pattern");
+		QAction* schema = action("Generate sc&hema from JSON");
+		QAction* randomJson = action("Generate &random JSON from schema");
+		QAction* runTests = action("Run &tests");
+		QAction* regexSearch = action("Rege&x search to JSON");
+		QAction* recent = action("Get recent RemesPath queries");
+		QVERIFY(treeAction && grepper && sortAction && validate && patterns && schema && randomJson && runTests && regexSearch && recent);
+		auto setDoc = [this](const char* t) { sci(SCI_SETTEXT, 0, reinterpret_cast<LPARAM>(t)); };
+		QString message;
+
+		_npp->command(IDM_FILE_CLOSEALL);
+		open(writeFile(QStringLiteral("query.json"), "[{\"n\":3,\"s\":\"foo\"},{\"n\":1,\"s\":\"bar\"},{\"n\":2,\"s\":\"fob\"}]"));
+		sci(SCI_SETEOLMODE, SC_EOL_LF);
+		const QString file = currentPath();
+		treeAction->trigger();
+		auto* tv = _npp->findChild<QWidget*>(QStringLiteral("JsonToolsTreeViewer"));
+		QVERIFY(tv && tv->isVisible());
+		auto* box = tv->findChild<QPlainTextEdit*>(QStringLiteral("QueryBox"));
+		auto* tree = tv->findChild<QTreeWidget*>(QStringLiteral("Tree"));
+		auto* submit = tv->findChild<QPushButton*>(QStringLiteral("SubmitQueryButton"));
+		QVERIFY(box && tree && submit);
+		auto query = [&](const char* text) {
+			box->setPlainText(QString::fromUtf8(text));
+			submit->click();
+			return tree->topLevelItemCount() ? tree->topLevelItem(0)->text(0) : QString();
+		};
+		auto childTexts = [&] {
+			tree->topLevelItem(0)->setExpanded(true);
+			QStringList l;
+			for (int i = 0; i < tree->topLevelItem(0)->childCount(); i++)
+				l << tree->topLevelItem(0)->child(i)->text(0);
+			return l;
+		};
+		// a query shows its result; a node goes to its place in the document; Ctrl+Enter submits too
+		QCOMPARE(query("@[:].s"), QStringLiteral("JSON : [3]"));
+		QCOMPARE(childTexts(), (QStringList{ QStringLiteral("0 : \"foo\""), QStringLiteral("1 : \"bar\""), QStringLiteral("2 : \"fob\"") }));
+		tree->setCurrentItem(tree->topLevelItem(0)->child(1));
+		QCOMPARE(int(sci(SCI_GETCURRENTPOS)), int(text().indexOf(QStringLiteral("\"bar\""))));
+		box->setPlainText(QStringLiteral("sum(@[:].n)"));
+		QTest::keyClick(box, Qt::Key_Return, Qt::ControlModifier);
+		QCOMPARE(tree->topLevelItem(0)->text(0), QStringLiteral("6.0"));
+		if (!qEnvironmentVariableIsEmpty("NPLX_SHOTS"))
+		{
+			query("@[:]{n: @.n, big: @.n > 1}");
+			childTexts();
+			QTest::qWait(50);
+			_npp->grab().save(qEnvironmentVariable("NPLX_SHOTS") + QStringLiteral("/jsontools-query.png"));
+		}
+		// errors
+		answerMessageBox(QMessageBox::Ok, &message);
+		query("@[:].s +");
+		QVERIFY2(message.startsWith(QStringLiteral("Could not execute query @[:].s + because of compilation error:\n")), qPrintable(message));
+		answerMessageBox(QMessageBox::Ok, &message);
+		query("s_len(@)");
+		QVERIFY2(message.startsWith(QStringLiteral("While executing query s_len(@), encountered runtime error:\n")), qPrintable(message));
+		// a query that changes the document; the result of a multi-statement query is its last statement
+		query("@[:].n = @ * 10");
+		QCOMPARE(text().simplified(), QStringLiteral("[ { \"n\": 30, \"s\": \"foo\" }, { \"n\": 10, \"s\": \"bar\" }, { \"n\": 20, \"s\": \"fob\" } ]"));
+		QCOMPARE(query("var x = @[0]; x.n = 5; x"), QStringLiteral("JSON : {2}"));
+		QVERIFY(text().startsWith(QStringLiteral("[\n    {\n        \"n\": 5,")));
+
+		// find/replace
+		tree->setCurrentItem(nullptr);
+		tv->findChild<QPushButton*>(QStringLiteral("FindReplaceButton"))->click();
+		auto* find = _npp->findChild<QDialog*>(QStringLiteral("FindReplaceForm"));
+		QVERIFY(find && find->isVisible());
+		find->findChild<QLineEdit*>(QStringLiteral("FindTextBox"))->setText(QStringLiteral("^fo(.)"));
+		find->findChild<QLineEdit*>(QStringLiteral("ReplaceTextBox"))->setText(QStringLiteral("$1-x"));
+		find->findChild<QPushButton*>(QStringLiteral("FindButton"))->click();
+		QCOMPARE(tree->topLevelItem(0)->text(0), QStringLiteral("JSON : [2]"));
+		find->findChild<QPushButton*>(QStringLiteral("ReplaceButton"))->click();
+		QVERIFY(text().contains(QStringLiteral("\"o-x\"")) && text().contains(QStringLiteral("\"b-x\"")) && text().contains(QStringLiteral("\"bar\"")));
+		find->findChild<QCheckBox*>(QStringLiteral("ShowAdvancedOptionsCheckBox"))->setChecked(true);
+		find->findChild<QCheckBox*>(QStringLiteral("MathBox"))->setChecked(true);
+		find->findChild<QLineEdit*>(QStringLiteral("FindTextBox"))->setText(QStringLiteral("> 9"));
+		find->findChild<QLineEdit*>(QStringLiteral("ReplaceTextBox"))->setText(QStringLiteral("+ 1"));
+		find->findChild<QPushButton*>(QStringLiteral("ReplaceButton"))->click();
+		QVERIFY(text().contains(QStringLiteral("\"n\": 11")) && text().contains(QStringLiteral("\"n\": 21")) && text().contains(QStringLiteral("\"n\": 5")));
+		find->close();
+
+		// the sort form starts at the caret's path
+		sci(SCI_GOTOPOS, 0);
+		sortAction->trigger();
+		auto* sort = _npp->findChild<QDialog*>(QStringLiteral("SortForm"));
+		QVERIFY(sort);
+		sort->findChild<QLineEdit*>(QStringLiteral("PathTextBox"))->clear();
+		sort->findChild<QComboBox*>(QStringLiteral("SortMethodBox"))->setCurrentIndex(2);
+		sort->findChild<QLineEdit*>(QStringLiteral("QueryKeyIndexTextBox"))->setText(QStringLiteral("n"));
+		sort->findChild<QCheckBox*>(QStringLiteral("ReverseOrderCheckBox"))->setChecked(true);
+		sort->findChild<QPushButton*>(QStringLiteral("SortButton"))->click();
+		QVERIFY(text().indexOf(QStringLiteral("21")) < text().indexOf(QStringLiteral("11")) && text().indexOf(QStringLiteral("11")) < text().indexOf(QStringLiteral("5,")));
+		sort->close();
+
+		// the result of a query as CSV
+		query("@[:]{n: @.n, s: @.s}");
+		onModal(QStringLiteral("JsonToCsvForm"), [&](QWidget* dlg) {
+			dlg->findChild<QComboBox*>(QStringLiteral("DelimBox"))->setCurrentIndex(1);
+			dlg->findChild<QComboBox*>(QStringLiteral("eolComboBox"))->setCurrentIndex(2);
+			QTimer::singleShot(0, dlg->findChild<QPushButton*>(QStringLiteral("GenerateCSVButton")), &QPushButton::click);
+		});
+		tv->findChild<QPushButton*>(QStringLiteral("QueryToCsvButton"))->click();
+		QCOMPARE(text(), QStringLiteral("n\ts\n21\tb-x\n11\tbar\n5\to-x\n"));
+
+		// regex search: the CSV as a table with its header as the keys
+		regexSearch->trigger();
+		auto* rx = _npp->findChild<QDialog*>(QStringLiteral("RegexSearchForm"));
+		QVERIFY(rx);
+		QCOMPARE(tv->findChild<QComboBox*>(QStringLiteral("DocumentTypeComboBox"))->currentIndex(), 3);
+		rx->findChild<QLineEdit*>(QStringLiteral("RegexTextBox"))->setText(QStringLiteral("(INT)\\t([a-z]+)-?"));
+		rx->findChild<QLineEdit*>(QStringLiteral("ColumnsToParseAsNumberTextBox"))->setText(QStringLiteral("[1]"));
+		rx->findChild<QPushButton*>(QStringLiteral("SearchButton"))->click();
+		QCOMPARE(box->toPlainText(), QStringLiteral("s_fa(@, `(?i)(INT)\\\\t([a-z]+)-?`, false, 1)"));
+		QCOMPARE(tree->topLevelItem(0)->text(0), QStringLiteral("JSON : [3]"));
+		rx->findChild<QCheckBox*>(QStringLiteral("ParseAsCsvCheckBox"))->setChecked(true);
+		rx->findChild<QLineEdit*>(QStringLiteral("DelimiterTextBox"))->setText(QStringLiteral("\\t"));
+		rx->findChild<QLineEdit*>(QStringLiteral("NColumnsTextBox"))->setText(QStringLiteral("2"));
+		rx->findChild<QComboBox*>(QStringLiteral("NewlineComboBox"))->setCurrentIndex(1);
+		rx->findChild<QComboBox*>(QStringLiteral("HeaderHandlingComboBox"))->setCurrentIndex(2);
+		rx->findChild<QPushButton*>(QStringLiteral("SearchButton"))->click();
+		QCOMPARE(tree->topLevelItem(0)->text(0), QStringLiteral("JSON : [3]"));
+		QCOMPARE(childTexts().value(0), QStringLiteral("0 : {2}"));
+		rx->close();
+
+		// going back to the first file brings its tree and its query back
+		open(file);
+		QVERIFY(tv->isVisible());
+		QCOMPARE(box->toPlainText(), QStringLiteral("@[:]{n: @.n, s: @.s}"));
+
+		// a schema made from the document validates it, and not another one
+		schema->trigger();
+		QVERIFY(text().contains(QStringLiteral("\"$schema\": \"https://json-schema.org/draft/2020-12/schema\"")));
+		const QString schemaFile = writeFile(QStringLiteral("the.schema.json"), text().toUtf8());
+		// random JSON of that schema
+		randomJson->trigger();
+		QVERIFY(text().startsWith(QLatin1Char('[')));
+		open(file);
+		auto choose = [&] {
+			onModal(QStringLiteral("JsonToolsSchemaFile"), [&, schemaFile](QWidget* dlg) {
+				dlg->findChild<QLineEdit*>(QStringLiteral("fileNameEdit"))->setText(schemaFile);
+				answerMessageBox(QMessageBox::Ok, &message);
+				QMetaObject::invokeMethod(dlg, "accept", Qt::QueuedConnection);
+			});
+		};
+		choose();
+		validate->trigger();
+		QCOMPARE(message, QStringLiteral("The JSON in file %1 validates against the schema at path %2.").arg(file, schemaFile));
+		setDoc("[{\"n\": \"x\", \"s\": \"y\"}]");
+		choose();
+		validate->trigger();
+		QVERIFY2(message.startsWith(QStringLiteral("The JSON in file %1 DOES NOT validate against the schema at path %2. Problem 1 of 1:\n").arg(file, schemaFile)), qPrintable(message));
+		sci(SCI_UNDO);
+		sci(SCI_SETSAVEPOINT);
+
+		// validation by the file's name: the patterns are read when their file is saved
+		patterns->trigger();
+		const QString patternsFile = currentPath();
+		QVERIFY(patternsFile.endsWith(QStringLiteral("/JsonTools/schemasToFnamePatterns.json")));
+		setDoc(QStringLiteral("{\"%1\": [\"bad_[a-z]+\\\\.json$\"]}").arg(schemaFile).toUtf8().constData());
+		_npp->command(IDM_FILE_SAVE);
+		QTest::qWait(20);
+		message.clear();
+		answerMessageBox(QMessageBox::Ok, &message);
+		open(writeFile(QStringLiteral("bad_one.json"), "{\"no\": 1}"));
+		QTRY_VERIFY(message.contains(QStringLiteral("DOES NOT validate against the schema at path %1").arg(schemaFile)));
+		open(patternsFile);
+		setDoc("{}");
+		_npp->command(IDM_FILE_SAVE);
+		QTest::qWait(20);
+
+		// JSON from files, the errors, and removing one
+		QDir().mkpath(_tmp.filePath(QStringLiteral("grep/sub")));
+		writeFile(QStringLiteral("grep/one.json"), "[1]");
+		writeFile(QStringLiteral("grep/sub/two.json"), "{\"a\": 2}");
+		writeFile(QStringLiteral("grep/sub/bad.json"), "[1,");
+		writeFile(QStringLiteral("grep/other.txt"), "[1]");
+		grepper->trigger();
+		auto* gf = _npp->findChild<QDialog*>(QStringLiteral("GrepperForm"));
+		QVERIFY(gf);
+		gf->findChild<QCheckBox*>(QStringLiteral("RecursiveSearchCheckBox"))->setChecked(true);
+		gf->findChild<QComboBox*>(QStringLiteral("DirectoriesVisitedBox"))->setEditText(_tmp.filePath(QStringLiteral("grep")));
+		gf->findChild<QPushButton*>(QStringLiteral("SearchDirectoriesButton"))->click();
+		auto* found = gf->findChild<QListWidget*>(QStringLiteral("FilesFoundBox"));
+		QTRY_COMPARE(found->count(), 2);
+		if (!qEnvironmentVariableIsEmpty("NPLX_SHOTS"))
+			gf->grab().save(qEnvironmentVariable("NPLX_SHOTS") + QStringLiteral("/jsontools-grepper.png"));
+		gf->findChild<QPushButton*>(QStringLiteral("ViewErrorsButton"))->click();
+		QVERIFY(text().contains(QStringLiteral("/grep/sub/bad.json\"")) && text().contains(QStringLiteral("Unterminated array")));
+		gf->findChild<QPushButton*>(QStringLiteral("ViewResultsButton"))->click();
+		QCOMPARE(tree->topLevelItem(0)->text(0), QStringLiteral("JSON : {2}"));
+		QVERIFY(text().contains(QStringLiteral("/grep/one.json\"")) && text().contains(QStringLiteral("/grep/sub/two.json\"")));
+		found->item(0)->setSelected(true);
+		gf->findChild<QPushButton*>(QStringLiteral("RemoveSelectedFilesButton"))->click();
+		QCOMPARE(found->count(), 1);
+		QVERIFY(!text().contains(QStringLiteral("/grep/one.json\"")) && text().contains(QStringLiteral("/grep/sub/two.json\"")));
+		QCOMPARE(tree->topLevelItem(0)->text(0), QStringLiteral("JSON : {1}"));
+		// only http and https addresses are requested
+		gf->findChild<QPlainTextEdit*>(QStringLiteral("UrlsBox"))->setPlainText(QStringLiteral("file:///etc/hostname"));
+		gf->findChild<QPushButton*>(QStringLiteral("SendRequestsButton"))->click();
+		QTest::qWait(150);
+		gf->findChild<QPushButton*>(QStringLiteral("ViewErrorsButton"))->click();
+		QVERIFY(text().contains(QStringLiteral("\"file:///etc/hostname\": \"An invalid request URI")));
+		QPointer<QDialog> grepperForm = gf;
+		gf->close();
+		QTRY_VERIFY(!grepperForm);
+		QCOMPARE(readConfig(QStringLiteral("JsonTools/JsonTools directories visited.txt")).trimmed(), _tmp.filePath(QStringLiteral("grep")));
+
+		// two selections, each with its own JSON
+		newDocument("[1,2] [3,4,5]");
+		sci(SCI_SETSELECTION, 5, 0);
+		sci(SCI_ADDSELECTION, 13, 6);
+		treeAction->trigger();
+		query("len(@)");
+		QCOMPARE(childTexts(), (QStringList{ QStringLiteral("0,5 : 2"), QStringLiteral("6,13 : 3") }));
+		query("@ = @ * 2");
+		QCOMPARE(text().simplified(), QStringLiteral("[ 2, 4 ] [ 6, 8, 10 ]"));
+
+		// the last queries, and upstream's tests
+		recent->trigger();
+		QVERIFY2(text().contains(QStringLiteral("[\n    \"@ = @ * 2\",\n    \"len(@)\",")), qPrintable(text().left(300)));
+		runTests->trigger();
+		QVERIFY2(text().endsWith(QStringLiteral("No tests failed\n")), qPrintable(text().right(300)));
+		QVERIFY(text().contains(QStringLiteral("Performed 1569 tests")));
+		_npp->command(IDM_FILE_CLOSEALL);
+	}
+
 	void hexEditor()
 	{
 		if (!loaded("HexEditor"))
@@ -13087,11 +13386,15 @@ for line in sys.stdin:
 		panel->findChild<QCheckBox*>(QStringLiteral("WholeWord"))->setChecked(true);
 		panel->findChild<QComboBox*>(QStringLiteral("SelectionOn"))->setCurrentIndex(0);
 		auto* fg = panel->findChild<QToolButton*>(QStringLiteral("ColorFg"));
-		QTimer::singleShot(100, this, [] {
+		QTimer pickRed;
+		connect(&pickRed, &QTimer::timeout, this, [&pickRed, seen = 0]() mutable {
 			QWidget* menu = QApplication::activePopupWidget();
-			if (menu)
-				menu->findChild<QToolButton*>(QStringLiteral("red"))->click();
+			if (!menu || ++seen < 3) // closed while it is still opening, it would wait forever
+				return;
+			pickRed.stop();
+			menu->findChild<QToolButton*>(QStringLiteral("red"))->click();
 		});
+		pickRed.start(50);
 		fg->click();
 		QCOMPARE(fg->toolTip(), QStringLiteral("red"));
 		click("Update");
@@ -13209,8 +13512,10 @@ for line in sys.stdin:
 		QCOMPARE(table->rowCount(), 2);
 
 		// Save writes only what is not the default
-		const QString saved = QFileInfo(log).path() + QStringLiteral("/saved.xml");
+		const QString saved = QFileInfo(log).path() + QStringLiteral("/analyse-saved.xml");
+		QFile::remove(saved); // the dialog would ask whether to replace it
 		onModal(QStringLiteral("AnalysePluginSave"), [saved](QWidget* w) {
+			w->findChild<QListView*>(QStringLiteral("listView"))->clearSelection(); // as typing does; a selected file goes before the name
 			w->findChild<QLineEdit*>(QStringLiteral("fileNameEdit"))->setText(saved);
 			static_cast<QDialog*>(w)->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save)->click();
 		});
@@ -13248,6 +13553,82 @@ for line in sys.stdin:
 	}
 
 	// a plugin's dialogs and message boxes follow the application theme, also when it changes
+	// every icon of a plugin in the toolbar, on a dock tab, a button or in a tree is a line icon of NplxIcons.h, drawn in
+	// the colors of the current theme; no plugin ships the bitmaps of its Windows version
+	void pluginIconsFollowTheTheme()
+	{
+		// the colors of the icon: the fully opaque pixels
+		const auto foreign = [](const QIcon& icon) {
+			QSet<QRgb> allowed;
+			for (const QString& c : qApp->property("nplxIconColors").toStringList())
+				allowed << QColor(c).rgb();
+			const QImage image = icon.pixmap(QSize(32, 32), 1.0).toImage().convertToFormat(QImage::Format_ARGB32);
+			int solid = 0, wrong = 0;
+			for (int y = 0; y < image.height(); ++y)
+				for (int x = 0; x < image.width(); ++x)
+					if (const QRgb c = image.pixel(x, y); qAlpha(c) == 255)
+					{
+						++solid;
+						bool found = false;
+						for (const QRgb a : allowed) // two strokes that touch are blended
+							found = found || (abs(qRed(a) - qRed(c)) < 8 && abs(qGreen(a) - qGreen(c)) < 8 && abs(qBlue(a) - qBlue(c)) < 8);
+						wrong += !found;
+					}
+			return solid == 0 || wrong * 5 > solid;
+		};
+		const auto check = [&] {
+			QStringList bad;
+			int count = 0;
+			auto* bar = _npp->findChild<QToolBar*>(QStringLiteral("mainToolBar"));
+			for (const QAction* a : bar->actions())
+				if (a->data().toInt() >= ID_PLUGINS_CMD && !a->icon().isNull())
+				{
+					++count;
+					if (foreign(a->icon()))
+						bad << a->text();
+				}
+			if (count < 30)
+				bad << QStringLiteral("only %1 toolbar icons").arg(count);
+			return bad.join(QLatin1String(", "));
+		};
+		const auto shots = [&](const char* theme) { // for the eye: all plugin icons in one image, and the Explorer panel
+			const QByteArray name(theme);
+			QToolBar bar;
+			for (QAction* a : _npp->findChild<QToolBar*>(QStringLiteral("mainToolBar"))->actions())
+				if (a->data().toInt() >= ID_PLUGINS_CMD && !a->icon().isNull())
+					bar.addAction(a);
+			bar.setIconSize(QSize(24, 24));
+			bar.resize(bar.sizeHint());
+			saveShot(&bar, "toolbar-" + name);
+			if (auto* files = _npp->findChild<QTreeWidget*>(QStringLiteral("files")))
+				saveShot(files->parentWidget(), "explorer-" + name);
+		};
+		QCOMPARE(check(), QString());
+		const QStringList dark = qApp->property("nplxIconColors").toStringList();
+		QCOMPARE(dark.size(), 7);
+		shots("dark");
+		qputenv("NPLX_THEME", "light");
+		nplx::style::refresh();
+		QVERIFY(qApp->property("nplxIconColors").toStringList() != dark);
+		const QString light = check();
+		shots("light");
+		qputenv("NPLX_THEME", "dark"); // as initTestCase
+		nplx::style::refresh();
+		QCOMPARE(light, QString());
+		QCOMPARE(qApp->property("nplxIconColors").toStringList(), dark);
+
+		// the desktop's own file icons are not used either
+		for (const QStyle::StandardPixmap p : { QStyle::SP_DirIcon, QStyle::SP_FileIcon, QStyle::SP_DirHomeIcon, QStyle::SP_DriveNetIcon, QStyle::SP_BrowserReload })
+			QVERIFY2(!foreign(QApplication::style()->standardIcon(p)), qPrintable(QString::number(p)));
+
+		QStringList bitmaps;
+		QDirIterator it(QStringLiteral(NPLX_PORTS_DIR), { QStringLiteral("*.png"), QStringLiteral("*.ico"), QStringLiteral("*.svg") }, QDir::Files, QDirIterator::Subdirectories);
+		while (it.hasNext())
+			if (const QString f = it.next(); !f.contains(QLatin1String("/doc/")) && !f.contains(QLatin1String("/workspace-template/")) && !f.contains(QLatin1String("/samples/")))
+				bitmaps << f;
+		QCOMPARE(bitmaps, QStringList());
+	}
+
 	void pluginsFollowTheTheme()
 	{
 		if (!loaded("FingerText2"))
@@ -13286,12 +13667,2051 @@ for line in sys.stdin:
 		}
 	}
 
+	void treeSitter()
+	{
+		if (!loaded("TreeSitter"))
+			QSKIP("TreeSitter not built");
+		const QString plugin = QStringLiteral("TreeSitterLexer");
+		const auto lexer = [&] {
+			char name[100] {};
+			view()->execute(SCI_GETLEXERLANGUAGE, 0, reinterpret_cast<LPARAM>(name));
+			return QByteArray(name);
+		};
+		open(writeFile(QStringLiteral("tree.json"), "{\n  \"name\": 12,\n  \"list\": [\n    12,\n    true\n  ]\n}\n"));
+		QCOMPARE(lexer(), QByteArray("json"));
+		QAction* install = pluginAction(plugin, QStringLiteral("Install Missing Bundled Grammar"));
+		QTRY_VERIFY(install->isEnabled());
+		QAction* expand = nullptr;
+		QAction* shrink = nullptr;
+		for (QAction* a : _npp->findChildren<QAction*>())
+			if (a->text().startsWith(QStringLiteral("Expand Selection")))
+				expand = a;
+			else if (a->text().startsWith(QStringLiteral("Shrink Selection")))
+				shrink = a;
+		QVERIFY(expand && shrink && !expand->isEnabled());
+		QString message;
+		answerMessageBox(QMessageBox::Ok, &message);
+		const auto indicators = _npp->pluginsManager()->swapIndicatorsForTests(); // the other ports took them all
+		install->trigger();
+		QVERIFY2(message.contains(QStringLiteral("Installed and activated")), qPrintable(message));
+		QCOMPARE(lexer(), QByteArray("treesitter.json"));
+		QVERIFY(!install->isEnabled());
+		const auto styleAt = [&](const char* what) { return sci(SCI_GETSTYLEAT, text().indexOf(QLatin1String(what))); };
+		QCOMPARE(styleAt("\"list\""), 4); // a string
+		QCOMPARE(styleAt("12"), 5); // a number
+		QCOMPARE(styleAt("true"), 11); // a constant
+		QVERIFY(sci(SCI_GETFOLDLEVEL, 0) & SC_FOLDLEVELHEADERFLAG);
+		QVERIFY(sci(SCI_GETFOLDLEVEL, 2) & SC_FOLDLEVELHEADERFLAG);
+		// readable on the theme's background (dark in the tests)
+		QVERIFY(QColor(static_cast<QRgb>(sci(SCI_STYLEGETFORE, 4))).lightness() > 100);
+
+		// the symbol under the caret, also elsewhere, but not in strings
+		sci(SCI_GOTOPOS, text().indexOf(QStringLiteral("12")) + 1);
+		QTRY_VERIFY(sci(SCI_INDICATORALLONFOR, text().lastIndexOf(QStringLiteral("12"))) != 0);
+		_npp->pluginsManager()->swapIndicatorsForTests(indicators);
+
+		// the selection by syntax node
+		QVERIFY(expand->isEnabled());
+		const auto selected = [&] { return text().mid(sci(SCI_GETSELECTIONSTART), sci(SCI_GETSELECTIONEND) - sci(SCI_GETSELECTIONSTART)); };
+		expand->trigger();
+		QCOMPARE(selected(), QStringLiteral("12"));
+		expand->trigger();
+		QCOMPARE(selected(), QStringLiteral("\"name\": 12"));
+		expand->trigger();
+		QVERIFY(selected().startsWith(QLatin1Char('{')));
+		shrink->trigger();
+		QCOMPARE(selected(), QStringLiteral("\"name\": 12"));
+
+		// edited: parsed again
+		sci(SCI_SETTEXT, 0, reinterpret_cast<sptr_t>("[1, \"two\"]"));
+		sci(SCI_COLOURISE, 0, -1);
+		QCOMPARE(styleAt("1"), 5);
+		QCOMPARE(styleAt("\"two\""), 4);
+		checkAbout(pluginAction(plugin, QStringLiteral("About TreeSitterLexer")), QStringLiteral("TreeSitter"), QStringLiteral("TreeSitter"),
+			QStringLiteral("https://github.com/Thorium/NppTreeSitter"));
+		// off for the other tests: their .json files keep the built-in lexer
+		pluginAction(plugin, QStringLiteral("Auto-detect Tree-sitter Language"))->trigger();
+		sci(SCI_SETSAVEPOINT);
+		_npp->command(IDM_FILE_CLOSE);
+	}
+
+	void jsMapParser()
+	{
+		if (!loaded("JsMapParser"))
+			QSKIP("JsMapParser not built");
+		const QString plugin = QStringLiteral("JavaScript Map Parser");
+		QAction* show = pluginAction(plugin, plugin);
+		open(writeFile(QStringLiteral("map.js"),
+			"// Greets\n// someone\nfunction greet(name, other) {\n\treturn 1;\n}\n"
+			"var box = {\n\topen: function () {},\n\t'close it': function (now) { /* TODO: check now */ }\n};\n"
+			"$('#a').click(function () { box.open(); });\n"
+			"class Lamp extends Base {\n\t#on = false;\n\tstatic make = (...args) => new Lamp(...args);\n\tasync turnOn({ slowness = `a${1 + 1}b` } = {}) { await this.wait(/[/]x/g); }\n}\n"
+			"export const add = (a, b) => a + b;\n"));
+		show->trigger();
+		auto* panel = _npp->findChild<QWidget*>(QStringLiteral("JsMapParserPanel"));
+		QVERIFY(panel && panel->isVisible() && show->isChecked());
+		auto* tree = panel->findChild<QTreeWidget*>(QStringLiteral("JsMapParserTree"));
+		auto* tasks = panel->findChild<QTreeWidget*>(QStringLiteral("JsMapParserTasks"));
+		auto* errors = panel->findChild<QToolButton*>(QStringLiteral("errors"));
+		const auto rows = [&] {
+			QStringList r;
+			for (QTreeWidgetItemIterator it(tree, QTreeWidgetItemIterator::NotHidden); *it; ++it)
+			{
+				QString s = (*it)->text(0);
+				for (auto* p = (*it)->parent(); p; p = p->parent())
+					s.prepend(QStringLiteral("  "));
+				r += s;
+			}
+			return r;
+		};
+		const QStringList all { "greet(name,other)", "box", "  open()", "  'close it'(now)", "click>?()", "Lamp", "  make(...args)", "  turnOn({ slowness = `a${1 + 1}b` })", "add(a,b)" };
+		const QStringList got = rows();
+		QCOMPARE(got.size(), all.size());
+		for (int i = 0; i < got.size(); ++i)
+			if (i != 7) // a long parameter is shortened
+				QCOMPARE(got[i], all[i]);
+		QVERIFY(got[7].contains(QChar(0x2026)));
+		QVERIFY(tree->topLevelItem(0)->toolTip(0).contains(QStringLiteral("Greets\nsomeone")));
+		QCOMPARE(tasks->topLevelItemCount(), 1);
+		QCOMPARE(tasks->topLevelItem(0)->text(1), QStringLiteral("TODO: check now "));
+		QCOMPARE(tasks->topLevelItem(0)->text(2), QStringLiteral("8"));
+		QVERIFY(errors->isHidden());
+
+		// a node goes to its line; the caret selects its node
+		tree->setCurrentItem(tree->topLevelItem(1)->child(1));
+		QTest::keyClick(tree, Qt::Key_Return);
+		QCOMPARE(sci(SCI_GETCURRENTPOS), text().indexOf(QStringLiteral("function (now)")));
+		sci(SCI_GOTOLINE, 3);
+		QTRY_COMPARE(tree->currentItem()->text(0), QStringLiteral("greet(name,other)"));
+
+		// sorted; marks and the filter by marks
+		const auto option = [&](const char* name) {
+			for (QAction* a : panel->findChild<QToolButton*>(QStringLiteral("options"))->menu()->actions())
+				if (a->text() == QLatin1String(name))
+					return a;
+			return static_cast<QAction*>(nullptr);
+		};
+		option("Sort Items Alphabetically")->trigger();
+		QCOMPARE(tree->topLevelItem(0)->text(0), QStringLiteral("add(a,b)"));
+		option("Sort Items Alphabetically")->trigger();
+		emit tree->customContextMenuRequested(tree->visualItemRect(tree->topLevelItem(1)->child(0)).center());
+		auto* marks = tree->findChild<QMenu*>(QStringLiteral("JsMapParserMarks"));
+		QVERIFY(marks);
+		marks->actions().at(1)->trigger();
+		marks->close();
+		option("Filter By Marks")->trigger();
+		QCOMPARE(rows(), QStringList({ "box", "  open()" }));
+		option("Filter By Marks")->trigger();
+		option("Hide Anonymous Functions")->trigger();
+		QVERIFY(!rows().contains(QStringLiteral("click>?()")));
+		option("Hide Anonymous Functions")->trigger();
+
+		// find
+		QTimer::singleShot(0, this, [&] {
+			auto* find = QApplication::activeModalWidget();
+			QVERIFY(find);
+			find->findChild<QLineEdit*>(QStringLiteral("symbol"))->setText(QStringLiteral("turnO"));
+			QCOMPARE(find->findChild<QListWidget*>(QStringLiteral("matches"))->count(), 1);
+			QTest::keyClick(find->findChild<QLineEdit*>(QStringLiteral("symbol")), Qt::Key_Return);
+		});
+		panel->findChild<QToolButton*>(QStringLiteral("find"))->click();
+		QCOMPARE(sci(SCI_LINEFROMPOSITION, sci(SCI_GETCURRENTPOS)), 13);
+
+		// typed: parsed again, and a syntax error listed
+		sci(SCI_APPENDTEXT, 8, reinterpret_cast<sptr_t>("var = 3;"));
+		QTRY_VERIFY(!errors->isHidden());
+		QCOMPARE(errors->menu()->actions().at(0)->text(), QStringLiteral("Line 17: Unexpected token ="));
+		sci(SCI_UNDO);
+		QTRY_VERIFY(errors->isHidden());
+
+		// the settings: a custom theme, a keyword and the extensions
+		QTimer::singleShot(0, this, [&] {
+			auto* d = QApplication::activeModalWidget();
+			QVERIFY(d && d->objectName() == QLatin1String("JsMapParserSettings"));
+			d->findChild<QLineEdit*>(QStringLiteral("ToDoKeywords"))->setText(QStringLiteral("some; TODO:"));
+			auto* themes = d->findChild<QComboBox*>(QStringLiteral("Theme"));
+			QCOMPARE(themes->currentText(), QStringLiteral("NotePadLX"));
+			themes->setCurrentText(QStringLiteral("Dark"));
+			QVERIFY(!d->findChild<QPushButton*>(QStringLiteral("EditTheme"))->isEnabled());
+			d->findChild<QPushButton*>(QStringLiteral("AddTheme"))->click();
+			QCOMPARE(themes->currentText(), QStringLiteral("New theme"));
+			d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+		});
+		option("Settings...")->trigger();
+		QCOMPARE(tasks->topLevelItemCount(), 2);
+		QCOMPARE(tasks->topLevelItem(0)->text(1), QStringLiteral("someone"));
+		const QByteArray saved = readConfig(QStringLiteral("JsMapParserSettings.json"));
+		QVERIFY(saved.contains("New theme") && saved.contains("ToDoKeywords") && saved.contains("\"open()\": \"G\""));
+
+		// the scripts of a page keep their lines; other files clear the tree
+		open(writeFile(QStringLiteral("page.html"), "<html>\n<script>\nfunction inPage() {}\n</script>\n<script type=\"text/template\">function no() {}</script>\n"));
+		QCOMPARE(rows(), QStringList { "inPage()" });
+		sci(SCI_GOTOPOS, 0);
+		tree->setCurrentItem(tree->topLevelItem(0));
+		QTest::keyClick(tree, Qt::Key_Return);
+		QCOMPARE(sci(SCI_LINEFROMPOSITION, sci(SCI_GETCURRENTPOS)), 2);
+		_npp->command(IDM_FILE_CLOSE);
+		newDocument("function none() {}");
+		QCoreApplication::processEvents();
+		QCOMPARE(tree->topLevelItemCount(), 0);
+		sci(SCI_SETSAVEPOINT);
+		_npp->command(IDM_FILE_CLOSE);
+		checkAbout(pluginAction(plugin, QStringLiteral("About")), QStringLiteral("JsMapParser"), plugin, QStringLiteral("https://github.com/megaboich/js-map-parser/"));
+		show->trigger();
+		QVERIFY(!panel->isVisible() && !show->isChecked());
+	}
+
+	void logRam()
+	{
+		if (!loaded("LogRAM"))
+			QSKIP("LogRAM not built");
+		const QString plugin = QStringLiteral("LogRAM");
+		QByteArray big = "ERROR 404 boot\nwarning: disk\r\ninfo error,x (1)\nerror retry 200\n\xe4\xb8\xad\xe6\x96\x87 \xc3\x89" "chec\n";
+		for (int i = 6; i <= 200000; ++i)
+			big += "filler line " + QByteArray::number(i) + (i % 50000 == 0 ? " Error \xc3\xa9" "CHEC end\n" : " with some more text to have a few blocks of bytes in the log\n");
+		const QString log = writeFile(QStringLiteral("ram.log"), big);
+		open(log);
+		QPointer<QWidget> view;
+		QTRY_VERIFY((view = _npp->findChild<QWidget*>(QStringLiteral("LogRAMWorkspace"))) && view->isVisible());
+		auto* count = view->findChild<QLabel*>(QStringLiteral("count"));
+		auto* status = view->findChild<QLabel*>(QStringLiteral("status"));
+		auto* query = view->findChild<QComboBox*>(QStringLiteral("query"));
+		auto* source = view->findChild<QAbstractScrollArea*>(QStringLiteral("source"));
+		auto* results = view->findChild<QAbstractScrollArea*>(QStringLiteral("results"));
+		auto* side = view->findChild<QAbstractScrollArea*>(QStringLiteral("side"));
+		const auto button = [&](const char* name) { return view->findChild<QToolButton*>(QString::fromLatin1(name)); };
+		QTRY_VERIFY(count->text().startsWith(QStringLiteral("200,000 lines")));
+		QTRY_VERIFY2(status->text().startsWith(QStringLiteral("ram.log | Utf8 |")), qPrintable(status->text()));
+		QAction* toggle = nullptr;
+		for (QAction* a : _npp->findChildren<QAction*>())
+			if (a->text().startsWith(QStringLiteral("Toggle LogRAM workspace")))
+				toggle = a;
+		QVERIFY(toggle && toggle->isChecked());
+
+		const auto search = [&](const QString& text, bool regex, bool sensitive) {
+			button("regex")->setChecked(regex);
+			button("case")->setChecked(sensitive);
+			query->setCurrentText(text);
+			button("search")->click();
+			if (!QTest::qWaitFor([&] { return button("search")->isEnabled(); }, 10000))
+				return QStringLiteral("timeout");
+			return count->text().section(QStringLiteral("| "), 1).section(QLatin1Char(' '), 0, 0);
+		};
+		QCOMPARE(search(QStringLiteral("error"), false, false), QStringLiteral("7"));
+		QCOMPARE(view->findChild<QLineEdit*>(QStringLiteral("line"))->text(), QStringLiteral("1"));
+		QCOMPARE(search(QStringLiteral("error"), false, true), QStringLiteral("2"));
+		QCOMPARE(search(QStringLiteral("in(error,warning);notin(retry,filler)"), false, false), QStringLiteral("3"));
+		QCOMPARE(search(QStringLiteral("notin(filler)"), false, false), QStringLiteral("5"));
+		QCOMPARE(search(QStringLiteral("in(error\\,x \\(1\\))"), false, false), QStringLiteral("1"));
+		QCOMPARE(search(QStringLiteral("\u00c9CHEC"), false, false), QStringLiteral("5"));
+		QCOMPARE(search(QStringLiteral("\u00c9chec"), false, true), QStringLiteral("1"));
+		QCOMPARE(search(QStringLiteral("\u4e2d\u6587"), false, false), QStringLiteral("1"));
+		QCOMPARE(search(QStringLiteral("^(ERROR|warning)"), true, true), QStringLiteral("2"));
+		QCOMPARE(search(QStringLiteral("disk$"), true, false), QStringLiteral("1"));
+		QCOMPARE(search(QStringLiteral("filler"), false, false), QStringLiteral("199,995"));
+		QCOMPARE(search(QStringLiteral("nowhere"), false, false), QStringLiteral("0"));
+		QString msg;
+		answerMessageBox(QMessageBox::Ok, &msg);
+		search(QStringLiteral("(open"), true, false);
+		QTRY_VERIFY(!msg.isEmpty());
+		QCOMPARE(search(QStringLiteral("error"), false, false), QStringLiteral("7"));
+		QVERIFY(readConfig(QStringLiteral("LogRAM.Npp.json")).contains("\"SearchHistory\":[\"error\",\"nowhere\",\"filler\""));
+
+		// F3 goes to the next match, the numbers pin the lines
+		results->setFocus();
+		for (int i = 0; i < 4; ++i)
+			QTest::keyClick(results, Qt::Key_F3);
+		QCOMPARE(view->findChild<QLineEdit*>(QStringLiteral("line"))->text(), QStringLiteral("100000"));
+		QVERIFY(source->verticalScrollBar()->value() > 99900 && source->verticalScrollBar()->value() < 100000);
+		const int row = results->fontMetrics().height() + 4;
+		QTest::mouseClick(results->viewport(), Qt::LeftButton, {}, QPoint(20, row * 2 + 3));
+		QTest::mouseClick(results->viewport(), Qt::LeftButton, {}, QPoint(20, row + 3));
+		QVERIFY(side->isVisible());
+		QCOMPARE(button("pinnedTab")->text(), QStringLiteral("Pinned (2)"));
+		QTest::mouseClick(side->viewport(), Qt::LeftButton, {}, QPoint(20, row + 3)); // the first one again: unpinned
+		QCOMPARE(button("pinnedTab")->text(), QStringLiteral("Pinned (1)"));
+		QTest::mouseClick(side->viewport(), Qt::LeftButton, {}, QPoint(200, row + 3));
+		QCOMPARE(view->findChild<QLineEdit*>(QStringLiteral("line"))->text(), QStringLiteral("3"));
+
+		// the find in the results
+		results->setFocus();
+		QTest::keyClick(results, Qt::Key_F, Qt::ControlModifier);
+		auto* find = view->findChild<QLineEdit*>(QStringLiteral("findInput"));
+		QVERIFY(find->isVisible());
+		find->setText(QStringLiteral("\u00e9chec"));
+		QCOMPARE(view->findChild<QLabel*>(QStringLiteral("findCount"))->text(), QStringLiteral("1/4"));
+		QTest::keyClick(find, Qt::Key_Return);
+		QCOMPARE(view->findChild<QLabel*>(QStringLiteral("findCount"))->text(), QStringLiteral("2/4"));
+		QCOMPARE(view->findChild<QLineEdit*>(QStringLiteral("line"))->text(), QStringLiteral("100000"));
+		button("findAll")->click();
+		QCOMPARE(button("secondaryTab")->text(), QStringLiteral("Find (4)"));
+		QVERIFY(button("secondaryTab")->isChecked());
+		QTest::keyClick(find, Qt::Key_Escape);
+		QVERIFY(!find->isVisible());
+
+		// export
+		const QString out = _tmp.path() + QStringLiteral("/found.txt");
+		QTimer accept;
+		connect(&accept, &QTimer::timeout, this, [&] {
+			if (auto* d = qobject_cast<QFileDialog*>(QApplication::activeModalWidget()))
+			{
+				if (auto* name = d->findChild<QLineEdit*>(QStringLiteral("fileNameEdit")))
+					name->setText(out);
+				static_cast<QDialog*>(d)->accept();
+			}
+		});
+		accept.start(100);
+		button("export")->click();
+		accept.stop();
+		QTRY_COMPARE(status->text(), QStringLiteral("Export complete"));
+		QFile exported(out);
+		QVERIFY(exported.open(QIODevice::ReadOnly));
+		const QByteArray lines = exported.readAll();
+		QVERIFY(lines.startsWith("1\tERROR 404 boot\n3\tinfo error,x (1)\n4\terror retry 200\n50000\tfiller"));
+		QCOMPARE(lines.count('\n'), 7);
+
+		// follows what is appended: also the last line, which grows
+		button("live")->click();
+		const auto append = [&](const QByteArray& b) {
+			QFile f(log);
+			QVERIFY(f.open(QIODevice::Append));
+			f.write(b);
+		};
+		append("an err");
+		QTRY_VERIFY(count->text().startsWith(QStringLiteral("200,001 lines | 7 ")));
+		append("or here\nand an ERROR there\n");
+		QTRY_VERIFY2(count->text().startsWith(QStringLiteral("200,002 lines | 9 ")), qPrintable(count->text()));
+		writeFile(QStringLiteral("ram.log"), "short\n");
+		QTRY_COMPARE(status->text(), QStringLiteral("Log truncated; refresh to reload."));
+		QVERIFY(!button("live")->isChecked());
+		button("refresh")->click();
+		QTRY_VERIFY(count->text().startsWith(QStringLiteral("1 lines | 0 ")));
+
+		// GBK: a second byte that is an ASCII letter isn't one
+		writeFile(QStringLiteral("ram.log"), "\x81\x61\nabc \xd6\xd0\xce\xc4\n");
+		button("encoding")->menu()->actions().at(1)->trigger();
+		QTRY_COMPARE(button("encoding")->text(), QStringLiteral("GBK"));
+		QCOMPARE(search(QStringLiteral("a"), false, false), QStringLiteral("1"));
+		QCOMPARE(search(QStringLiteral("\u4e2d\u6587"), false, false), QStringLiteral("1"));
+
+		// the advanced search makes the query
+		QTimer::singleShot(0, this, [&] {
+			auto* d = QApplication::activeModalWidget();
+			QVERIFY(d && d->objectName() == QLatin1String("LogRAMAdvanced"));
+			d->findChild<QWidget*>(QStringLiteral("include"))->findChild<QLineEdit*>()->setText(QStringLiteral("a;b"));
+			d->findChild<QWidget*>(QStringLiteral("exclude"))->findChild<QLineEdit*>()->setText(QStringLiteral("no"));
+			d->findChild<QPushButton*>(QStringLiteral("search"))->click();
+		});
+		button("advanced")->click();
+		QCOMPARE(query->currentText(), QStringLiteral("in(a\\;b);notin(no)"));
+		QTRY_VERIFY(button("search")->isEnabled());
+
+		// another document shows the editor, the log shows the workspace again; typing never reaches the text behind
+		newDocument("plain");
+		QTRY_VERIFY(!view->isVisible());
+		QVERIFY(!toggle->isChecked());
+		open(log);
+		QTRY_VERIFY(view->isVisible());
+		const auto behind = text();
+		source->setFocus();
+		QTest::keyClicks(source, QStringLiteral("xyz"));
+		QCOMPARE(text(), behind);
+		pluginAction(plugin, QStringLiteral("Return to NotePadLX"))->trigger();
+		QVERIFY(!view->isVisible());
+		toggle->trigger();
+		QVERIFY(view->isVisible());
+		pluginAction(plugin, QStringLiteral("Close all logs / release memory"))->trigger();
+		QTRY_COMPARE(status->text(), QStringLiteral("Open a log to begin"));
+		pluginAction(plugin, QStringLiteral("Restart LogRAM worker"))->trigger();
+		view = _npp->findChild<QWidget*>(QStringLiteral("LogRAMWorkspace"));
+		QVERIFY(view && view->isVisible());
+		checkAbout(pluginAction(plugin, QStringLiteral("About")), QStringLiteral("LogRAM"), plugin, QStringLiteral("https://github.com/HBZHSN/LogRAM"));
+		_npp->command(IDM_FILE_CLOSE);
+	}
+
+	// "ssh" is a script here that runs the command on this computer, in a home of its own
+	void logRamSsh()
+	{
+		if (!loaded("LogRAM"))
+			QSKIP("LogRAM not built");
+		if (QStandardPaths::findExecutable(QStringLiteral("python3")).isEmpty() || QStandardPaths::findExecutable(QStringLiteral("flock")).isEmpty())
+			QSKIP("no python3 or flock");
+		const QString plugin = QStringLiteral("LogRAM");
+		const QString home = _tmp.path() + QStringLiteral("/remote");
+		QVERIFY(QDir(_tmp.path()).mkpath(QStringLiteral("remote/logs")) && QDir(_tmp.path()).mkpath(QStringLiteral("bin")));
+		QByteArray log;
+		for (int i = 1; i <= 60000; ++i)
+			log += "remote line " + QByteArray::number(i) + (i % 2 ? " error " : " fine ") + QByteArray(400, 'x') + "\n";
+		const QString path = writeFile(QStringLiteral("remote/logs/far.log"), log);
+		const QString ssh = writeFile(QStringLiteral("bin/ssh"), "#!/bin/sh\nfor a; do :; done\nHOME='" + home.toUtf8() + "'\nexport HOME\nexec sh -c \"$a\"\n");
+		QFile::setPermissions(ssh, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+		const QByteArray oldPath = qgetenv("PATH");
+		qputenv("PATH", QFile::encodeName(QFileInfo(ssh).absolutePath()) + ":" + oldPath);
+		const auto restore = qScopeGuard([&] { qputenv("PATH", oldPath); });
+
+		newDocument("");
+		sci(SCI_SETSAVEPOINT);
+		bool listed = false;
+		QTimer::singleShot(0, this, [&] {
+			auto* d = QApplication::activeModalWidget();
+			QVERIFY(d && d->objectName() == QLatin1String("LogRAMSsh"));
+			d->findChild<QComboBox*>(QStringLiteral("host"))->setCurrentText(QStringLiteral("far"));
+			d->findChild<QPushButton*>(QStringLiteral("browse"))->click();
+			auto* files = d->findChild<QListWidget*>(QStringLiteral("files"));
+			auto* state = d->findChild<QLabel*>(QStringLiteral("status"));
+			listed = QTest::qWaitFor([&] { return !files->findItems(QStringLiteral("logs/"), Qt::MatchExactly).isEmpty(); }, 15000);
+			if (!listed)
+			{
+				qWarning() << state->text();
+				static_cast<QDialog*>(d)->reject();
+				return;
+			}
+			QCOMPARE(d->findChild<QLineEdit*>(QStringLiteral("path"))->text(), home + QLatin1Char('/'));
+			d->findChild<QLineEdit*>(QStringLiteral("path"))->setText(home + QStringLiteral("/logs/f"));
+			listed = QTest::qWaitFor([&] { return files->count() == 1 && files->item(0)->text().startsWith(QLatin1String("far.log  (")); }, 5000);
+			if (!listed)
+				return static_cast<QDialog*>(d)->reject();
+			files->setCurrentRow(0);
+			d->findChild<QPushButton*>(QStringLiteral("open"))->click();
+		});
+		pluginAction(plugin, QStringLiteral("Open SSH log..."))->trigger();
+		QVERIFY(listed);
+		auto* view = _npp->findChild<QWidget*>(QStringLiteral("LogRAMWorkspace"));
+		QVERIFY(view && view->isVisible());
+		auto* count = view->findChild<QLabel*>(QStringLiteral("count"));
+		auto* status = view->findChild<QLabel*>(QStringLiteral("status"));
+		QTRY_VERIFY2(count->text().startsWith(QStringLiteral("60,000 lines")), qPrintable(status->text()));
+		QTRY_VERIFY2(status->text().startsWith(QStringLiteral("far.log (far) | Utf8 | SSH: Python v1.6.3 | Free ")), qPrintable(status->text()));
+		QVERIFY2(_npp->windowTitle().contains(QStringLiteral("far.log (far)")), qPrintable(_npp->windowTitle()));
+
+		// the matches come in parts of 10 MiB
+		view->findChild<QComboBox*>(QStringLiteral("query"))->setCurrentText(QStringLiteral("remote line"));
+		auto* search = view->findChild<QToolButton*>(QStringLiteral("search"));
+		search->click();
+		QTRY_VERIFY_WITH_TIMEOUT(search->isEnabled(), 20000);
+		QVERIFY2(count->text().endsWith(QStringLiteral("/ 60,000 matches")), qPrintable(count->text()));
+		auto* results = view->findChild<QAbstractScrollArea*>(QStringLiteral("results"));
+		results->verticalScrollBar()->setValue(results->verticalScrollBar()->maximum());
+		QTRY_VERIFY2_WITH_TIMEOUT(count->text() == QStringLiteral("60,000 lines | 60,000 matches"), qPrintable(count->text()), 20000);
+		QTRY_VERIFY(search->isEnabled());
+
+		// follow
+		view->findChild<QComboBox*>(QStringLiteral("query"))->setCurrentText(QStringLiteral("line 60000"));
+		search->click();
+		QTRY_VERIFY(count->text().endsWith(QStringLiteral("| 1 matches")));
+		QTRY_VERIFY(search->isEnabled());
+		view->findChild<QToolButton*>(QStringLiteral("live"))->click();
+		QFile f(path);
+		QVERIFY(f.open(QIODevice::Append));
+		f.write("line 60000 again\nand on\n");
+		f.close();
+		QTRY_VERIFY2_WITH_TIMEOUT(count->text() == QStringLiteral("60,002 lines | 2 matches"), qPrintable(count->text() + status->text()), 8000);
+		QVERIFY(QFileInfo::exists(home + QStringLiteral("/.cache/logram-ssh/python")));
+		_npp->command(IDM_FILE_CLOSE);
+	}
+
+	void columnsPlusPlus()
+	{
+		if (!loaded("ColumnsPlusPlus"))
+			QSKIP("ColumnsPlusPlus not built");
+		const QString plugin = QStringLiteral("Columns++");
+		const auto content = [this] { return text().toUtf8(); };
+		// runs a command and hands its dialog to fn, then presses OK (unless fn closed the dialog)
+		const auto run = [&](const char* item, const char* name = nullptr, std::function<void(QDialog*)> fn = {}) {
+			QAction* a = pluginAction(plugin, QString::fromUtf8(item));
+			if (!a)
+				return false;
+			bool seen = !name;
+			QTimer timer;
+			connect(&timer, &QTimer::timeout, this, [&] {
+				if (seen)
+					return;
+				for (QWidget* w : QApplication::topLevelWidgets())
+					if (auto* d = qobject_cast<QDialog*>(w); d && d->isVisible() && d->objectName() == QLatin1String(name))
+					{
+						seen = true;
+						fn(d);
+						if (auto* box = d->findChild<QDialogButtonBox*>(); box && d->isVisible() && box->button(QDialogButtonBox::Ok))
+							box->button(QDialogButtonBox::Ok)->click();
+						if (d->isVisible() && d->isModal())
+							d->reject();
+						return;
+					}
+			});
+			timer.start(20);
+			a->trigger();
+			QCoreApplication::processEvents();
+			return seen;
+		};
+		const auto rectangle = [&](int anchor, int caret) {
+			sci(SCI_SETRECTANGULARSELECTIONANCHOR, anchor);
+			sci(SCI_SETRECTANGULARSELECTIONCARET, caret);
+		};
+		const auto at = [](QWidget* d, const char* name) { return d->findChild<QWidget*>(QString::fromLatin1(name)); };
+		const auto choose = [&](QWidget* d, const char* name, bool on = true) {
+			auto* b = qobject_cast<QAbstractButton*>(at(d, name));
+			if (b && b->isChecked() != on)
+				b->click();
+		};
+		const auto type = [&](QWidget* d, const char* name, const char* value) { qobject_cast<QComboBox*>(at(d, name))->setCurrentText(QString::fromUtf8(value)); };
+
+		// elastic tabstops
+		newDocument("a\tbbbbbbbbbbbb\tc\naaaaaaaaaaaaaaaa\tb\tc\n");
+		const auto xOf = [&](int position) { return sci(SCI_POINTXFROMPOSITION, 0, position); };
+		QVERIFY(xOf(2) != xOf(34));
+		QVERIFY(run("Elastic tabstops"));
+		QTRY_COMPARE(xOf(2), xOf(34));
+		QTRY_COMPARE(xOf(15), xOf(36));
+		sci(SCI_INSERTTEXT, 0, reinterpret_cast<LPARAM>("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+		QTRY_COMPARE(xOf(32), xOf(64));
+		QVERIFY(run("Convert tabs to spaces"));
+		QVERIFY2(!content().contains('\t') && content().startsWith("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "), content().constData());
+		if (sci(SCI_GETLENGTH) && pluginAction(plugin, QStringLiteral("Elastic tabstops"))->isChecked())
+			QVERIFY(run("Elastic tabstops"));
+
+		// sorting
+		newDocument("x 10 b\ny 9  a\nz 100c\n");
+		rectangle(2, 19);
+		QVERIFY(run("Sort ascending (numeric)"));
+		QCOMPARE(content(), QByteArray("y 9  a\nx 10 b\nz 100c\n"));
+		rectangle(0, 20);
+		QVERIFY(run("Sort...", "ColumnsPlusPlusSort", [&](QDialog* d) {
+			choose(d, "regex");
+			choose(d, "descending");
+			type(d, "findWhat", "([a-z])$");
+		}));
+		QCOMPARE(content(), QByteArray("z 100c\nx 10 b\ny 9  a\n"));
+		newDocument("zeta\n\xc3\xa9t\xc3\xa9\nEtc\nfin\n");
+		rectangle(0, 18);
+		QVERIFY(run("Sort ascending (locale)"));
+		QCOMPARE(content(), QByteArray("Etc\n\xc3\xa9t\xc3\xa9\nfin\nzeta\n"));
+
+		// numbers
+		newDocument("1.5\n2.25\n10  \n    \n");
+		rectangle(0, 18);
+		QString results;
+		QVERIFY(run("Add numbers...", "ColumnsPlusPlusResults", [&](QDialog* d) {
+			results = qobject_cast<QLineEdit*>(at(d, "results"))->text();
+			choose(d, "insert");
+		}));
+		QCOMPARE(results, QStringLiteral("13.75"));
+		QVERIFY2(content().endsWith("13.75\n"), content().constData());
+		newDocument("1 2\n3 4\n5 6\n");
+		rectangle(0, 11);
+		QString failure;
+		QVERIFY(run("Calculate...", "ColumnsPlusPlusCalculate", [&](QDialog* d) {
+			type(d, "formula", "col(1) +");
+			d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+			failure = d->property("message").toString();
+			type(d, "formula", "col(1) * col(2) + last(1, 0)");
+			choose(d, "tabbed", false);
+			choose(d, "suppressZeros");
+		}));
+		QVERIFY(!failure.isEmpty());
+		QCOMPARE(content(), QByteArray("1 2  2\n3 4 14\n5 6 44\n"));
+
+		// separated values
+		newDocument("a,\"b, c\",d\n1,2,3\n");
+		sci(SCI_SELECTALL);
+		QVERIFY(run("Convert separated values to tabs...", "ColumnsPlusPlusConversion", [&](QDialog* d) { choose(d, "comma"); }));
+		QVERIFY2(content().contains("a\tb, c\td") && content().contains("1\t2\t3"), content().constData());
+		sci(SCI_SELECTALL);
+		QVERIFY(run("Convert tabs to separated values...", "ColumnsPlusPlusConversion", [&](QDialog* d) { choose(d, "semicolon"); }));
+		QVERIFY2(content().contains("a;b, c;d") && content().contains("1;2;3"), content().constData());
+
+		// searching
+		newDocument("n1 n2\nn3 n4\nn5 n6\n");
+		rectangle(0, 14);
+		QVERIFY(run("Search..."));
+		QPointer<QDialog> search = _npp->findChild<QDialog*>(QStringLiteral("ColumnsPlusPlusSearch"));
+		QVERIFY(search && search->isVisible());
+		const auto press = [&](const char* name) {
+			qobject_cast<QAbstractButton*>(at(search, name))->click();
+			return qobject_cast<QLabel*>(at(search, "message"))->text();
+		};
+		choose(search, "regex");
+		type(search, "findWhat", "n(\\d)");
+		type(search, "replaceWith", "<(?=reg(1)*10)>");
+		QCOMPARE(press("count"), QStringLiteral("3 matches found."));
+		QCOMPARE(press("replaceAll"), QStringLiteral("3 replacements made."));
+		QCOMPARE(content(), QByteArray("<10> n2\n<30> n4\n<50> n6\n"));
+		sci(SCI_SETEMPTYSELECTION, 0);
+		choose(search, "extended");
+		type(search, "findWhat", "\\x3c5\\u0030>");
+		press("find");
+		QCOMPARE(int(sci(SCI_GETSELECTIONSTART)), 16);
+		QCOMPARE(int(sci(SCI_GETSELECTIONEND)), 20);
+		type(search, "findWhat", "n2");
+		QCOMPARE(press("count"), QStringLiteral("No matches found."));
+		search->close();
+		QTRY_VERIFY(!search);
+
+		// timestamps
+		newDocument("0\n86400.5\n");
+		rectangle(0, 9);
+		QVERIFY(run("Timestamps...", "ColumnsPlusPlusTimestamps", [&](QDialog* d) {
+			choose(d, "fromUnix");
+			choose(d, "iso8601");
+			choose(d, "overwrite");
+			qobject_cast<QAbstractButton*>(at(d, "toDatetime"))->click();
+		}));
+		QCOMPARE(content(), QByteArray("1970-01-01T00:00:00.000Z\n1970-01-02T00:00:00.500Z\n"));
+		newDocument("2024-07-01 12:30:15\n1 Mar 2024 3 PM    \n");
+		rectangle(0, 39);
+		QString example;
+		QVERIFY(run("Timestamps...", "ColumnsPlusPlusTimestamps", [&](QDialog* d) {
+			choose(d, "zonesAndLocale");
+			type(d, "fromRegion", "Europe");
+			type(d, "fromZone", "Paris");
+			type(d, "toRegion", "(none)");
+			type(d, "language", "English");
+			auto* locale = qobject_cast<QComboBox*>(at(d, "locale"));
+			locale->setCurrentIndex(locale->findData(QStringLiteral("en-US")));
+			choose(d, "customFormat");
+			type(d, "datePicture", "dddd d MMMM yyyy");
+			example = qobject_cast<QLabel*>(at(d, "example"))->text();
+			choose(d, "toUnix");
+			qobject_cast<QAbstractButton*>(at(d, "toCounter"))->click();
+		}));
+		QCOMPARE(example, QStringLiteral("Friday 6 September 1991"));
+		QCOMPARE(content(), QByteArray("1719829815\n1709301600\n"));
+
+		// options and the help/about dialog
+		QVERIFY(run("Options...", "ColumnsPlusPlusOptions", [](QDialog*) {}));
+		QVERIFY(run("Help/About...", "ColumnsPlusPlusHelpAbout", [&](QDialog* d) {
+			QVERIFY(at(d, "about") && at(d, "help"));
+			d->reject();
+		}));
+	}
+
+	// NppFTP: a small FTP server (plain and with TLS) and the system's sftp-server behind a fake ssh
+	void nppFtp()
+	{
+		if (!loaded("NppFTP"))
+			QSKIP("NppFTP not built");
+		const QString plugin = QStringLiteral("NppFTP");
+		const QString python = QStandardPaths::findExecutable(QStringLiteral("python3"));
+		if (python.isEmpty())
+			QSKIP("no python3");
+		const QDir tmp(_tmp.path());
+		QVERIFY(tmp.mkpath(QStringLiteral("ftp/root/docs")) && tmp.mkpath(QStringLiteral("ftp/bin")) && tmp.mkpath(QStringLiteral("ftp/cache")));
+		const QString root = tmp.filePath(QStringLiteral("ftp/root"));
+		const auto readRoot = [&](const char* name) {
+			QFile f(root + QLatin1Char('/') + QString::fromUtf8(name));
+			return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("<missing>");
+		};
+		writeFile(QStringLiteral("ftp/root/docs/one.txt"), "first line\nsecond line\n");
+		writeFile(QString::fromUtf8("ftp/root/docs/a \xC3\xA9 b.txt"), "accent\n");
+		QByteArray big;
+		for (int i = 0; i < 200000; ++i)
+			big += QByteArray::number(i) + '\n';
+		writeFile(QStringLiteral("ftp/root/docs/big.bin"), big);
+		const QString server = writeFile(QStringLiteral("ftp/server.py"), R"PY(
+import os, socket, ssl, sys, threading, time
+root, cert = os.path.realpath(sys.argv[1]), sys.argv[2]
+ctx = None
+if os.path.exists(cert):
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(cert)
+def serve(c):
+    f = c.makefile('rb'); cwd = '/'; user = ''; ok = False; prot = False; listener = None; active = None; old = None
+    def say(t): c.sendall((t + '\r\n').encode())
+    def real(p):
+        p = os.path.normpath(p if p.startswith('/') else cwd + '/' + p)
+        return root + p
+    def data(use):
+        nonlocal listener, active
+        if listener:
+            listener.settimeout(10); d, _ = listener.accept(); listener.close(); listener = None
+        else:
+            d = socket.create_connection(active, 10); active = None
+        if prot: d = ctx.wrap_socket(d, server_side=True)
+        try: use(d)
+        finally:
+            if prot:
+                try: d = d.unwrap()
+                except OSError: pass
+            d.close()
+    say('220-Welcome\r\n220 ready')
+    while True:
+        l = f.readline()
+        if not l: return
+        cmd, _, a = l.decode().rstrip('\r\n').partition(' '); cmd = cmd.upper()
+        try:
+            if cmd == 'AUTH' and ctx: say('234 go'); c = ctx.wrap_socket(c, server_side=True); f = c.makefile('rb')
+            elif cmd == 'USER': user = a; say('331 password')
+            elif cmd == 'PASS':
+                ok = user == 'me' and a == 's3cret'; say('230 in' if ok else '530 Login incorrect')
+            elif not ok: say('530 log in first')
+            elif cmd == 'FEAT': say('211-Features\r\n UTF8\r\n211 End')
+            elif cmd in ('OPTS', 'TYPE', 'NOOP', 'PBSZ'): say('200 ok')
+            elif cmd == 'PROT': prot = a == 'P'; say('200 ok')
+            elif cmd == 'PWD': say('257 "%s" is current' % cwd)
+            elif cmd == 'CWD':
+                if os.path.isdir(real(a)): cwd = real(a)[len(root):] or '/'; say('250 ok')
+                else: say('550 No such directory')
+            elif cmd == 'PASV':
+                listener = socket.create_server(('127.0.0.1', 0)); n = listener.getsockname()[1]
+                say('227 Entering (10,9,8,7,%d,%d)' % (n >> 8, n & 255))
+            elif cmd == 'PORT':
+                q = [int(x) for x in a.split(',')]; active = ('.'.join(map(str, q[:4])), q[4] << 8 | q[5]); say('200 ok')
+            elif cmd == 'LIST':
+                say('150 here')
+                def ls(d):
+                    for n in sorted(os.listdir(real('.'))):
+                        st = os.stat(real(n)); dr = os.path.isdir(real(n))
+                        d.sendall(('%s   1 me   users %10d %s %s\r\n' % ('drwxr-xr-x' if dr else '-rw-r--r--', st.st_size, time.strftime('%b %d %H:%M', time.gmtime(st.st_mtime)), n)).encode())
+                data(ls); say('226 done')
+            elif cmd == 'SIZE': say('213 %d' % os.path.getsize(real(a)))
+            elif cmd == 'RETR':
+                b = open(real(a), 'rb').read(); say('150 here'); data(lambda d: d.sendall(b)); say('226 done')
+            elif cmd == 'STOR':
+                out = open(real(a), 'wb'); say('150 send')
+                def take(d):
+                    while True:
+                        b = d.recv(65536)
+                        if not b: break
+                        out.write(b)
+                data(take); out.close(); say('226 done')
+            elif cmd == 'DELE': os.remove(real(a)); say('250 ok')
+            elif cmd == 'MKD': os.mkdir(real(a)); say('257 ok')
+            elif cmd == 'RMD': os.rmdir(real(a)); say('250 ok')
+            elif cmd == 'RNFR': old = real(a); say('350 to?')
+            elif cmd == 'RNTO': os.rename(old, real(a)); say('250 ok')
+            elif cmd == 'SITE': _, m, p = a.split(' ', 2); os.chmod(real(p), int(m, 8)); say('200 ok')
+            elif cmd == 'QUIT': say('221 bye'); return
+            else: say('502 unknown')
+        except OSError as e: say('550 ' + (e.strerror or 'error'))
+s = socket.create_server(('127.0.0.1', 0))
+print(s.getsockname()[1], flush=True)
+threading.Thread(target=lambda: (sys.stdin.read(), os._exit(0)), daemon=True).start()  # ends with the test
+def run(c):
+    try: serve(c)
+    except Exception as e: print('server:', repr(e), file=sys.stderr, flush=True)
+    finally: c.close()
+while True:
+    c, _ = s.accept(); threading.Thread(target=run, args=(c,), daemon=True).start()
+)PY");
+		const QString cert = tmp.filePath(QStringLiteral("ftp/cert.pem"));
+		QProcess::execute(QStringLiteral("sh"), { QStringLiteral("-c"), QStringLiteral("openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -keyout '%1' -out '%1.crt' 2>/dev/null && cat '%1.crt' >> '%1'").arg(cert) });
+		const bool tls = QFileInfo(cert + QStringLiteral(".crt")).size() > 0 && QFile::exists(cert);
+		QProcess ftp;
+		ftp.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+		ftp.start(python, { server, root, tls ? cert : QStringLiteral("/none") });
+		const auto stopServer = qScopeGuard([&] {
+			ftp.kill();
+			ftp.waitForFinished();
+		});
+		QVERIFY(ftp.waitForReadyRead(10000));
+		const QByteArray port = ftp.readLine().trimmed();
+
+		const QString config = QString::fromStdWString(NppParameters::getInstance().getUserPluginConfDir()) + QStringLiteral("/NppFTP");
+		QVERIFY(QDir().mkpath(config));
+		// the password is encrypted like NppFTP on Windows does; the cache path has backslashes
+		const auto profile = [&](const char* name, const char* parent, int security, int connection, const char* dir) {
+			return QStringLiteral("<Profile name=\"%1\" parent=\"%2\" hostname=\"localhost\" port=\"%3\" username=\"me\" password=\"@PASS@\" askPassword=\"0\" timeout=\"10\" noop=\"0\" "
+								  "securityMode=\"%4\" transferMode=\"0\" connectionMode=\"%5\" dataPortMin=\"20000\" dataPortMax=\"21000\" listParams=\"\" initialDir=\"%6\" keyFile=\"\" passphrase=\"\" "
+								  "useAgent=\"0\" acceptedMethods=\"1\"><Cache><Location localpath=\"%7\\%1\" externalpath=\"/\"/></Cache><FileTypes asciiTypes=\".asc\" binaryTypes=\"\"/></Profile>")
+				.arg(QLatin1String(name), QLatin1String(parent), QString::fromLatin1(port)).arg(security).arg(connection).arg(QLatin1String(dir), tmp.filePath(QStringLiteral("ftp/cache")));
+		};
+		QFile xml(config + QStringLiteral("/NppFTP.xml"));
+		QVERIFY(xml.open(QIODevice::WriteOnly));
+		const QString sftpDir = root + QStringLiteral("/docs");
+		xml.write((QStringLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n<NppFTP defaultCache=\"%CONFIGDIR%\\Cache\\%USERNAME%@%HOSTNAME%\" outputShown=\"0\" windowRatio=\"0.5\"><Profiles>")
+			+ profile("plain", "", 0, 0, "/docs") + profile("secure", "group/inner", 1, 1, "") + profile("shell", "group", 3, 0, qPrintable(sftpDir)) + QStringLiteral("</Profiles></NppFTP>"))
+				.replace(QLatin1String("@PASS@"), QLatin1String("1A883367E27D")).toUtf8());
+		xml.close();
+
+		pluginAction(plugin, QStringLiteral("Show NppFTP Window"))->trigger();
+		auto* window = _npp->findChild<QWidget*>(QStringLiteral("NppFTPWindow"));
+		QVERIFY(window && window->isVisible());
+		auto* tree = window->findChild<QTreeWidget*>(QStringLiteral("NppFTPTree"));
+		auto* connectButton = window->findChild<QToolButton*>(QStringLiteral("NppFTPConnect"));
+		auto* output = _npp->findChild<QPlainTextEdit*>(QStringLiteral("NppFTPOutput"));
+		QVERIFY(tree && connectButton && output && !output->isVisible());
+		const auto item = [&](const QString& name) -> QTreeWidgetItem* {
+			return tree->findItems(name, Qt::MatchExactly | Qt::MatchCaseSensitive | Qt::MatchRecursive).value(0);
+		};
+		const auto connected = [&](const char* first) { return QTest::qWaitFor([&] { return item(QString::fromUtf8(first)) != nullptr && !item(QStringLiteral("Profiles")); }, 15000); };
+		const auto logged = [&](const QString& text) { return QTest::qWaitFor([&] { return output->toPlainText().contains(text); }, 15000); };
+		const auto isOpen = [&](const QString& file) { return QTest::qWaitFor([&] { return currentPath() == file; }, 15000); };
+		QCOMPARE(tree->topLevelItem(0)->childCount(), 2); // the folder and "plain"
+		QVERIFY(item(QStringLiteral("inner")) && item(QStringLiteral("secure"))->parent() == item(QStringLiteral("inner")));
+
+		// FTP, passive: listing, download into the cache, upload when saved
+		tree->setCurrentItem(item(QStringLiteral("plain")));
+		connectButton->click();
+		QVERIFY2(connected("one.txt"), qPrintable(output->toPlainText()));
+		QVERIFY(item(QString::fromUtf8("a \xC3\xA9 b.txt")));
+		QVERIFY(item(QStringLiteral("one.txt"))->toolTip(0).contains(QLatin1String("Size: 23.0 Bytes")));
+		QVERIFY(!output->toPlainText().contains(QLatin1String("s3cret")));
+		emit tree->itemDoubleClicked(item(QStringLiteral("one.txt")), 0);
+		const QString cached = tmp.filePath(QStringLiteral("ftp/cache/plain/docs/one.txt"));
+		QVERIFY2(isOpen(cached), qPrintable(output->toPlainText()));
+		QCOMPARE(text(), QStringLiteral("first line\nsecond line\n"));
+		sci(SCI_SETTEXT, 0, reinterpret_cast<LPARAM>("changed here\n"));
+		_npp->command(IDM_FILE_SAVE);
+		QVERIFY(logged(QStringLiteral("Upload of /docs/one.txt succeeded.")));
+		QCOMPARE(readRoot("docs/one.txt"), QByteArray("changed here\n"));
+		_npp->command(IDM_FILE_CLOSE);
+
+		// new folder, new file, rename, delete through the context menu
+		const auto choose = [&](const QString& on, const QString& action, const QString& input = {}, bool yes = false) {
+			QTimer::singleShot(0, this, [=, this] {
+				auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+				QVERIFY(menu);
+				for (QAction* a : menu->actions())
+					if (a->text() == action)
+					{
+						if (!input.isEmpty())
+							QTimer::singleShot(100, this, [input] {
+								auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+								QVERIFY(d && d->objectName() == QLatin1String("NppFTPInput"));
+								d->findChild<QLineEdit*>()->setText(input);
+								d->accept();
+							});
+						if (yes)
+							answerMessageBox(QMessageBox::Yes);
+						menu->close();
+						a->trigger();
+						return;
+					}
+				menu->close();
+				QFAIL(qPrintable(QStringLiteral("no menu item ") + action));
+			});
+			QVERIFY(item(on));
+			emit tree->customContextMenuRequested(tree->visualItemRect(item(on)).center());
+		};
+		choose(QStringLiteral("docs"), QStringLiteral("Create new &directory"), QStringLiteral("fresh"));
+		QTRY_VERIFY_WITH_TIMEOUT(item(QStringLiteral("fresh")), 15000);
+		QVERIFY(QFileInfo(root + QStringLiteral("/docs/fresh")).isDir());
+		choose(QStringLiteral("fresh"), QStringLiteral("&Create new file"), QStringLiteral("empty.asc"));
+		QTRY_VERIFY_WITH_TIMEOUT(item(QStringLiteral("empty.asc")), 15000);
+		QCOMPARE(readRoot("docs/fresh/empty.asc"), QByteArray());
+		item(QStringLiteral("empty.asc"))->setText(0, QStringLiteral("notes.asc"));
+		QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(root + QStringLiteral("/docs/fresh/notes.asc")), 15000);
+		QTRY_VERIFY_WITH_TIMEOUT(item(QStringLiteral("notes.asc")) && !item(QStringLiteral("empty.asc")), 15000);
+
+		// ASCII files have CR LF on the way
+		const QString mine = writeFile(QStringLiteral("notes.asc"), "a\nb\n");
+		open(mine);
+		tree->setCurrentItem(item(QStringLiteral("fresh")));
+		pluginAction(plugin, QStringLiteral("Upload Current File"))->trigger();
+		QTRY_COMPARE_WITH_TIMEOUT(readRoot("docs/fresh/notes.asc"), QByteArray("a\r\nb\r\n"), 15000);
+		_npp->command(IDM_FILE_CLOSE);
+		QVERIFY(logged(QStringLiteral("Upload of /docs/fresh/notes.asc succeeded.")));
+		QTRY_VERIFY_WITH_TIMEOUT(item(QStringLiteral("notes.asc"))->toolTip(0).contains(QLatin1String("6.0 Bytes")), 15000);
+		choose(QStringLiteral("notes.asc"), QStringLiteral("Permissions"), QStringLiteral("600"));
+		QTRY_COMPARE_WITH_TIMEOUT(QFile::permissions(root + QStringLiteral("/docs/fresh/notes.asc")) & (QFile::ReadGroup | QFile::ReadOther), QFile::Permissions(), 15000);
+		QTRY_VERIFY_WITH_TIMEOUT(output->toPlainText().contains(QLatin1String("Chmod")), 15000);
+		QTest::qWait(300); // the refresh after it
+		choose(QStringLiteral("notes.asc"), QStringLiteral("D&elete File"), {}, true);
+		QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(root + QStringLiteral("/docs/fresh/notes.asc")), 15000);
+		QTRY_VERIFY_WITH_TIMEOUT(!item(QStringLiteral("notes.asc")), 15000);
+		connectButton->click();
+		QTRY_VERIFY_WITH_TIMEOUT(item(QStringLiteral("Profiles")), 5000);
+
+		// with TLS, active mode: the self-signed certificate is asked about once
+		if (tls)
+		{
+			output->clear();
+			QString message;
+			answerMessageBox(QMessageBox::Yes, &message);
+			tree->setCurrentItem(item(QStringLiteral("secure")));
+			connectButton->click();
+			QVERIFY2(connected("docs"), qPrintable(output->toPlainText()));
+			QVERIFY(message.contains(QLatin1String("The certificate is invalid")) && message.contains(QLatin1String("SHA-256")));
+			tree->expandItem(item(QStringLiteral("docs")));
+			QTRY_VERIFY_WITH_TIMEOUT(item(QStringLiteral("big.bin")), 15000);
+			emit tree->itemDoubleClicked(item(QStringLiteral("big.bin")), 0);
+			QVERIFY2(isOpen(tmp.filePath(QStringLiteral("ftp/cache/secure/docs/big.bin"))), qPrintable(output->toPlainText().right(3000)));
+			QCOMPARE(sci(SCI_GETLENGTH), LRESULT(big.size()));
+			_npp->command(IDM_FILE_CLOSE);
+			connectButton->click();
+			QTRY_VERIFY_WITH_TIMEOUT(item(QStringLiteral("Profiles")), 5000);
+			QFile certs(config + QStringLiteral("/Certificates.xml"));
+			QVERIFY(certs.open(QIODevice::ReadOnly) && certs.readAll().contains("DER=\"30"));
+		}
+
+		// SFTP: ssh asks its questions through the plugin
+		const QString sftpServer = QStringLiteral("/usr/lib/openssh/sftp-server");
+		if (QFile::exists(sftpServer))
+		{
+			const QString ssh = writeFile(QStringLiteral("ftp/bin/ssh"), "#!/bin/sh\n"
+				"[ \"$(\"$SSH_ASKPASS\" \"The authenticity of host 'localhost' can't be established.\nAre you sure you want to continue connecting (yes/no/[fingerprint])? \")\" = yes ] || exit 1\n"
+				"if [ \"$(\"$SSH_ASKPASS\" \"me@localhost's password: \")\" != s3cret ]; then echo 'me@localhost: Permission denied (password).' >&2; exit 255; fi\n"
+				"exec " + sftpServer.toUtf8() + "\n");
+			QFile::setPermissions(ssh, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+			const QByteArray oldPath = qgetenv("PATH");
+			qputenv("PATH", QFile::encodeName(QFileInfo(ssh).absolutePath()) + ":" + oldPath);
+			const auto restore = qScopeGuard([&] { qputenv("PATH", oldPath); });
+			// saving a cached file connects to its server; both connections ask (this ssh keeps no known_hosts)
+			output->clear();
+			const QString local = writeFile(QStringLiteral("shell.txt"), "over ssh\n");
+			QVERIFY(QDir().mkpath(tmp.filePath(QStringLiteral("ftp/cache/shell")) + sftpDir));
+			const QString cachedShell = tmp.filePath(QStringLiteral("ftp/cache/shell")) + sftpDir + QStringLiteral("/shell.txt");
+			QVERIFY(QFile::copy(local, cachedShell));
+			open(cachedShell);
+			sci(SCI_APPENDTEXT, 5, reinterpret_cast<LPARAM>("more\n"));
+			QStringList asked;
+			QTimer answers;
+			connect(&answers, &QTimer::timeout, this, [&] {
+				if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+				{
+					asked += box->text();
+					box->button(QMessageBox::Yes)->click();
+				}
+			});
+			answers.start(50);
+			_npp->command(IDM_FILE_SAVE);
+			QVERIFY2(connected("one.txt"), qPrintable(output->toPlainText()));
+			QTRY_COMPARE_WITH_TIMEOUT(readRoot("docs/shell.txt"), QByteArray("over ssh\nmore\n"), 15000);
+			_npp->command(IDM_FILE_CLOSE);
+			QCOMPARE(asked.size(), 2);
+			QVERIFY(asked[0].contains(QLatin1String("authenticity of host")));
+			QTRY_VERIFY_WITH_TIMEOUT(item(QStringLiteral("shell.txt")), 15000);
+			emit tree->itemDoubleClicked(item(QStringLiteral("big.bin")), 0);
+			QVERIFY2(isOpen(tmp.filePath(QStringLiteral("ftp/cache/shell")) + sftpDir + QStringLiteral("/big.bin")), qPrintable(output->toPlainText()));
+			QCOMPARE(sci(SCI_GETLENGTH), LRESULT(big.size()));
+			_npp->command(IDM_FILE_CLOSE);
+			choose(QStringLiteral("fresh"), QStringLiteral("D&elete directory"), {}, false);
+			QTRY_VERIFY_WITH_TIMEOUT(!QFileInfo::exists(root + QStringLiteral("/docs/fresh")), 15000);
+			answers.stop();
+			connectButton->click();
+			QTRY_VERIFY_WITH_TIMEOUT(item(QStringLiteral("Profiles")), 5000);
+		}
+
+		// the dialogs write the original's file
+		auto* settings = window->findChild<QToolButton*>(QStringLiteral("NppFTPSettingsButton"));
+		QTimer::singleShot(0, this, [&] {
+			auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+			QVERIFY(d && d->objectName() == QLatin1String("NppFTPProfiles"));
+			d->findChild<QListWidget*>(QStringLiteral("profiles"))->setCurrentRow(1);
+			QCOMPARE(d->findChild<QLineEdit*>(QStringLiteral("password"))->text(), QStringLiteral("s3cret"));
+			auto* type = d->findChild<QComboBox*>(QStringLiteral("connectionType"));
+			QCOMPARE(type->currentIndex(), 1);
+			d->findChild<QSpinBox*>(QStringLiteral("port"))->setValue(21);
+			type->setCurrentIndex(2);
+			emit type->activated(2);
+			QCOMPARE(d->findChild<QSpinBox*>(QStringLiteral("port"))->value(), 990);
+			d->accept();
+		});
+		tree->setCurrentItem(item(QStringLiteral("Profiles"))); // with a profile selected only that one is shown
+		settings->menu()->actions().at(1)->trigger();
+		QVERIFY(xml.open(QIODevice::ReadOnly));
+		const QByteArray saved = xml.readAll();
+		QVERIFY(saved.contains("port=\"990\"") && saved.contains("securityMode=\"2\"") && saved.contains("password=\"1A883367E27D\"") && !saved.contains("s3cret"));
+		checkAbout(pluginAction(plugin, QStringLiteral("About NppFTP")), QStringLiteral("NppFTP"), QStringLiteral("NppFTP"), QStringLiteral("https://github.com/ashkulz/NppFTP"));
+		pluginAction(plugin, QStringLiteral("Show NppFTP Window"))->trigger();
+		QVERIFY(!window->isVisible());
+	}
+
+	void graphBuilder()
+	{
+		if (!loaded("GraphBuilder"))
+			QSKIP("Graph Builder not built");
+		const QString plugin = QStringLiteral("Graph Builder");
+		newDocument("speed = 3;\ny = X ** 2 - 4;\ntext without a formula\n1;2\n2;4.1\n3;5.9\n4;8\n");
+		sci(SCI_GOTOLINE, 1);
+		pluginAction(plugin, plugin)->trigger();
+		auto* panel = _npp->findChild<QWidget*>(QStringLiteral("GraphBuilderPanel"));
+		QVERIFY(panel && panel->isVisible());
+		auto* list = panel->findChild<QTreeWidget*>(QStringLiteral("GraphBuilderList"));
+		auto* status = panel->findChild<QLabel*>(QStringLiteral("GraphBuilderStatus"));
+		auto* field = panel->findChild<QLineEdit*>(QStringLiteral("GraphBuilderFormula"));
+		auto* plot = panel->findChild<QWidget*>(QStringLiteral("GraphBuilderPlot"));
+		const auto rows = [&] {
+			QStringList r;
+			for (int i = 0; i < list->topLevelItemCount(); ++i)
+				r += list->topLevelItem(i)->text(0);
+			return r.join(QLatin1Char('|'));
+		};
+		const auto act = [&](const char* name) { return panel->findChild<QAction*>(QString::fromLatin1(name)); };
+		// the formula of the caret's line follows the caret in a slot of its own
+		QTRY_COMPARE(rows(), QStringLiteral("Sin(X)|Cos(X) / 2|X ** 2 - 4"));
+		QTRY_VERIFY(status->text().contains(QStringLiteral("points")));
+		sci(SCI_GOTOLINE, 0);
+		QTest::qWait(400);
+		QCOMPARE(list->topLevelItemCount(), 3);
+
+		// a selected table is shown while it is selected, Plot the selection keeps it
+		sci(SCI_SETSEL, sci(SCI_POSITIONFROMLINE, 3), sci(SCI_GETLENGTH));
+		QTRY_COMPARE(rows(), QStringLiteral("Sin(X)|Cos(X) / 2|series 1: 4 points"));
+		pluginAction(plugin, QStringLiteral("Plot the selection"))->trigger();
+		QCOMPARE(rows(), QStringLiteral("Sin(X)|Cos(X) / 2|series 1: 4 points"));
+		sci(SCI_GOTOLINE, 0);
+		QTest::qWait(400);
+		QCOMPARE(list->topLevelItemCount(), 3);
+		act("GraphBuilderLive")->trigger();
+
+		// a fitted line
+		bool fitted = false;
+		QTimer::singleShot(0, panel, [&] {
+			if (auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget()))
+			{
+				for (QAction* a : menu->actions())
+					if (a->text().startsWith(QStringLiteral("Line")))
+					{
+						fitted = true;
+						a->trigger();
+					}
+				menu->close();
+			}
+		});
+		emit list->itemClicked(list->topLevelItem(2), 1);
+		QVERIFY(fitted);
+		QCOMPARE(rows(), QStringLiteral("Sin(X)|Cos(X) / 2|1.98 * X + 0.05|series 1: 4 points"));
+		QVERIFY(panel->findChild<QLabel*>(QStringLiteral("GraphBuilderFitNote"))->text().contains(QStringLiteral("R^2 = 0.99")));
+		act("GraphBuilderUndo")->trigger();
+		QCOMPARE(list->topLevelItemCount(), 3);
+		act("GraphBuilderClear")->trigger();
+		QCOMPARE(list->topLevelItemCount(), 0);
+
+		// typed formulas, an error, tracing
+		const auto type = [&](const char* s) {
+			field->setText(QString::fromLatin1(s));
+			QTest::keyClick(field, Qt::Key_Return);
+		};
+		type("foo(x)");
+		QTRY_VERIFY2(status->text().contains(QStringLiteral("not known: foo")), qPrintable(status->text()));
+		act("GraphBuilderClear")->trigger();
+		type("x ^ 2");
+		QTRY_VERIFY(status->text().startsWith(QStringLiteral("^ is not a power")));
+		act("GraphBuilderClear")->trigger();
+		type("x ** 2 - 4");
+		type("1 / x");
+		QTRY_VERIFY(status->text().contains(QStringLiteral("points")));
+		QTest::mouseMove(plot, QPoint(plot->width() / 2 + 40, plot->height() / 2));
+		QMouseEvent move(QEvent::MouseMove, QPointF(plot->width() * 0.6, 10), plot->mapToGlobal(QPointF(plot->width() * 0.6, 10)), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+		QApplication::sendEvent(plot, &move);
+		QVERIFY(std::abs(list->topLevelItem(0)->text(1).toDouble() - 0) < 0.2); // x = 2
+		QVERIFY(std::abs(list->topLevelItem(1)->text(1).toDouble() - 0.5) < 0.02);
+		if (qEnvironmentVariableIsSet("NPLX_SHOTS"))
+			_npp->grab().save(qEnvironmentVariable("NPLX_SHOTS") + QStringLiteral("/gb1.png"));
+
+		// the report page and the one in a new tab, with the Markdown language
+		act("GraphBuilderReport")->trigger();
+		const QString page = panel->findChild<QTextBrowser*>(QStringLiteral("GraphBuilderReportView"))->toPlainText();
+		QVERIFY(page.contains(QStringLiteral("-2; 2")) && page.contains(QStringLiteral("minimum")));
+		if (qEnvironmentVariableIsSet("NPLX_SHOTS"))
+			panel->grab().save(qEnvironmentVariable("NPLX_SHOTS") + QStringLiteral("/gb2.png"));
+		act("GraphBuilderReport")->trigger();
+		act("GraphBuilderToTab")->trigger();
+		const QString md = text();
+		QVERIFY(md.startsWith(QStringLiteral("# Graph\n\nCartesian coordinates, X from -10 to 10")));
+		QVERIFY(md.contains(QStringLiteral("## x ** 2 - 4\n\n| fact | value |\n| --- | --- |\n| Roots | -2; 2 |\n| Domain breaks | none |\n| Curve pieces | 1 |\n| Monotonicity | -10 .. 0 down; 0 .. 10 up |")));
+		QVERIFY(md.contains(QStringLiteral("| Domain breaks | 0 |\n| Curve pieces | 2 |")));
+		QVERIFY(md.contains(QStringLiteral("| A | -1.860806 | -0.537402 | x ** 2 - 4 and 1 / x |")));
+		QVERIFY(md.contains(QStringLiteral("| minimum | 0 | -4 |")) && md.contains(QStringLiteral("<svg viewBox=\"0 0 640 360\"")));
+		QCOMPARE(_npp->getCurrentBuffer()->getLangType(), L_USER);
+
+		// polar coordinates have their own formulas; a link carries the state; a bookmark brings it back
+		act("GraphBuilderCopy")->trigger();
+		const QString link = QApplication::clipboard()->text();
+		QVERIFY(link.contains(QStringLiteral("#s=1.")));
+		auto* mark = panel->findChild<QToolButton*>(QStringLiteral("GraphBuilderMark1"));
+		mark->click();
+		panel->findChild<QToolButton*>(QStringLiteral("GraphBuilderPolar"))->click();
+		QCOMPARE(rows(), QStringLiteral("Sin(X)|Cos(X) / 2"));
+		mark->click();
+		QCOMPARE(rows(), QStringLiteral("x ** 2 - 4|1 / x"));
+		act("GraphBuilderClear")->trigger();
+		QApplication::clipboard()->setText(link);
+		act("GraphBuilderPaste")->trigger();
+		QCOMPARE(rows(), QStringLiteral("x ** 2 - 4|1 / x"));
+
+		act("GraphBuilderSettingsAction")->trigger();
+		auto* settings = _npp->findChild<QDialog*>(QStringLiteral("GraphBuilderSettings"));
+		QVERIFY(settings);
+		auto* width = settings->findChild<QLineEdit*>(QStringLiteral("maxX"));
+		QCOMPARE(width->text(), QStringLiteral("20"));
+		width->setText(QStringLiteral("8"));
+		emit width->editingFinished();
+		if (qEnvironmentVariableIsSet("NPLX_SHOTS"))
+			settings->grab().save(qEnvironmentVariable("NPLX_SHOTS") + QStringLiteral("/gb3.png"));
+		settings->close();
+		act("GraphBuilderToCaret")->trigger();
+		QVERIFY(text().contains(QStringLiteral("X from -4 to 4")));
+		act("GraphBuilderFit")->trigger();
+
+		act("GraphBuilderSyntax")->trigger();
+		auto* reference = _npp->findChild<QDialog*>(QStringLiteral("GraphBuilderReference"));
+		QVERIFY(reference);
+		reference->findChild<QLineEdit*>(QStringLiteral("GraphBuilderReferenceFind"))->setText(QStringLiteral("root"));
+		QVERIFY(reference->findChild<QTextBrowser*>()->toPlainText().contains(QStringLiteral("Square root")));
+		reference->close();
+
+		// a loop without an end stops by itself, and closing does not wait for it
+		type("while(1 = 1, x)");
+		QVERIFY(!checkAbout(pluginAction(plugin, QStringLiteral("About")), QStringLiteral("GraphBuilder"), QStringLiteral("Graph Builder"), QStringLiteral("https://github.com/pisarev/graphbuilder-npp")).isEmpty());
+		QTRY_VERIFY_WITH_TIMEOUT(status->text().contains(QStringLiteral("points")) || status->text().contains(QStringLiteral("time")), 9000);
+		act("GraphBuilderClear")->trigger();
+		QWidget* dock = panel->parentWidget();
+		while (dock && !qobject_cast<QDockWidget*>(dock))
+			dock = dock->parentWidget();
+		if (dock)
+			dock->hide();
+	}
+
+	void pythonScript()
+	{
+		const auto indicators = _npp->pluginsManager()->swapIndicatorsForTests(); // the other ports took them all
+		if (!loaded("PythonScript"))
+			QSKIP("Python Script not built");
+		tidyWindow();
+		const QString plugin = QStringLiteral("Python Script");
+		const QString config = QString::fromStdWString(NppParameters::getInstance().getUserPluginConfDir()) + QStringLiteral("/PythonScript");
+		const auto run = [&](const QString& name) { // a script of the menu
+			auto* menu = _npp->findChild<QMenu*>(QStringLiteral("PythonScriptScripts"));
+			for (QAction* a : menu ? menu->actions() : QList<QAction*>())
+				if (a->text() == name)
+				{
+					a->trigger();
+					return true;
+				}
+			return false;
+		};
+		const auto script = [&](const char* name, const QByteArray& code) {
+			QDir().mkpath(config + QStringLiteral("/scripts"));
+			QFile f(config + QStringLiteral("/scripts/") + QString::fromLatin1(name) + QStringLiteral(".py"));
+			if (f.open(QIODevice::WriteOnly))
+				f.write(code);
+		};
+		script("hello", "import sys\nfrom Npp import *\neditor.addText('sum %d' % sum(range(5)))\nprint('printed')\nprint(notepad.getPluginVersion())\n"
+			"raise ValueError('wrong')\n");
+		script("loop", "from Npp import *\neditor.setText('looping')\nwhile True:\n\tpass\n");
+		script("dialogs", "from Npp import *\nr = notepad.messageBox('sure?', 'T', MESSAGEBOXFLAGS.YESNO)\n"
+			"editor.setText('%s %r' % (r == MESSAGEBOXFLAGS.RESULTYES, notepad.prompt('name', 'title', 'default')))\n");
+
+		const QString result = _tmp.filePath(QStringLiteral("pythonscript.txt"));
+		qputenv("NPLX_PYTHONSCRIPT_RESULT", result.toUtf8()); // before Python reads the environment
+
+		// Python starts with the console
+		newDocument("");
+		QString message;
+		answerMessageBox(QMessageBox::Ok, &message);
+		pluginAction(plugin, QStringLiteral("Show Console"))->trigger();
+		if (message.contains(QStringLiteral("not installed")))
+			QSKIP("no libpython3");
+		if (auto* t = findChild<QObject*>(QStringLiteral("answerMessageBox")))
+			delete t;
+		auto* panel = _npp->findChild<QWidget*>(QStringLiteral("PythonScriptConsole"));
+		QVERIFY(panel && panel->isVisible());
+		QVERIFY(pluginAction(plugin, QStringLiteral("Show Console"))->isChecked());
+		auto* output = panel->findChild<ScintillaEditBase*>(QStringLiteral("output"));
+		const auto printed = [&] {
+			QByteArray b(output->send(SCI_GETLENGTH) + 1, '\0');
+			output->send(SCI_GETTEXT, static_cast<uptr_t>(b.size()), reinterpret_cast<sptr_t>(b.data()));
+			b.chop(1);
+			return QString::fromUtf8(b);
+		};
+		QTRY_VERIFY2(printed().contains(QStringLiteral("Ready.")), qPrintable(printed()));
+		auto* input = panel->findChild<QComboBox*>(QStringLiteral("input"));
+		const auto type = [&](const char* line) {
+			input->setEditText(QString::fromUtf8(line));
+			QTest::keyClick(input->lineEdit(), Qt::Key_Return);
+		};
+		type("6 * 7");
+		QTRY_VERIFY2(printed().endsWith(QStringLiteral(">>> 6 * 7\n42\n")), qPrintable(printed()));
+		type("for i in range(2):");
+		QTRY_COMPARE(panel->findChild<QLabel*>()->text(), QStringLiteral("..."));
+		type("\tprint('n', i)");
+		QTRY_VERIFY(panel->findChild<QPushButton*>(QStringLiteral("run"))->text() == QStringLiteral("Run"));
+		type("");
+		QTRY_VERIFY2(printed().endsWith(QStringLiteral("n 0\nn 1\n")), qPrintable(printed()));
+		QTest::keyClick(input->lineEdit(), Qt::Key_Up);
+		QCOMPARE(input->currentText(), QStringLiteral("\tprint('n', i)"));
+
+		// a script of the user: its output, its error with the link to the line
+		script("refresh", "");
+		open(config + QStringLiteral("/scripts/refresh.py"));
+		sci(SCI_ADDTEXT, 1, reinterpret_cast<LPARAM>("#"));
+		_npp->command(IDM_FILE_SAVE); // saving a script refreshes the menu
+		_npp->command(IDM_FILE_CLOSE);
+		newDocument("");
+		QVERIFY(run(QStringLiteral("hello")));
+		QTRY_COMPARE(text(), QStringLiteral("sum 10"));
+		QTRY_VERIFY2(printed().contains(QStringLiteral("printed\n3.0.27.0\n")), qPrintable(printed()));
+		QTRY_VERIFY2(printed().endsWith(QStringLiteral("line 6, in <module>\n    raise ValueError('wrong')\nValueError: wrong\n")), qPrintable(printed()));
+		if (const QByteArray shots = qgetenv("NPLX_SHOTS"); !shots.isEmpty())
+			_npp->grab().save(QString::fromUtf8(shots) + QStringLiteral("/pythonscript.png"));
+		QTRY_VERIFY(pluginAction(plugin, QStringLiteral("Run Previous Script (hello)")));
+		sci(SCI_SETTEXT, 0, reinterpret_cast<LPARAM>(""));
+		QTRY_VERIFY(!pluginAction(plugin, QStringLiteral("Stop Script"))->isEnabled());
+		pluginAction(plugin, QStringLiteral("Run Previous Script (hello)"))->trigger();
+		QTRY_COMPARE(text(), QStringLiteral("sum 10"));
+
+		// Stop Script, and a second script meanwhile
+		QTRY_VERIFY(!pluginAction(plugin, QStringLiteral("Stop Script"))->isEnabled());
+		QVERIFY(run(QStringLiteral("loop")));
+		QTRY_COMPARE(text(), QStringLiteral("looping"));
+		answerMessageBox(QMessageBox::Ok, &message);
+		QVERIFY(run(QStringLiteral("hello")));
+		QVERIFY2(message.startsWith(QStringLiteral("Another script is currently running")), qPrintable(message));
+		pluginAction(plugin, QStringLiteral("Stop Script"))->trigger();
+		QTRY_VERIFY(!pluginAction(plugin, QStringLiteral("Stop Script"))->isEnabled());
+		QTRY_VERIFY(printed().trimmed().endsWith(QStringLiteral("KeyboardInterrupt")));
+
+		// messageBox and prompt from a script's thread
+		answerMessageBox(QMessageBox::Yes, &message);
+		QTimer typed;
+		connect(&typed, &QTimer::timeout, this, [] {
+			for (QWidget* w : QApplication::topLevelWidgets())
+				if (w->objectName() == QStringLiteral("PythonScriptPrompt") && w->isVisible())
+				{
+					w->findChild<QPlainTextEdit*>()->setPlainText(QStringLiteral("two\nlines"));
+					static_cast<QDialog*>(w)->accept();
+				}
+		});
+		typed.start(20);
+		QVERIFY(run(QStringLiteral("dialogs")));
+		QTRY_COMPARE(text(), QStringLiteral("True 'two\\nlines'"));
+		QCOMPARE(message, QStringLiteral("sure?"));
+		typed.stop();
+
+		// upstream's own tests
+		script("run_tests", "import runpy\nrunpy.run_path(r'" NPLX_TEST_SOURCE_DATA_DIR "/../PluginsNotePadLX/ported/PythonScript/tests/run_tests.py', run_name='tests')\n");
+		open(config + QStringLiteral("/scripts/refresh.py"));
+		sci(SCI_ADDTEXT, 1, reinterpret_cast<LPARAM>("#"));
+		_npp->command(IDM_FILE_SAVE);
+		_npp->command(IDM_FILE_CLOSE);
+		QTRY_VERIFY(!pluginAction(plugin, QStringLiteral("Stop Script"))->isEnabled());
+		QVERIFY(run(QStringLiteral("run_tests")));
+		QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(result), 60000);
+		QFile f(result);
+		QVERIFY(f.open(QIODevice::ReadOnly));
+		const QByteArray report = f.readAll();
+		QVERIFY2(report.contains("errors 0, failures 0"), report.constData());
+
+		// the configuration: a script becomes a menu item
+		QTimer::singleShot(0, this, [&] {
+			auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+			if (!d)
+				return;
+			auto* tree = d->findChild<QTreeWidget*>(QStringLiteral("scripts"));
+			tree->setCurrentItem(tree->findItems(QStringLiteral("hello.py"), Qt::MatchExactly).value(0));
+			d->findChild<QPushButton*>(QStringLiteral("menuAdd"))->click();
+			d->findChild<QPushButton*>(QStringLiteral("toolbarAdd"))->click();
+			if (const QByteArray shots = qgetenv("NPLX_SHOTS"); !shots.isEmpty())
+				d->grab().save(QString::fromUtf8(shots) + QStringLiteral("/pythonscript-config.png"));
+			d->accept();
+		});
+		pluginAction(plugin, QStringLiteral("Configuration..."))->trigger();
+		QVERIFY(pluginAction(plugin, QStringLiteral("hello")));
+		const QByteArray cnf = readConfig(QStringLiteral("PythonScriptStartup.cnf"));
+		QVERIFY2(cnf.startsWith("ITEM/hello.py\nTOOLBAR/hello.py/\nSETTING/ADDEXTRALINETOOUTPUT/0\n"), cnf.constData());
+
+		// the documentation of a method
+		newDocument("notepad.getFiles()");
+		sci(SCI_GOTOPOS, 12);
+		pluginAction(plugin, QStringLiteral("Context-Help"))->trigger();
+		QVERIFY(currentPath().endsWith(QStringLiteral("/notepad.rst")));
+		QByteArray line(200, '\0');
+		sci(SCI_GETCURLINE, 200, reinterpret_cast<LPARAM>(line.data()));
+		QVERIFY2(line.startsWith(".. method:: notepad.getFiles()"), line.constData());
+		_npp->command(IDM_FILE_CLOSE);
+
+		QVERIFY(!checkAbout(pluginAction(plugin, QStringLiteral("About")), QStringLiteral("PythonScript"), QStringLiteral("PythonScript"),
+			QStringLiteral("https://github.com/bruderstein/PythonScript")).isEmpty());
+		pluginAction(plugin, QStringLiteral("Show Console"))->trigger();
+		QVERIFY(!panel->isVisible());
+		_npp->pluginsManager()->swapIndicatorsForTests(indicators);
+	}
+
+	void multiReplace()
+	{
+		const auto indicators = _npp->pluginsManager()->swapIndicatorsForTests(); // the other ports took them all
+		if (!loaded("MultiReplace"))
+			QSKIP("MultiReplace not built");
+		const QString plugin = QStringLiteral("MultiReplace");
+		newDocument("apple pear apple\nApple plum\n");
+		pluginAction(plugin, QStringLiteral("&MultiReplace..."))->trigger();
+		QWidget* panel = nullptr;
+		QTRY_VERIFY((panel = _npp->findChild<QWidget*>(QStringLiteral("MultiReplace"))) && panel->isVisible());
+		const auto ctl = [&](int id) { return panel->findChild<QWidget*>(QStringLiteral("mr%1").arg(id)); };
+		const auto button = [&](int id) { return qobject_cast<QAbstractButton*>(ctl(id)); };
+		const auto combo = [&](int id) { return qobject_cast<QComboBox*>(ctl(id)); };
+		const auto shot = [&](const char* name) {
+			QTest::qWait(100);
+			if (!qEnvironmentVariableIsEmpty("NPLX_SHOTS"))
+				panel->grab().save(qEnvironmentVariable("NPLX_SHOTS") + QStringLiteral("/multireplace-%1.png").arg(QString::fromLatin1(name)));
+		};
+		shot("start");
+		auto* list = qobject_cast<QTreeView*>(ctl(5502));
+		QVERIFY(list && combo(5001) && combo(5002) && button(5004) && button(5006));
+
+		// two entries of the list, applied one after the other
+		const auto add = [&](const char* find, const char* replace) {
+			combo(5001)->setEditText(QString::fromUtf8(find));
+			combo(5002)->setEditText(QString::fromUtf8(replace));
+			button(5004)->click();
+		};
+		add("apple", "pear");
+		add("pear", "fig");
+		QCOMPARE(list->model()->rowCount(), 2);
+		shot("list");
+		button(5006)->click();
+		QTRY_COMPARE(text(), QStringLiteral("fig fig fig\nfig plum\n"));
+		shot("replaced");
+
+		const auto check = [&](int id, bool on) { if (button(id)->isChecked() != on) button(id)->click(); };
+		const auto fill = [&](const char* find, const char* replace) {
+			combo(5001)->setEditText(QString::fromUtf8(find));
+			combo(5002)->setEditText(QString::fromUtf8(replace));
+		};
+		// a menu or a dialog that opens during a click
+		const auto popup = [&](const QString& item) {
+			QTimer::singleShot(50, qApp, [item] {
+				auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+				if (!menu)
+					return;
+				QAction* hit = nullptr;
+				for (QAction* a : menu->actions())
+					if (!hit && a->text().remove(QLatin1Char('&')).startsWith(item))
+						hit = a;
+				if (hit)
+					menu->setActiveAction(hit), QTest::keyClick(menu, Qt::Key_Return);
+				else
+				{
+					qWarning() << "no item" << item;
+					menu->close();
+				}
+			});
+		};
+
+		const auto onModal = [&](const QString& name, const std::function<void(QWidget*)>& step) {
+			auto* timer = new QTimer(panel);
+			QObject::connect(timer, &QTimer::timeout, timer, [timer, name, step] {
+				QWidget* w = QApplication::activeModalWidget();
+				if (!w || w->objectName() != name)
+					return;
+				timer->deleteLater();
+				timer->stop();
+				step(w);
+			});
+			timer->start(20);
+		};
+
+		// the list off: single replacements, formulas of both engines
+		button(5040)->click();
+		shot("nolist");
+		newDocument("a1 b2 c3\n");
+		fill("(\\d)", "set(CAP1 * 10)");
+		check(5303, true);
+		QVERIFY(!button(5301)->isChecked());
+		check(5202, true);
+		button(5006)->click();
+		QTRY_COMPARE(text(), QStringLiteral("a10 b20 c30\n"));
+		popup(QStringLiteral("ExprTk"));
+		QTest::mouseClick(ctl(5207), Qt::LeftButton);
+		QTest::qWait(150);
+		fill("\\d+", "(?=hit / 10 + 1)");
+		button(5006)->click();
+		QTest::qWait(50);
+		QCOMPARE(text(), QStringLiteral("a2 b3 c4\n"));
+		check(5202, false);
+
+		// Find All: the results in their dock, F4 goes through them
+		newDocument("one two\nthree two\ntwo\n");
+		fill("two", "2");
+		check(5301, true);
+		button(5011)->click();
+		QTest::qWait(200);
+		shot("findall");
+		if (!qEnvironmentVariableIsEmpty("NPLX_SHOTS"))
+			_npp->grab().save(qEnvironmentVariable("NPLX_SHOTS") + QStringLiteral("/multireplace-results.png"));
+		pluginAction(plugin, QStringLiteral("Next Search Result"))->trigger();
+		QTest::qWait(100);
+		QCOMPARE(sci(SCI_GETSELECTIONSTART), 4);
+		pluginAction(plugin, QStringLiteral("Next Search Result"))->trigger();
+		QTRY_COMPARE(sci(SCI_GETSELECTIONSTART), 14);
+
+		// CSV: sort by the second column, Flow Tabs, delete a column
+		newDocument("k,v\nb,2\na,10\nc,1\n");
+		check(5453, true);
+		qobject_cast<QLineEdit*>(ctl(5462))->setText(QStringLiteral("2"));
+		button(5455)->click();
+		QTRY_COMPARE(text(), QStringLiteral("k,v\nc,1\nb,2\na,10\n"));
+		button(5459)->click();
+		QTest::qWait(100);
+		if (!qEnvironmentVariableIsEmpty("NPLX_SHOTS"))
+			_npp->grab().save(qEnvironmentVariable("NPLX_SHOTS") + QStringLiteral("/multireplace-csv.png"));
+		shot("csv");
+		// Flow Tabs: padding in the view, none in a saved copy
+		onModal(QStringLiteral("MultiReplaceFlowTabsIntro"), [&](QWidget* w) {
+			if (!qEnvironmentVariableIsEmpty("NPLX_SHOTS"))
+				w->grab().save(qEnvironmentVariable("NPLX_SHOTS") + QStringLiteral("/multireplace-intro.png"));
+			qobject_cast<QMessageBox*>(w)->defaultButton()->click();
+		});
+		button(5460)->click();
+		QTRY_COMPARE(text(), QStringLiteral("k\t,v\nc\t,  1\nb\t,  2\na\t, 10\n"));
+		button(5460)->click();
+		QTRY_COMPARE(text(), QStringLiteral("k,v\nc,1\nb,2\na,10\n"));
+
+		// marked replacements: the next one, revert
+		newDocument("cat dog cat\n");
+		check(5451, true);
+		QAction* mark = pluginAction(plugin, QStringLiteral("Mark Replacements"));
+		if (!mark->isChecked())
+			mark->trigger();
+		fill("cat", "bird");
+		button(5006)->click();
+		QTRY_COMPARE(text(), QStringLiteral("bird dog bird\n"));
+		sci(SCI_GOTOPOS, 0);
+		pluginAction(plugin, QStringLiteral("Next Replacement"))->trigger();
+		QTRY_COMPARE(sci(SCI_GETSELECTIONEND), 4);
+		// the context menu of the editor has the commands on a mark
+		QStringList first;
+		QTimer::singleShot(100, qApp, [&first] {
+			auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+			if (!menu)
+				return;
+			for (QAction* a : menu->actions().first(5))
+				first += a->text().section(QLatin1Char('\t'), 0, 0);
+			menu->close();
+		});
+		auto* area = qobject_cast<QAbstractScrollArea*>(view())->viewport();
+		QContextMenuEvent ask(QContextMenuEvent::Keyboard, QPoint(5, 5), area->mapToGlobal(QPoint(5, 5)));
+		QApplication::sendEvent(area, &ask);
+		QTRY_VERIFY(!first.isEmpty());
+		QCOMPARE(first.join(QLatin1Char('|')), QStringLiteral("Next Replacement|Previous Replacement|Revert Replacement|Go to List Entry|"));
+		pluginAction(plugin, QStringLiteral("Revert Replacement"))->trigger();
+		QTRY_COMPARE(text(), QStringLiteral("cat dog bird\n"));
+
+		// the list again: a cell edited in place, saved and loaded
+		button(5040)->click();
+		QTest::qWait(50);
+		QCOMPARE(list->model()->rowCount(), 2);
+		const auto cellAt = [&](int row, int col) {
+			return QPoint(list->header()->sectionViewportPosition(col) + 10, list->visualRect(list->model()->index(row, 0)).center().y());
+		};
+		int findCol = -1;
+		for (int c = 0; c < list->model()->columnCount(); ++c)
+			if (list->model()->headerData(c, Qt::Horizontal).toString().startsWith(QStringLiteral("Find ")) || list->model()->headerData(c, Qt::Horizontal).toString() == QStringLiteral("Find"))
+				findCol = c;
+		QVERIFY(findCol >= 0);
+		QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, cellAt(0, findCol));
+		QTest::mouseDClick(list->viewport(), Qt::LeftButton, {}, cellAt(0, findCol));
+		QTest::qWait(100);
+		shot("edit");
+		auto* edit = list->findChild<QPlainTextEdit*>();
+		QVERIFY(edit);
+		QTest::keyClicks(edit, QStringLiteral("cherry"));
+		QTest::keyClick(edit, Qt::Key_Tab);
+		QTRY_VERIFY(!list->findChild<QPlainTextEdit*>());
+		QCOMPARE(list->model()->index(0, findCol).data().toString(), QStringLiteral("cherry"));
+
+		const QString saved = _tmp.filePath(QStringLiteral("mylist.mrl"));
+		onModal(QStringLiteral("MultiReplaceFile"), [&](QWidget* w) {
+			w->findChild<QLineEdit*>(QStringLiteral("fileNameEdit"))->setText(saved);
+			QMetaObject::invokeMethod(w, "accept");
+		});
+		button(5023)->click();
+		QTest::qWait(100);
+		QFile f(saved);
+		QVERIFY(f.open(QIODevice::ReadOnly));
+		QVERIFY(f.readAll().contains("\n1,\"cherry\",\"pear\",0,0,0,0,0,"));
+		shot("saved");
+		// loaded into a tab of its own
+		onModal(QStringLiteral("MultiReplaceFile"), [&](QWidget* w) {
+			w->findChild<QLineEdit*>(QStringLiteral("fileNameEdit"))->setText(QStringLiteral(NPLX_TEST_SOURCE_DATA_DIR "/../PluginsNotePadLX/ported/MultiReplace/samples/MultiReplace_Lists/01_Replace_Words.mrl"));
+			QMetaObject::invokeMethod(w, "accept");
+		});
+		button(5020)->click();
+		QTest::qWait(150);
+		shot("loaded");
+		QCOMPARE(list->model()->rowCount(), 9);
+
+		// the settings
+		pluginAction(plugin, QStringLiteral("&Settings..."))->trigger();
+		auto* cfg = _npp->findChild<QWidget*>(QStringLiteral("MultiReplaceSettings"));
+		QVERIFY(cfg && cfg->isVisible());
+		auto* pages = cfg->findChild<QListWidget*>();
+		QVERIFY(pages);
+		QCOMPARE(pages->count(), 6);
+		for (int i = 0; i < pages->count(); ++i)
+		{
+			pages->setCurrentRow(i);
+			QTest::qWait(60);
+			if (!qEnvironmentVariableIsEmpty("NPLX_SHOTS"))
+				cfg->grab().save(qEnvironmentVariable("NPLX_SHOTS") + QStringLiteral("/multireplace-cfg%1.png").arg(i));
+		}
+		cfg->close();
+
+		// Replace in Files
+		QDir().mkpath(_tmp.filePath(QStringLiteral("mrfiles/sub")));
+		for (const char* n : { "mrfiles/a.txt", "mrfiles/sub/b.txt", "mrfiles/c.log" })
+		{
+			QFile o(_tmp.filePath(QString::fromLatin1(n)));
+			QVERIFY(o.open(QIODevice::WriteOnly));
+			o.write("cat and cat\n");
+		}
+		button(5040)->click();
+		popup(QStringLiteral("Replace All in Files"));
+		QTest::mouseClick(button(5006), Qt::LeftButton, {}, QPoint(button(5006)->width() - 5, 8));
+		QTest::qWait(150);
+		shot("files");
+		combo(5470)->setEditText(QStringLiteral("*.txt"));
+		combo(5474)->setEditText(_tmp.filePath(QStringLiteral("mrfiles")));
+		check(5476, true);
+		fill("cat", "dog");
+		QStringList questions;
+		QTimer answer;
+		QObject::connect(&answer, &QTimer::timeout, &answer, [&questions] {
+			auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+			if (!box)
+				return;
+			questions += box->text();
+			for (QAbstractButton* b : box->buttons())
+				if (const auto r = box->standardButton(b); r == QMessageBox::Yes || r == QMessageBox::Ok)
+					return b->click();
+			box->buttons().constFirst()->click();
+		});
+		answer.start(50);
+		button(5006)->click();
+		QTest::qWait(300);
+		const auto content = [&](const char* n) {
+			QFile o(_tmp.filePath(QString::fromLatin1(n)));
+			return o.open(QIODevice::ReadOnly) ? QString::fromUtf8(o.readAll()) : QString();
+		};
+		QVERIFY(questions.value(0).startsWith(QStringLiteral("Do you want to perform replacements in 2 files?")));
+		QTRY_COMPARE(content("mrfiles/a.txt"), QStringLiteral("dog and dog\n"));
+		QCOMPARE(content("mrfiles/sub/b.txt"), QStringLiteral("dog and dog\n"));
+		QCOMPARE(content("mrfiles/c.log"), QStringLiteral("cat and cat\n"));
+
+		// the debug window of the formulas
+		popup(QStringLiteral("Debug Mode"));
+		QTest::mouseClick(button(5006), Qt::LeftButton, {}, QPoint(button(5006)->width() - 5, 8));
+		popup(QStringLiteral("Replace All"));
+		QTest::mouseClick(button(5006), Qt::LeftButton, {}, QPoint(button(5006)->width() - 5, 8));
+		newDocument("7 8 9\n");
+		fill("(\\d)", "set(CAP1 + 1)");
+		check(5303, true);
+		check(5202, true);
+		popup(QStringLiteral("Lua"));
+		QTest::mouseClick(ctl(5207), Qt::LeftButton);
+		QTest::qWait(150);
+		int steps = 0;
+		QTimer next;
+		QObject::connect(&next, &QTimer::timeout, &next, [&steps] {
+			for (QWidget* w : QApplication::topLevelWidgets())
+				if (w->isVisible() && w->objectName() != QStringLiteral("MultiReplace") && w->objectName().startsWith(QStringLiteral("MultiReplace")) && w->findChild<QWidget*>(QStringLiteral("mr5")))
+				{
+					if (!steps++ && !qEnvironmentVariableIsEmpty("NPLX_SHOTS"))
+						w->grab().save(qEnvironmentVariable("NPLX_SHOTS") + QStringLiteral("/multireplace-debug.png"));
+					if (steps < 3)
+						w->findChild<QAbstractButton*>(QStringLiteral("mr2"))->click();
+					else
+						w->findChild<QAbstractButton*>(QStringLiteral("mr5"))->click(); // the rest of the run without it
+					return;
+				}
+		});
+		next.start(80);
+		button(5006)->click();
+		QTest::qWait(300);
+		QCOMPARE(text(), QStringLiteral("8 9 10\n"));
+		QCOMPARE(steps, 3);
+		next.stop();
+		answer.stop();
+		popup(QStringLiteral("Debug Mode"));
+		QTest::mouseClick(button(5006), Qt::LeftButton, {}, QPoint(button(5006)->width() - 5, 8));
+		check(5202, false);
+
+		QVERIFY(!checkAbout(pluginAction(plugin, QStringLiteral("&About")), plugin, plugin, QStringLiteral("https://github.com/daddel80/notepadpp-multireplace")).isEmpty());
+
+		// Tandem mode puts the panel at an edge of the main window; the same command closes the panel
+		const QRect whole = _npp->geometry();
+		_npp->setGeometry(10, 10, 760, 480);
+		pluginAction(plugin, QStringLiteral("&Tandem Mode"))->trigger();
+		QVERIFY(pluginAction(plugin, QStringLiteral("&Tandem Mode"))->isChecked());
+		panel->move(_npp->x() + 6, _npp->frameGeometry().bottom() + 8); // near the edge: it docks there
+		QTest::qWait(300);
+		QTRY_COMPARE(panel->frameGeometry().top(), _npp->frameGeometry().bottom() + 1);
+		_npp->move(20, 5);
+		QTest::qWait(300);
+		QTRY_COMPARE(panel->frameGeometry().top(), _npp->frameGeometry().bottom() + 1);
+		pluginAction(plugin, QStringLiteral("&Tandem Mode"))->trigger();
+		pluginAction(plugin, QStringLiteral("&MultiReplace..."))->trigger();
+		QVERIFY(!panel->isVisible());
+		_npp->setGeometry(whole);
+		_npp->pluginsManager()->swapIndicatorsForTests(indicators);
+	}
+
+	void calcStudio()
+	{
+		if (!loaded("CalcStudioEPM"))
+			QSKIP("CalcStudioEPM not built");
+		const QString plugin = QStringLiteral("CalcStudio for Oracle EPM");
+		const QString python = QStandardPaths::findExecutable(QStringLiteral("python3"));
+		if (python.isEmpty() || QStandardPaths::findExecutable(QStringLiteral("openssl")).isEmpty())
+			QSKIP("no python3 or openssl");
+		const auto indicators = _npp->pluginsManager()->swapIndicatorsForTests();
+		const auto giveBack = qScopeGuard([&] { _npp->pluginsManager()->swapIndicatorsForTests(indicators); });
+		const QDir tmp(_tmp.path());
+		QVERIFY(tmp.mkpath(QStringLiteral("epm/server")) && tmp.mkpath(QStringLiteral("epm/local")));
+		const QString served = tmp.filePath(QStringLiteral("epm/server")), local = tmp.filePath(QStringLiteral("epm/local"));
+
+		// a small EPM Cloud: jobs, snapshots (upstream's demo export), variables and dimensions
+		const QString script = writeFile(QStringLiteral("epm/server.py"), R"PY(
+import base64, http.server, io, json, os, ssl, sys, threading, urllib.parse, zipfile
+fixture, out, cert = sys.argv[1:4]
+polls = {}
+snapshot = io.BytesIO()
+with zipfile.ZipFile(snapshot, 'w', zipfile.ZIP_DEFLATED) as z:
+    for d, _, files in os.walk(fixture):
+        for f in files:
+            p = os.path.join(d, f); z.write(p, os.path.relpath(p, fixture))
+dims = {
+  'Account': {'name': 'Account', 'children': [{'name': 'Revenue', 'alias': 'Total Sales', 'UDA': ['Flow'], 'children': [{'name': 'Units'}, {'name': 'Price'}]}, {'name': 'Statistics'}]},
+  'Entity': {'name': 'Entity', 'children': [{'name': 'North'}, {'name': 'South', 'alias': 'Southern region'}]}}
+class H(http.server.BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'
+    def log_message(self, *a): pass
+    def answer(self, o, code=200):
+        b = o if isinstance(o, bytes) else json.dumps(o).encode()
+        self.send_response(code); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
+    def job(self, id): return {'status': -1, 'links': [{'rel': 'Job Status', 'action': 'GET', 'href': f'{base}/interop/rest/v2/status/jobs/{id}'}]}
+    def handle_one(self):
+        body = self.rfile.read(int(self.headers.get('Content-Length') or 0))
+        path = urllib.parse.unquote(self.path)
+        with open(out + '/requests.txt', 'a') as f: f.write(f'{self.command} {path} {body.decode("utf-8", "replace") if self.command != "PATCH" else len(body)}\n')
+        if self.headers.get('Authorization') != 'Basic ' + base64.b64encode('demo.user:p\u00e4ss'.encode()).decode(): return self.answer({'message': 'Unauthorized'}, 401)
+        o = json.loads(body) if body and self.command != 'PATCH' else {}
+        app = '/HyperionPlanning/rest/v3/applications/EPBCS'
+        if path == app: return self.answer({'name': 'EPBCS'})
+        if path.startswith(app + '/'):
+            p = path[len(app) + 1:].split('?')[0]
+            if p == 'substitutionvariables': return self.answer({'items': [{'name': 'PlanYr1', 'value': 'FY26', 'planType': 'ALL'}]})
+            if p == 'uservariables': return self.answer({'items': [{'name': 'MyEntity', 'dimension': 'Entity'}]})
+            if p == 'plantypes': return self.answer({'items': [{'cubeName': 'Plan1'}]})
+            if p == 'plantypes/Plan1/dimensions': return self.answer({'items': [{'name': 'Account', 'dimType': 'Account', 'density': 'Dense'}, {'name': 'Entity', 'dimType': 'Entity', 'density': 'Sparse'}]})
+            if p.startswith('plantypes/Plan1/dimensions/'): return self.answer(dims[p.rsplit('/', 1)[1]])
+            if p == 'jobs': return self.answer({'jobId': 77, 'status': -1, 'descriptiveStatus': 'Processing'})
+            if p == 'jobs/77': return self.answer({'jobId': 77, 'status': 0, 'descriptiveStatus': 'Completed', 'details': 'Log messages :\nhello from EPM'})
+        if path == '/interop/rest/v2/migration/artifactupdates':
+            try: items = json.load(open(out + '/updates.json'))
+            except OSError: items = []
+            return self.answer({'status': 0, 'items': items})
+        if path == '/interop/rest/v2/migration/categories/artifacts/export': return self.answer(self.job(1))
+        if path == '/interop/rest/v2/snapshots/import': return self.answer(self.job(2))
+        if path == '/interop/rest/v2/files/download': return self.answer(self.job(3))
+        if path == '/interop/rest/v2/files/upload': return self.answer({'status': 0, 'jobId': 9, 'links': [{'rel': 'chunk', 'action': 'PATCH', 'href': base + path + '/9'}]})
+        if path == '/interop/rest/v2/files/upload/9':
+            open(out + '/deployed.zip', 'wb').write(body); return self.answer({'status': 0})
+        if path == '/interop/rest/v2/files/upload/9/complete': return self.answer({'jobId': 4, 'status': -1})
+        if path.startswith('/interop/rest/v2/status/jobs/'):
+            id = path.rsplit('/', 1)[1]; polls[id] = polls.get(id, 0) + 1
+            if polls[id] % 2: return self.answer({'status': -1})
+            return self.answer({'status': 0, 'links': [{'rel': 'Download link', 'action': 'GET', 'href': base + '/interop/rest/v2/files/zip'}] if id == '3' else []})
+        if path == '/interop/rest/v2/files/zip': return self.answer(snapshot.getvalue())
+        if path == '/interop/rest/v2/files/delete': return self.answer({'status': 0})
+        self.answer({'message': 'no ' + path}, 404)
+    do_GET = do_POST = do_PATCH = do_DELETE = handle_one
+s = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H); s.daemon_threads = True
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.load_cert_chain(cert)
+s.socket = ctx.wrap_socket(s.socket, server_side=True)
+base = f'https://localhost:{s.server_address[1]}'
+print(base, flush=True)
+threading.Thread(target=lambda: (sys.stdin.read(), os._exit(0)), daemon=True).start()  # ends with the test
+s.serve_forever()
+)PY");
+		const QString cert = tmp.filePath(QStringLiteral("epm/cert.pem"));
+		QCOMPARE(QProcess::execute(QStringLiteral("sh"), { QStringLiteral("-c"), QStringLiteral("openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost "
+			"-keyout '%1' -out '%1.crt' 2>/dev/null && cat '%1.crt' >> '%1'").arg(cert) }), 0);
+		const QSslConfiguration oldSsl = QSslConfiguration::defaultConfiguration();
+		const auto restoreSsl = qScopeGuard([&] { QSslConfiguration::setDefaultConfiguration(oldSsl); });
+		QSslConfiguration ssl = oldSsl;
+		ssl.addCaCertificates(QSslCertificate::fromPath(cert + QStringLiteral(".crt")));
+		QSslConfiguration::setDefaultConfiguration(ssl);
+		QProcess server;
+		server.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+		server.start(python, { script, QStringLiteral(NPLX_TEST_SOURCE_DATA_DIR "/../PluginsNotePadLX/ported/CalcStudioEPM/tests/Fixtures/Demo/CalcManager"), served, cert });
+		const auto stopServer = qScopeGuard([&] {
+			server.kill();
+			server.waitForFinished();
+		});
+		QVERIFY(server.waitForReadyRead(10000));
+		const QString url = QString::fromLatin1(server.readLine().trimmed());
+		const auto requests = [&] { return readBytes(served + QStringLiteral("/requests.txt")); };
+
+		// the windows an action shows, in their order; each step closes its window
+		using Step = std::pair<QString, std::function<void(QDialog*)>>;
+		QList<Step> steps;
+		QStringList unexpected, seen;
+		bool running = true;
+		const auto stopTicks = qScopeGuard([&] { running = false; });
+		std::function<void()> tick = [&] {
+			if (!running)
+				return;
+			QTimer::singleShot(20, this, tick); // before the step: it may open the next window
+			auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+			if (!d)
+				return;
+			const QString name = d->objectName();
+			if (auto* close = d->findChild<QPushButton*>(QStringLiteral("close")); name == QLatin1String("CalcStudioProgress") && close && !close->isEnabled())
+				return;
+			if (!steps.isEmpty() && steps.first().first == name)
+			{
+				const auto fn = steps.takeFirst().second;
+				fn(d);
+				return;
+			}
+			if (seen.contains(name) && d->property("nplxSeen").toBool())
+				return; // still open while its step works in another window
+			auto* box = qobject_cast<QMessageBox*>(d);
+			unexpected << name + QStringLiteral(": ") + d->windowTitle() + (box ? QStringLiteral(": ") + box->text() : QString());
+			if (auto* log = d->findChild<QTextEdit*>(QStringLiteral("log")))
+				unexpected << log->toPlainText();
+			d->done(0);
+		};
+		tick();
+		const auto click = [](QDialog* d, const char* name) {
+			auto* b = d->findChild<QPushButton*>(QLatin1String(name));
+			QVERIFY2(b && b->isEnabled(), name);
+			b->click();
+		};
+		const auto press = [&](const char* name) { return [&click, name](QDialog* d) { click(d, name); }; };
+		QString message;
+		const auto answer = [&](QMessageBox::StandardButton b) {
+			return Step { QStringLiteral("CalcStudioMessage"), [&message, b](QDialog* d) {
+				auto* box = qobject_cast<QMessageBox*>(d);
+				message = box->text();
+				box->button(b)->click();
+			} };
+		};
+		QString headline, summary, log;
+		const Step progress { QStringLiteral("CalcStudioProgress"), [&](QDialog* d) {
+			headline = d->findChild<QLabel*>(QStringLiteral("headline"))->text();
+			summary = d->findChild<QLabel*>(QStringLiteral("summary"))->text();
+			log = d->findChild<QTextEdit*>(QStringLiteral("log"))->toPlainText();
+			saveShot(d, "calcstudio-progress");
+			click(d, "close");
+		} };
+		const auto run = [&](const char* item, const QList<Step>& expected) {
+			steps = expected;
+			unexpected.clear();
+			seen.clear();
+			pluginAction(plugin, QString::fromUtf8(item))->trigger();
+			QStringList left = unexpected;
+			for (const Step& s : steps)
+				left << QStringLiteral("missing: ") + s.first;
+			steps.clear();
+			return left.join(QLatin1Char('\n'));
+		};
+		const auto edit = [](QDialog* d, const char* name) { return d->findChild<QLineEdit*>(QLatin1String(name)); };
+
+		// a connection
+		QCOMPARE(run("Pull Calculations", { answer(QMessageBox::Ok) }), QString());
+		QVERIFY(message.contains(QLatin1String("No connection settings found")));
+		QString status;
+		QCOMPARE(run("Configure EPM Connection", { { QStringLiteral("CalcStudioConnections"), [&](QDialog* d) {
+			seen << d->objectName();
+			d->setProperty("nplxSeen", true);
+			edit(d, "name")->setText(QStringLiteral("Demo"));
+			edit(d, "serviceUrl")->setText(url);
+			edit(d, "application")->setText(QStringLiteral("EPBCS"));
+			edit(d, "username")->setText(QStringLiteral("demo.user"));
+			edit(d, "password")->setText(QStringLiteral("wrong"));
+			steps.append({ QStringLiteral("CalcStudioMessage"), [&message](QDialog* m) {
+				message = static_cast<QMessageBox*>(m)->text();
+				m->accept();
+			} });
+			click(d, "test");
+			QVERIFY2(message.contains(QLatin1String("401")), qPrintable(message));
+			edit(d, "password")->setText(QString::fromUtf8("p\xC3\xA4ss"));
+			click(d, "test");
+			status = d->findChild<QLabel*>(QStringLiteral("status"))->text();
+			QCOMPARE(status, QStringLiteral("Connection successful!"));
+			edit(d, "localFolder")->setText(local);
+			saveShot(d, "calcstudio-connections");
+			click(d, "save");
+			status = d->findChild<QLabel*>(QStringLiteral("status"))->text();
+			click(d, "close");
+		} } }), QString());
+		QVERIFY2(status.startsWith(QLatin1String("Connection saved")), qPrintable(status));
+		const QString config = QString::fromStdWString(NppParameters::getInstance().getUserPluginConfDir()) + QStringLiteral("/CalcStudioEPM");
+		const QByteArray connections = readBytes(config + QStringLiteral("/connections.json"));
+		QVERIFY(connections.contains("\"EPBCS\"") && !connections.contains(QByteArray("p\xC3\xA4ss")));
+
+		// pull
+		const Step pullOptions { QStringLiteral("CalcStudioPullOptions"), press("ok") };
+		QCOMPARE(run("Pull Calculations", { pullOptions, progress }), QString());
+		QVERIFY2(!summary.contains(QLatin1String("Stopped")), qPrintable(summary + log));
+		const QString scripts = local + QStringLiteral("/CalcManager/Demo.Scripts"), rules = scripts + QStringLiteral("/Planning/EPBCS/Plan1/Rules/"), rule = rules + QStringLiteral("DataExport_Test.csc");
+		QVERIFY2(QFile::exists(rule), qPrintable(log));
+		QVERIFY(QFile::exists(rules + QStringLiteral("Clear Actuals/00 - Rule.ini")));
+		QVERIFY(requests().contains("DELETE /interop/rest/v2/files/delete"));
+		QVERIFY(requests().contains("GET /HyperionPlanning/rest/v3/applications/EPBCS/plantypes/Plan1/dimensions/Account"));
+
+		// the active tab's connection is in the status bar and in the toolbar's menu
+		open(rule);
+		auto* statusBar = _npp->statusBar();
+		const auto shown = [&] { return statusBar->findChild<QLabel*>()->text(); };
+		auto* bar = _npp->findChild<QToolBar*>(QStringLiteral("mainToolBar"));
+		const auto dropDown = [&](const char* item) {
+			auto* b = qobject_cast<QToolButton*>(bar->widgetForAction(pluginAction(plugin, QString::fromUtf8(item))));
+			return b ? b->menu() : nullptr;
+		};
+		QMenu* menu = dropDown("Configure EPM Connection");
+		QVERIFY(menu);
+		emit menu->aboutToShow();
+		QCOMPARE(menu->actions().size(), 1);
+		QVERIFY(menu->actions()[0]->text() == QLatin1String("Demo") && menu->actions()[0]->isChecked());
+		menu->actions()[0]->trigger(); // (other plugins write to the status bar as well when a tab is activated)
+		QVERIFY2(shown().endsWith(QString::fromUtf8("  \xC2\xB7  Demo")), qPrintable(shown()));
+		menu = dropDown("Deploy Active Tab");
+		QVERIFY(menu);
+		emit menu->aboutToShow();
+		QCOMPARE(menu->actions().size(), 2);
+		QVERIFY(menu->actions()[1]->text().endsWith(QLatin1String(" (Connection Default)")));
+
+		// completion: functions, SET options, prompts, members by name and alias, the FIX structure, parameter hints
+		const auto list = [&] {
+			QByteArray b(int(sci(SCI_AUTOCGETCURRENTTEXT)) + 1, '\0');
+			sci(SCI_AUTOCGETCURRENTTEXT, 0, reinterpret_cast<LPARAM>(b.data()));
+			return sci(SCI_AUTOCACTIVE) ? QString::fromUtf8(b.constData()) : QString();
+		};
+		const auto typeAtEnd = [&](const char* s) {
+			sci(SCI_APPENDTEXT, 1, reinterpret_cast<LPARAM>("\n")); // (typed, pycalc would calculate the line)
+			sci(SCI_DOCUMENTEND);
+			QTest::keyClicks(view(), QString::fromUtf8(s));
+		};
+		const auto lastLine = [&] { return text().section(QLatin1Char('\n'), -1); };
+		typeAtEnd("@");
+		QVERIFY2(list().startsWith(QLatin1Char('@')), qPrintable(list()));
+		sci(SCI_AUTOCSELECT, 0, reinterpret_cast<LPARAM>("@RELATIVE")); // (FingerText2 closes every list when something is typed)
+		QCOMPARE(list(), QStringLiteral("@RELATIVE"));
+		sci(SCI_AUTOCCOMPLETE);
+		QCOMPARE(lastLine(), QStringLiteral("@RELATIVE"));
+		QVERIFY(sci(SCI_CALLTIPACTIVE));
+		QTest::keyClicks(view(), QStringLiteral("("));
+		QVERIFY(sci(SCI_CALLTIPACTIVE));
+		sci(SCI_CALLTIPCANCEL);
+		typeAtEnd("SET ");
+		QVERIFY(!list().isEmpty());
+		sci(SCI_AUTOCCANCEL);
+		typeAtEnd("{");
+		QCOMPARE(list(), QStringLiteral("vscenario"));
+		sci(SCI_AUTOCCOMPLETE);
+		QCOMPARE(lastLine(), QStringLiteral("{vscenario}"));
+		typeAtEnd("\"Reve");
+		QCOMPARE(list(), QStringLiteral("Revenue - Total Sales"));
+		sci(SCI_AUTOCCOMPLETE);
+		QCOMPARE(lastLine(), QStringLiteral("\"Revenue\""));
+		typeAtEnd("\"south");
+		QVERIFY(list().startsWith(QLatin1String("South")));
+		sci(SCI_AUTOCCANCEL);
+		sci(SCI_CLEARALL);
+		QTest::keyClicks(view(), QStringLiteral("FIX("));
+		QCOMPARE(list(), QStringLiteral("Dimensions of Plan1 (1 sparse, 1 dense)"));
+		sci(SCI_AUTOCCOMPLETE);
+		QCOMPARE(text().remove(QLatin1Char('\r')), QStringLiteral("FIX(\n\t/*Entity*/          \n\n\t/*Account - Dense*/ \n)"));
+
+		// comments: only when the tab has the plugin's language
+		sci(SCI_SETTEXT, 0, reinterpret_cast<LPARAM>("one\n  two\n"));
+		const auto command = [&](int id) {
+			for (QAction* a : _npp->findChildren<QAction*>())
+				if (a->data().toInt() == id)
+					return a->trigger();
+		};
+		sci(SCI_SELECTALL);
+		command(IDM_EDIT_BLOCK_COMMENT);
+		QCOMPARE(text(), QStringLiteral("one\n  two\n"));
+		_npp->getCurrentBuffer()->setLangType(L_USER, L"Calc Script - Essbase");
+		sci(SCI_SELECTALL);
+		command(IDM_EDIT_BLOCK_COMMENT);
+		QCOMPARE(text(), QStringLiteral("/* one */\n  /* two */\n"));
+		command(IDM_EDIT_BLOCK_UNCOMMENT);
+		QCOMPARE(text(), QStringLiteral("one\n  two\n"));
+		sci(SCI_SETSEL, 0, 3);
+		command(IDM_EDIT_STREAM_COMMENT);
+		QCOMPARE(text(), QStringLiteral("/* one */\n  two\n"));
+		_npp->getCurrentBuffer()->setLangType(L_TEXT);
+
+		// local validation; the notice of its first times
+		sci(SCI_SETTEXT, 0, reinterpret_cast<LPARAM>("FIX(\"North\")\n  \"Revenue\" = @NOSUCH(1);\n  \"Atlantis\" = 1;\nENDFIX\n"));
+		QStringList issues;
+		const Step notice { QStringLiteral("CalcStudioLocalValidationNotice"), press("ok") };
+		QCOMPARE(run("Local Syntax Validation", { notice, { QStringLiteral("CalcStudioValidation"), [&](QDialog* d) {
+			auto* l = d->findChild<QTreeWidget*>(QStringLiteral("issues"));
+			for (int i = 0; i < l->topLevelItemCount(); ++i)
+				issues << l->topLevelItem(i)->text(1) + QLatin1Char(' ') + l->topLevelItem(i)->text(2);
+			saveShot(d, "calcstudio-validation");
+			emit l->itemActivated(l->topLevelItem(0), 0);
+		} } }), QString());
+		QCOMPARE(issues.size(), 2);
+		QVERIFY(issues[0].startsWith(QLatin1String("2 ")) && issues[0].contains(QLatin1String("@NOSUCH")));
+		QVERIFY(issues[1].startsWith(QLatin1String("3 ")) && issues[1].contains(QLatin1String("Atlantis")));
+		QCOMPARE(sci(SCI_LINEFROMPOSITION, sci(SCI_GETCURRENTPOS)), LRESULT(1));
+
+		// a variable at the cursor
+		sci(SCI_SETTEXT, 0, reinterpret_cast<LPARAM>("FIX()\n  \"Revenue\" = 1;\nENDFIX\n"));
+		sci(SCI_GOTOPOS, 4);
+		QCOMPARE(run("Variables", { { QStringLiteral("CalcStudioVariables"), [&](QDialog* d) {
+			edit(d, "filter")->setText(QStringLiteral("vyear"));
+			QCOMPARE(d->findChild<QTreeWidget*>(QStringLiteral("variables"))->topLevelItemCount(), 1);
+			QCOMPARE(edit(d, "preview")->text(), QStringLiteral("{vyear}"));
+			saveShot(d, "calcstudio-variables");
+			click(d, "ok");
+		} } }), QString());
+		QCOMPARE(text(), QStringLiteral("FIX({vyear})\n  \"Revenue\" = 1;\nENDFIX\n"));
+
+		// deploy: saved first, then a package with the rule in Calculation Manager and Planning
+		const Step unsaved { QStringLiteral("CalcStudioUnsavedChanges"), press("ok") };
+		QCOMPARE(run("Deploy Active Tab", { unsaved, progress }), QString());
+		QVERIFY2(!summary.contains(QLatin1String("Stopped")), qPrintable(summary + log));
+		QVERIFY(readBytes(rule).contains("{vyear}"));
+		QProcess unzip;
+		unzip.start(python, { QStringLiteral("-c"), QStringLiteral("import sys, zipfile\nz = zipfile.ZipFile(sys.argv[1])\nfor n in z.namelist(): print('##', n); print(z.read(n).decode())"),
+			served + QStringLiteral("/deployed.zip") });
+		QVERIFY(unzip.waitForFinished(10000));
+		const QByteArray package = unzip.readAllStandardOutput();
+		QVERIFY2(package.contains("## CALC-Calculation Manager/resource/Planning/EPBCS/Plan1/Rules/DataExport_Test"), qPrintable(QString::fromUtf8(package.left(3000))));
+		QVERIFY(package.contains("## HP-EPBCS/resource/Cube/Plan1/Calculation Manager Rules/DataExport_Test"));
+		QVERIFY(package.contains("name=\"vyear\"") && !package.contains("name=\"vscenario\"")); // a prompt that is not used any more
+
+		// somebody else changed the rule meanwhile: asked, and not deployed
+		sci(SCI_APPENDTEXT, 11, reinterpret_cast<LPARAM>("/* more */\n"));
+		const QByteArray updates = "[{\"artifactName\": \"DataExport_Test\", \"artifactType\": \"Rule\", \"modifiedBy\": \"jane\", \"modifiedDate\": \"2099-01-01 10:00:00\", \"path\": \"/Planning/EPBCS/Plan1/Rules\"}]";
+		writeFile(QStringLiteral("epm/server/updates.json"), updates);
+		QFile::remove(served + QStringLiteral("/deployed.zip"));
+		QCOMPARE(run("Deploy Active Tab", { unsaved, answer(QMessageBox::No) }), QString());
+		QVERIFY2(message.contains(QLatin1String("was changed in EPM by jane")), qPrintable(message));
+		QVERIFY(!QFile::exists(served + QStringLiteral("/deployed.zip")));
+		QFile::remove(served + QStringLiteral("/updates.json"));
+
+		// execute: the changes are not deployed; run what EPM has, with its prompt
+		QString response;
+		QCOMPARE(run("Execute Deployed Calculation", { { QStringLiteral("CalcStudioUndeployedChanges"), [&](QDialog* d) {
+			d->findChild<QCheckBox*>(QStringLiteral("deployFirst"))->setChecked(false);
+			click(d, "ok");
+		} }, { QStringLiteral("CalcStudioRuntimePrompts"), [&](QDialog* d) {
+			QVERIFY(!edit(d, "prompt_vscenario"));
+			edit(d, "prompt_vyear")->setText(QStringLiteral("FY27"));
+			click(d, "ok");
+		} }, { QStringLiteral("CalcStudioProgress"), [&](QDialog* d) {
+			response = d->findChild<QPlainTextEdit*>(QStringLiteral("response"))->toPlainText();
+			saveShot(d, "calcstudio-execute");
+			click(d, "close");
+		} } }), QString());
+		QCOMPARE(response, QStringLiteral("hello from EPM"));
+		QVERIFY(requests().contains("\"jobName\":\"DataExport_Test\"") && requests().contains("\"vyear\":\"FY27\""));
+
+		// pull again: the edited file is kept beside EPM's
+		QCOMPARE(run("Pull Calculations", { pullOptions, { QStringLiteral("CalcStudioChoice"), press("choice1") }, { QStringLiteral("CalcStudioLocalChanges"), press("ok") }, progress,
+			answer(QMessageBox::Ok) }), QString());
+		QVERIFY2(message.contains(QLatin1String("DataExport_Test.local.001.csc")), qPrintable(message));
+		QVERIFY(readBytes(rules + QStringLiteral("DataExport_Test.local.001.csc")).contains("/* more */"));
+		QVERIFY(!readBytes(rule).contains("/* more */"));
+
+		// the dimension navigator
+		QCOMPARE(run("Dimension Navigator", {}), QString());
+		QDialog* navigator = nullptr;
+		for (QWidget* w : QApplication::topLevelWidgets())
+			if (w->objectName() == QLatin1String("CalcStudioDimensionNavigator"))
+				navigator = qobject_cast<QDialog*>(w);
+		QVERIFY(navigator);
+		edit(navigator, "search")->setText(QStringLiteral("southern"));
+		auto* results = navigator->findChild<QTreeWidget*>(QStringLiteral("results"));
+		QTRY_COMPARE(results->topLevelItemCount(), 1);
+		results->setCurrentItem(results->topLevelItem(0));
+		auto* tree = navigator->findChild<QTreeWidget*>(QStringLiteral("tree"));
+		QVERIFY(tree->currentItem() && tree->currentItem()->text(0).startsWith(QLatin1String("South")));
+		QVERIFY(navigator->findChild<QPlainTextEdit*>(QStringLiteral("details"))->toPlainText().contains(QLatin1String("Southern region")));
+		saveShot(navigator, "calcstudio-navigator");
+		sci(SCI_CLEARALL);
+		click(navigator, "insert");
+		QCOMPARE(text(), QStringLiteral("\"South\""));
+		navigator->close();
+		sci(SCI_SETSAVEPOINT);
+		_npp->command(IDM_FILE_CLOSE);
+
+		// Groovy: a type's members after the dot, the prompt in the header
+		open(scripts + QStringLiteral("/Planning/EPBCS/OEP_FS/Rules/Planning to SM.js"));
+		sci(SCI_SETTEXT, 0, reinterpret_cast<LPARAM>("println 1\n"));
+		typeAtEnd("operation.");
+		sci(SCI_AUTOCSELECT, 0, reinterpret_cast<LPARAM>("application"));
+		QCOMPARE(list(), QStringLiteral("application"));
+		sci(SCI_AUTOCCOMPLETE);
+		sci(SCI_CALLTIPCANCEL);
+		typeAtEnd("def y = ");
+		QCOMPARE(run("Variables", { { QStringLiteral("CalcStudioVariables"), [&](QDialog* d) {
+			edit(d, "filter")->setText(QStringLiteral("vyear"));
+			click(d, "ok");
+		} } }), QString());
+		QVERIFY2(text().contains(QLatin1String("/*RTPS: {vyear} */")) && lastLine().contains(QLatin1String("rtps.vyear")), qPrintable(text()));
+		sci(SCI_SETSAVEPOINT);
+		_npp->command(IDM_FILE_CLOSE);
+
+		// Folder as Workspace: added, removed
+		const auto inWorkspace = [&] {
+			for (QTreeWidget* t : _npp->findChildren<QTreeWidget*>())
+				for (int i = 0; i < t->topLevelItemCount(); ++i)
+					if (t->topLevelItem(i)->text(0) == QLatin1String("Demo.Scripts"))
+						return true;
+			return false;
+		};
+		QCOMPARE(run("Toggle Folder as Workspace", {}), QString());
+		QVERIFY(inWorkspace());
+		QCOMPARE(run("Toggle Folder as Workspace", {}), QString());
+		QVERIFY(!inWorkspace());
+
+		// Configure: the language files, and a severity that is saved
+		QString languageStatus;
+		QCOMPARE(run("Configure\xE2\x80\xA6", { { QStringLiteral("CalcStudioSettings"), [&](QDialog* d) {
+			seen << d->objectName();
+			d->setProperty("nplxSeen", true);
+			auto* pages = d->findChild<QTabWidget*>(QStringLiteral("pages"));
+			for (int i = 0; i < pages->count(); ++i)
+			{
+				pages->setCurrentIndex(i);
+				saveShot(d, ("calcstudio-settings" + std::to_string(i)).c_str());
+			}
+			auto* rulesGrid = d->findChild<QTableWidget*>(QStringLiteral("calcRules"));
+			for (int r = 0; r < rulesGrid->rowCount(); ++r)
+				if (rulesGrid->item(r, 0)->text() == QLatin1String("function.unknown"))
+					qobject_cast<QComboBox*>(rulesGrid->cellWidget(r, 2))->setCurrentText(QStringLiteral("off"));
+			steps.append(answer(QMessageBox::Yes));
+			click(d, "reinstall");
+			click(d, "ok");
+		} } }), QString());
+		const QString languages = QString::fromStdWString(NppParameters::getInstance().getUserPath()) + QStringLiteral("/userDefineLangs/");
+		const QStringList files = QDir(languages).entryList({ QStringLiteral("Calc Script*") }, QDir::Files);
+		QCOMPARE(files.size(), 2);
+		QVERIFY(readBytes(languages + files[0]).contains("ext=\"csc\""));
+		QVERIFY(QRegularExpression(QStringLiteral("\"function.unknown\":\\s*\"off\"")).match(QString::fromUtf8(readBytes(config + QStringLiteral("/calcscript_catalog.json")))).hasMatch());
+		for (const QString& f : files)
+			QFile::remove(languages + f);
+
+		// a read-only connection: no Deploy
+		open(rule);
+		QCOMPARE(run("Configure EPM Connection", { { QStringLiteral("CalcStudioConnections"), [&](QDialog* d) {
+			d->findChild<QCheckBox*>(QStringLiteral("readOnly"))->setChecked(true);
+			click(d, "save");
+			click(d, "close");
+		} } }), QString());
+		QVERIFY2(shown().endsWith(QLatin1String("Demo (read only)")), qPrintable(shown()));
+		QVERIFY(!pluginAction(plugin, QStringLiteral("Deploy Active Tab"))->isEnabled());
+		QVERIFY(!QFileInfo(rule).isWritable() || ::geteuid() == 0);
+		_npp->command(IDM_FILE_CLOSE);
+		QCOMPARE(run("Configure EPM Connection", { { QStringLiteral("CalcStudioConnections"), [&](QDialog* d) {
+			seen << d->objectName();
+			d->setProperty("nplxSeen", true);
+			steps.append(answer(QMessageBox::Yes));
+			click(d, "remove");
+			click(d, "close");
+		} } }), QString());
+		running = false;
+		QVERIFY(!checkAbout(pluginAction(plugin, QString::fromUtf8("About CalcStudio\xE2\x80\xA6")), QStringLiteral("CalcStudioEPM"), plugin, QStringLiteral("https://github.com/rlorenzoni/CalcStudioEPM")).isEmpty());
+	}
+
 	void dSpellCheck()
 	{
 		if (!loaded("DSpellCheck"))
 			QSKIP("DSpellCheck not built");
 		if (!QFileInfo::exists(QStringLiteral("/usr/share/hunspell/en_US.dic")))
 			QSKIP("no en_US Hunspell dictionary in /usr/share/hunspell");
+		tidyWindow();
 		auto action = [this](const char* name) { return pluginAction(QStringLiteral("DSpellCheck"), QString::fromUtf8(name)); };
 		QAction* autoCheck = action("Spell Check Document Automatically");
 		QVERIFY(autoCheck);

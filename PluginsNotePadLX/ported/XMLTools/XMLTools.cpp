@@ -55,6 +55,7 @@
 #include <vector>
 
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 
 #include "LibXml2Wrapper.h"
 #include "XmlFormater.h"
@@ -1696,31 +1697,23 @@ void addToolbarIcons()
 {
 	if (!config.tbEnabled)
 		return;
-	const std::string dir = (pluginDir() + QStringLiteral("/icons/")).toStdString();
-	static std::vector<std::string> paths;
-	paths.reserve(64);
 	const std::pair<const char*, std::pair<int, const char*>> icons[] = {
-		{ "tbCheckXML", { idx.checkXML, "CheckXml" } }, { "tbValidateXML", { idx.validate, "ValidateXml" } },
-		{ "tbFirstError", { idx.firstError, "First" } }, { "tbPrevError", { idx.previousError, "Previous" } },
-		{ "tbNextError", { idx.nextError, "Next" } }, { "tbLastError", { idx.lastError, "Last" } },
-		{ "tbPrettyPrint", { idx.prettyPrint, "PrettyPrint" } }, { "tbPrettyPrintIndentAttr", { idx.prettyPrintAttr, "PrettyPrintAttr" } },
-		{ "tbPrettyPrintIndentOnly", { idx.prettyPrintIndentOnly, "PrettyPrintIndentOnly" } }, { "tbLinearize", { idx.linearize, "Linearize" } },
-		{ "tbCurrentXMLPath", { idx.currentPath, "CurrentXPath" } }, { "tbCurrentXMLPathNS", { idx.currentPathNS, "CurrentXPathNS" } },
-		{ "tbEvalXPath", { idx.evalXPath, "EvaluateXPath" } }, { "tbXSLTransform", { idx.xslTransform, "XslTransform" } },
-		{ "tbEscape", { idx.escape, "EscapeXml" } }, { "tbUnescape", { idx.unescape, "UnescapeXml" } },
-		{ "tbComment", { idx.comment, "Comment" } }, { "tbUncomment", { idx.uncomment, "Uncomment" } },
-		{ "tbOptions", { idx.options, "Options" } },
+		{ "tbCheckXML", { idx.checkXML, "xml_check" } }, { "tbValidateXML", { idx.validate, "xml_validate" } },
+		{ "tbFirstError", { idx.firstError, "first" } }, { "tbPrevError", { idx.previousError, "prev" } },
+		{ "tbNextError", { idx.nextError, "next" } }, { "tbLastError", { idx.lastError, "last" } },
+		{ "tbPrettyPrint", { idx.prettyPrint, "xml_format" } }, { "tbPrettyPrintIndentAttr", { idx.prettyPrintAttr, "xml_format_attr" } },
+		{ "tbPrettyPrintIndentOnly", { idx.prettyPrintIndentOnly, "xml_indent" } }, { "tbLinearize", { idx.linearize, "xml_linearize" } },
+		{ "tbCurrentXMLPath", { idx.currentPath, "xml_path" } }, { "tbCurrentXMLPathNS", { idx.currentPathNS, "xml_path_ns" } },
+		{ "tbEvalXPath", { idx.evalXPath, "xml_eval" } }, { "tbXSLTransform", { idx.xslTransform, "xml_transform" } },
+		{ "tbEscape", { idx.escape, "xml_escape" } }, { "tbUnescape", { idx.unescape, "xml_unescape" } },
+		{ "tbComment", { idx.comment, "xml_comment" } }, { "tbUncomment", { idx.uncomment, "xml_uncomment" } },
+		{ "tbOptions", { idx.options, "options" } },
 	};
 	for (const auto& [key, entry] : icons)
 	{
 		if (!config.tb[key])
 			continue;
-		paths.push_back(dir + entry.second + ".png");
-		const char* light = paths.back().c_str();
-		paths.push_back(dir + entry.second + "_DM.png");
-		const char* dark = paths.back().c_str();
-		toolbarIconsWithDarkMode tb{ nullptr, light, dark };
-		host().npp(NPPM_ADDTOOLBARICON_FORDARKMODE, static_cast<WPARAM>(g_menu[static_cast<size_t>(entry.first)]._cmdID), reinterpret_cast<LPARAM>(&tb));
+		nplx::addToolbarIcon(g_menu[static_cast<size_t>(entry.first)]._cmdID, QLatin1String(entry.second));
 	}
 }
 

@@ -1,0 +1,50 @@
+// This file is part of the MultiReplace plugin for Notepad++.
+// Copyright (C) 2023 Thomas Knoefel
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+#include <windows.h>
+#include <commctrl.h>
+#include "resource.h"
+
+IDD_REPLACE_DIALOG DIALOGEX 0, 0, 100, 100
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME
+CAPTION "MultiReplace"
+BEGIN
+END
+
+IDD_MULTIREPLACE_CONFIG DIALOGEX 0, 0, CONFIG_DLG_WIDTH, CONFIG_DLG_HEIGHT
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "MultiReplace Settings"
+FONT 9, "MS Shell Dlg", 0, 0, 0x1
+BEGIN
+END
+
+IDD_ABOUT_DIALOG DIALOGEX 0, 0, 200, 140
+STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_CENTER
+CAPTION "MultiReplace Plugin"
+FONT 8, "MS Shell Dlg", 0, 0, 0x1
+BEGIN
+DEFPUSHBUTTON   "OK", IDOK, 70, 110, 60, 20
+LTEXT           "Version:", IDC_VERSION_LABEL, 35, 20, 60, 15
+CONTROL         "", IDC_VERSION_STATIC, "Static", SS_LEFT | WS_VISIBLE, 100, 20, 100, 15
+LTEXT           "Author:", IDC_AUTHOR_LABEL, 35, 40, 60, 15
+CONTROL         "Thomas Knoefel", IDC_NAME_STATIC, "Static", SS_OWNERDRAW | SS_NOTIFY | WS_VISIBLE, 100, 40, 100, 15
+LTEXT           "License:", IDC_LICENSE_LABEL, 35, 60, 60, 15
+CONTROL         "GPLv3", IDC_LICENSE_STATIC, "Static", SS_LEFT | WS_VISIBLE, 100, 60, 100, 15
+CONTROL         "Help and Support", IDC_WEBSITE_LINK, "Static", SS_NOTIFY | SS_CENTER | WS_VISIBLE, 20, 80, 160, 20
+CONTROL         "", IDC_STATUS_STATIC, "Static", SS_OWNERDRAW | NOT WS_VISIBLE, 20, 80, 160, 20
+END
+
+1 RT_MANIFEST "MultiReplacePanel.manifest"

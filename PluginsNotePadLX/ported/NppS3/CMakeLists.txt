@@ -14,6 +14,4 @@ target_include_directories(NppS3 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE
 	${CMAKE_CURRENT_SOURCE_DIR}/upstream/tinyxml2)
 set_source_files_properties(${_s3_upstream} PROPERTIES COMPILE_OPTIONS "-w")
 target_link_libraries(NppS3 PRIVATE Qt6::Network ${CMAKE_DL_LIBS} pthread)
-# the icons go to <plugin>/icons/ (Silk, CC-BY 2.5; toolbar*.png are its folder with upstream's "SR" badge)
-nplx_port_files(NppS3 LICENSE README.md icons/LICENSE.txt icons/arrow_refresh.png icons/arrow_up.png icons/cog.png
-	icons/connect.png icons/database.png icons/folder.png icons/page_white.png icons/toolbar.png icons/toolbar_dark.png)
+nplx_port_files(NppS3 LICENSE README.md)

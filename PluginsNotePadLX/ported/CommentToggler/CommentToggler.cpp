@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 
 typedef unsigned long long int ui64;
 typedef signed long long int i64;
@@ -649,10 +650,7 @@ namespace
 				dir = info.dli_fname;
 				dir = dir.substr(0, dir.find_last_of('/'));
 			}
-			static const std::string light = dir + "/CommentToggler.png";
-			static const std::string dark = dir + "/CommentToggler-dark.png";
-			toolbarIconsWithDarkMode tb{ nullptr, light.c_str(), dark.c_str() };
-			nplx::host().npp(NPPM_ADDTOOLBARICON_FORDARKMODE, funcItem[0]._cmdID, reinterpret_cast<LPARAM>(&tb));
+			nplx::addToolbarIcon(funcItem[0]._cmdID, QStringLiteral("comment"));
 		}
 	}
 

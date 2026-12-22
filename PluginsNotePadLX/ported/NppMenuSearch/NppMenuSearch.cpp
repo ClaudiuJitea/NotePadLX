@@ -27,6 +27,7 @@
 // NPLX: the translation files are named after the .so (upstream: NppMenuSearch.dll.<language>.xml).
 
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 
 #include <QAbstractButton>
 #include <QAction>
@@ -949,7 +950,7 @@ namespace
 				}
 		}
 
-		QIcon gearIcon() const { return QIcon::fromTheme(QStringLiteral("preferences-system")); }
+		QIcon gearIcon() const { return nplx::icon(QStringLiteral("gear")); }
 
 		std::vector<int> selectableRows() const
 		{

@@ -1,0 +1,3142 @@
+<!DOCTYPE HTML>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>MultiReplace Formula Support Option</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+    
+    body.dark-mode                { background: #242424; color: #ccc; }
+
+body.dark-mode header, 
+    body.dark-mode footer         { background: #1e1e1e; color: #ddd; border-color: #333; }
+
+body.dark-mode a              { color: #4ea8de; }
+    body.dark-mode a:link         { color: #89b4ff; }
+    body.dark-mode a:visited      { color: #89b4ff; }
+
+body.dark-mode nav.pagenav {
+        background-color: #333;
+        padding: 10px;
+        border-radius: 8px;
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+        margin-bottom: 20px;
+    }
+    body.dark-mode nav.pagenav a         { color: #89b4ff; }
+    body.dark-mode nav.pagenav a:visited { color: #89b4ff; }
+    body.dark-mode nav.pagenav a:hover   { text-decoration: underline; }
+
+body.dark-mode main, 
+    body.dark-mode article               { background: #242424; }
+
+body.dark-mode footer a[rel=license], 
+    body.dark-mode footer a[rel=license] img { color: #888; }
+
+body.dark-mode h1, 
+    body.dark-mode h2, 
+    body.dark-mode h3, 
+    body.dark-mode p                     { color: #e0e0e0; }
+
+body.dark-mode #fontdown, 
+    body.dark-mode #fontup               { background: #333; color: #fff; }
+    body.dark-mode #fontdown:hover, 
+    body.dark-mode #fontup:hover         { background: #444; color: #eee; }
+
+body.dark-mode main article section  { background: #333; border-color: #444; }
+    body.dark-mode main article section.note { background: #2b2b2b; color: #ddd; }
+
+body.dark-mode table.optionsTable    { background: #333; color: #ddd; }
+    body.dark-mode table.optionsTable th, 
+    body.dark-mode table.optionsTable td { background: #2b2b2b; color: #ccc; }
+    body.dark-mode table.optionsTable th { background: #333; }
+    body.dark-mode table.optionsTable tr:hover { background: #3a3a3a; }
+
+body.dark-mode span.mnemonic         { background: #4ea8de; color: #121212; }
+    body.dark-mode ul, body.dark-mode li { color: #ddd; }
+
+body.dark-mode #foottext             { flex: 1; margin: 0 1em; text-align: center; color: #ddd; }
+    body.dark-mode #foottext a           { white-space: nowrap; text-decoration: none; color: #4ea8de; }
+    body.dark-mode #foottext a:hover     { text-decoration: underline; color: #62d1c3; }
+    body.dark-mode #foottext.linklist a:link    { color: #89b4ff; }
+    body.dark-mode #foottext.linklist a:visited { color: #c678dd; }
+
+    body.dark-mode code {
+        font-family: 'Fira Code', 'Consolas', monospace;
+        color: #abb2bf;
+        background-color: #282c34;
+        padding: 6px 8px;
+        border-radius: 5px;
+        border: 1px solid #3a3c43;
+        font-weight: 600;
+        font-size: 0.9em;
+        box-shadow: 2px 2px 5px rgba(0, 0, 0, 0.3);
+        display: inline-block;
+        margin: 0 2px;
+        vertical-align: middle;
+        line-height: 1.4;
+    }
+
+html, body                   {margin: 0; padding: 0; width: 100%;}
+    body                         {display: flex; flex-direction: column; font: 1em Calibri, Tahoma, sans-serif; min-height: 100%;}
+
+    header                       {padding: 0; width: 100%; display: flex; flex-direction: row; justify-content: space-around;}
+    header                       {border-style: none none solid none; border-width: 0 0 2px 0;}
+    header                       {font-size: min(5vw,10vh,1.75rem); font-weight: bold;}
+
+    footer                       {padding: 4px 0; width: 100%; display: flex; flex-direction: row; align-items: center; font-size: medium;}
+    footer                       {border-style: solid none none none; border-width: 2px 0 0 0;}
+    footer a[rel=license]        {padding: 0 8px; text-decoration: none;}
+    footer a[rel=license] img    {border: none;}
+
+    #foottext                    {flex: 1; margin: 0 1em; text-align: center;}
+    #foottext a                  {white-space: nowrap; text-decoration: none; color: inherit; }
+    #foottext a:hover            {text-decoration: underline;}
+    #foottext.linklist a:link    {color: #00c;}
+    #foottext.linklist a:visited {color: #900;}
+
+    #fontdown, #fontup           {margin: 0 8px; padding: 0; height: 28px; width: 48px; text-align: center; display: none;}
+    #fontdown, #fontup           {color: #000; border: none; border-radius: 15%/20%; cursor: pointer;}
+    #fontdown, #fontup           {background: transparent;}
+    #fontdown:hover,
+    #fontup:hover                {background: #333; color: #fff;}
+    #fontdown                    {font: inherit; font-size: 13px;}
+    #fontup                      {font: inherit; font-size: 19px; line-height: 1.0;}
+
+    main                         {flex: 1;}
+    article                      {padding: 0 1em; line-height: 1.4;}
+    p                            {margin: 0; padding: 0;}
+    p + p                        {margin: .5em 0 0 0; padding: 0;}
+    h1                           {line-height: 1.25; margin: .5em 0 0 0;}
+    h1                           {font-size: 1.5rem; text-align: center; font-weight: bold; font-style: normal; padding: 0;}
+    h2                           {font-size: 1.3rem; text-align: left;   font-weight: bold; font-style: normal; padding: 0; margin: 0;}
+    h3                           {font-size: 1.2rem; text-align: left; font-weight: bold; font-style: normal; padding: 0; margin: 0; }
+
+    main a                       {white-space: nowrap; text-decoration: none;}
+    main a:link                  {color: #00c;}
+    main a:visited               {color: #00c;}
+    main a:hover                 {text-decoration: underline;}
+
+    @media (max-width:  480px)   {
+        main      a {white-space: normal;}
+        #foottext a {white-space: normal;}
+    }
+
+    main article section         {border-style: none; border-width: 0; padding: 0 1em .3em 1em; background: #eee;}
+    main article section         {margin: 1.25rem 0 .4rem 0;}
+    main article section h2      {border-style: none none solid none; border-width: 0 0 1px 0;}
+    main article section h2      {margin: 0 0 .3em -6px; padding: .2em 0 .2em 6px;}
+    main article section h3      {margin: .75em 0 .2em 0; padding: .2em 0 .1em 0; line-height: 1.2; }
+    main article h1+section      {margin-top: .75rem;}
+    main article h1+p            {margin-top: .6em;}
+    main article section+p       {margin-top: .75em;}
+    main article section >
+                 p:first-child   {margin-top: .3em;}
+
+    main article section.note    {font-size: .85em; border-style: solid; border-width: 3px 1px 1px 6px; padding: 0 6px;}
+
+    body h1              {margin: 0;}
+    body .pagenav        {font-weight: bold; text-align: left; margin: .5em .5em 0 .5em; line-height: 1.6; background: #eee;}
+    body .pagenav a      {margin: 0 .5em; white-space: nowrap;} 
+
+    @media (min-width: 640px) {
+       body main         {display: flex; flex-direction: row; padding: 0 1.6em 0 1.6em;}
+       body main         {max-width: 80em; margin: 0 auto; box-sizing: border-box;}
+       body .pagenav     {padding: .5em .5em .5em .5em; margin: 1.25em 0 .4em 0;}
+       body .pagenav     {white-space: pre;}
+       body .pagenav     {overflow-y: auto; max-height: calc(100vh - 5em);}
+       body .pagenav     {flex: 0 0 14em; box-sizing: border-box;}
+       body .pagenav     {position: sticky; top: 1em; align-self: flex-start;}
+       body article      {flex: 1; padding: 0 0 0 1em; min-width: 0;}
+       body h1           {margin-top: .5em;}
+    }
+
+    body article h1        {max-width: 58em;}
+    body article section   {max-width: 58em;}
+
+    p.subsub              {margin-left: 1.5em;}
+
+    table.justAlign       {border: none; margin: 0; border-collapse: collapse;}
+    table.justAlign td    {border:none; padding: 0; font: inherit;}
+    table.justAlign td+td {padding: 0 0 0 1em;}
+
+    ul    {margin: 0 0 .5em 0;}
+    ul li {margin: .25em 0;}
+
+    span.mnemonic {color: #fff; background: #000; padding: 0 .2em; border-radius: .2em; font-size: .9em; font-weight: bold; display: inline-block;}
+
+    body                {color: #000; background: #d0d0d0; line-height: 1.4;}
+    *                   {border-color: #999;}
+
+    code {
+        font-family: 'Fira Code', 'Consolas', monospace;
+        color: #333;
+        background-color: #eef2f5;
+        padding: 6px 8px;
+        border-radius: 5px;
+        border: 1px solid #d1d6da;
+        font-weight: 600;
+        font-size: 0.9em;
+        box-shadow: 2px 2px 5px rgba(0, 0, 0, 0.1);
+        display: inline-block;
+        margin: 0 2px;
+        vertical-align: middle;
+        line-height: 1.4;
+    }
+
+    :not(pre) > code {
+        white-space: pre-wrap;
+    }
+
+    table.optionsTable {
+        border-collapse: separate;
+        border-spacing: 0;
+        width: 100%;
+        margin: 1em auto;
+        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+        background: white;
+        border-radius: 8px;
+        overflow: hidden;
+    }
+
+    table.optionsTable th,
+    table.optionsTable td {
+        padding: .8em 1em; 
+        text-align: left;
+        vertical-align: middle;
+        border-bottom: 2px solid #ccc; 
+        box-shadow: inset 0 -1px 0 #ccc;
+    }
+
+    table.optionsTable th {
+        background-color: #ddd;
+        color: #333;
+        font-weight: 600;
+        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+    }
+
+    table.optionsTable tr:last-child th,
+    table.optionsTable tr:last-child td {
+        border-bottom: none;
+    }
+
+    table.optionsTable tr:hover {
+        background-color: #ececec;
+    }
+
+    table .optionsTable .group {
+        background-color: #d0d0d0;
+        color: #333;
+        text-align: center;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+    }
+
+    nav.pagenav {
+        background-color: #eee;
+        padding: 5px;
+        border-radius: 8px;
+        margin-bottom: 20px;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    nav.pagenav a {
+        color: #00c;
+        text-decoration: none;
+        margin: 0;
+        padding: 2px 0;
+    }
+
+    nav.pagenav a:hover {
+        text-decoration: underline;
+    }
+
+    nav.pagenav .sub-item {
+        margin-left: 15px;
+        font-size: 0.95em;
+    }
+
+    body.dark-mode nav.pagenav {
+         background-color: #333;
+    }
+
+    body.dark-mode nav.pagenav a {
+         color: #89b4ff;
+    }
+
+    body.dark-mode nav.pagenav a:hover {
+         color: #62d1c3;
+    }
+
+    body.dark-mode nav.pagenav .sub-item {
+         color: #89b4ff;
+    }
+
+.engine-block {
+        margin: 1.5em 0;
+        max-width: 60em;
+    }
+
+.engine-toggle {
+        display: flex;
+        align-items: center;
+        background: #d6e4f0;
+        border: 2px solid #6688aa;
+        border-radius: 8px;
+        padding: .6em 1em;
+        cursor: pointer;
+        user-select: none;
+        font-size: 1.25rem;
+        font-weight: bold;
+        color: #234;
+        transition: background-color .15s ease;
+        box-sizing: border-box;
+    }
+    .engine-toggle:hover {
+        background: #c6d8ec;
+    }
+
+.engine-toggle .arrow {
+        display: inline-block;
+        margin-right: .6em;
+        transition: transform .2s ease;
+        font-size: 1rem;
+    }
+    .engine-block.open > .engine-toggle .arrow {
+        transform: rotate(90deg);
+    }
+
+.engine-toggle .hint {
+        margin-left: auto;
+        font-size: .85rem;
+        font-weight: normal;
+        opacity: .7;
+    }
+
+.engine-body {
+        display: none;
+        padding: 0;
+    }
+    .engine-block.open > .engine-body {
+        display: block;
+    }
+
+body.dark-mode .engine-toggle {
+        background: #2a3a4a;
+        border-color: #4a6a8a;
+        color: #ddeaf5;
+    }
+    body.dark-mode .engine-toggle:hover {
+        background: #364658;
+    }
+
+nav.pagenav .nav-group {
+        font-weight: bold;
+        margin-top: .4em;
+        padding-top: .4em;
+        border-top: 1px solid #ccc;
+    }
+    body.dark-mode nav.pagenav .nav-group {
+        border-top-color: #555;
+    }
+    nav.pagenav .nav-group:first-child {
+        border-top: none;
+        margin-top: 0;
+        padding-top: 0;
+    }
+
+nav.pagenav .nav-group.collapsible {
+        cursor: pointer;
+        user-select: none;
+    }
+    nav.pagenav .nav-group.collapsible::before {
+        content: "\25B8";  
+        display: inline-block;
+        margin-right: .3em;
+        transition: transform .15s ease;
+        font-size: .8em;
+    }
+    nav.pagenav .nav-group.collapsible.open::before {
+        transform: rotate(90deg);
+    }
+    nav.pagenav .nav-group.collapsible:hover {
+        color: #248;
+    }
+    body.dark-mode nav.pagenav .nav-group.collapsible:hover {
+        color: #b8d4ff;
+    }
+    
+    nav.pagenav a[hidden] {
+        display: none;
+    }
+    </style>
+    <script>
+    var isDarkModeEnabled = false;  // Set this variable to true or false to activate or deactivate DarkMode
+
+    function doPageLoad() {
+        if (document.getElementById("fontdown")) {
+            document.getElementById("fontdown").style.display = "inline-block";
+            document.getElementById("fontup").style.display = "inline-block";
+            if (window.localStorage) {
+                var n = localStorage.getItem("MultiReplaceHelp.fontSize");
+                if (!isNaN(n) && n >= 9 && n <= 40) {
+                    document.documentElement.style.fontSize = n + "px";
+                }
+            }
+        }
+        restoreEngineBlockStates();
+    }
+
+    function setFontDown() {
+        var n = parseFloat(window.getComputedStyle(document.documentElement).fontSize);
+        if (n > 9) --n;
+        document.documentElement.style.fontSize = n + "px";
+        if (window.localStorage) localStorage.setItem("MultiReplaceHelp.fontSize", n);
+    }
+
+    function setFontUp() {
+        var n = parseFloat(window.getComputedStyle(document.documentElement).fontSize);
+        if (n < 40) ++n;
+        document.documentElement.style.fontSize = n + "px";
+        if (window.localStorage) localStorage.setItem("MultiReplaceHelp.fontSize", n);
+    }
+
+    function checkDarkMode() {
+        if (isDarkModeEnabled) {
+            document.body.classList.add('dark-mode');
+        }
+    }
+
+    function engineStorageKey(name) {
+        return "MultiReplaceHelp.engineState." + name;
+    }
+
+    function setEngineState(name, open) {
+        if (!name) return;
+
+        var block = document.querySelector('.engine-block[data-engine="' + name + '"]');
+        if (block) {
+            if (open) block.classList.add("open");
+            else block.classList.remove("open");
+        }
+
+        var group = document.querySelector('.nav-group.collapsible[data-engine="' + name + '"]');
+        if (group) {
+            if (open) group.classList.add("open");
+            else group.classList.remove("open");
+            var sibling = group.nextElementSibling;
+            while (sibling && !sibling.classList.contains("nav-group")) {
+                if (sibling.tagName === "A") {
+                    if (open) sibling.removeAttribute("hidden");
+                    else sibling.setAttribute("hidden", "");
+                }
+                sibling = sibling.nextElementSibling;
+            }
+        }
+
+        if (window.localStorage) {
+            localStorage.setItem(engineStorageKey(name), open ? "open" : "closed");
+        }
+    }
+
+    function toggleEngineByElement(el) {
+        var name = el.getAttribute("data-engine");
+        if (!name) return;
+        var isOpen = el.classList.contains("open");
+        setEngineState(name, !isOpen);
+    }
+
+    function toggleEngineBlock(blockEl) { toggleEngineByElement(blockEl); }
+    function toggleEngineNav(groupEl)   { toggleEngineByElement(groupEl); }
+
+    function restoreEngineBlockStates() {
+        var blocks = document.querySelectorAll(".engine-block");
+        for (var i = 0; i < blocks.length; ++i) {
+            var b = blocks[i];
+            var name = b.getAttribute("data-engine");
+            if (!name) continue;
+            var saved = null;
+            if (window.localStorage) {
+                saved = localStorage.getItem(engineStorageKey(name));
+            }
+            setEngineState(name, saved === "open");
+        }
+    }
+
+    function navClicked(ev, anchorId) {
+        var target = document.getElementById(anchorId);
+        if (!target) return;
+        var ancestor = target.closest(".engine-block");
+        if (ancestor && !ancestor.classList.contains("open")) {
+            var name = ancestor.getAttribute("data-engine");
+            if (name) setEngineState(name, true);
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', function() {
+        checkDarkMode();
+    });
+    </script>
+</head>
+<body onload="doPageLoad()">
+
+<header>MultiReplace: "Formula Support" Feature Guide</header>
+
+<main>
+
+<nav class="pagenav">
+    <div class="nav-group">Overview</div>
+    <a href="#Introduction">Introduction</a>
+    <a href="#EngineOverview">Engine Overview</a>
+
+    <div class="nav-group collapsible" data-engine="lua" onclick="toggleEngineNav(this)">Lua</div>
+    <a href="#lua-quickstart" hidden onclick="navClicked(event, 'lua-quickstart')">Quick Start</a>
+    <a href="#Variables" hidden onclick="navClicked(event, 'Variables')">Variables Overview</a>
+    <a href="#AvailableFunctions" hidden onclick="navClicked(event, 'AvailableFunctions')">Available Functions</a>
+    <a href="#Commands" hidden onclick="navClicked(event, 'Commands')">Command Reference</a>
+    <a href="#setstrorcalc" class="sub-item" hidden onclick="navClicked(event, 'setstrorcalc')">set()</a>
+    <a href="#condcondition-trueval-falseval" class="sub-item" hidden onclick="navClicked(event, 'condcondition-trueval-falseval')">cond()</a>
+    <a href="#varsvariable1value1-variable2value2-" class="sub-item" hidden onclick="navClicked(event, 'varsvariable1value1-variable2value2-')">vars()</a>
+    <a href="#lvarsfilepath" class="sub-item" hidden onclick="navClicked(event, 'lvarsfilepath')">lvars()</a>
+    <a href="#lkpkey-hpath-inner" class="sub-item" hidden onclick="navClicked(event, 'lkpkey-hpath-inner')">lkp()</a>
+    <a href="#fmtnnum-maxdecimals-fixeddecimals" class="sub-item" hidden onclick="navClicked(event, 'fmtnnum-maxdecimals-fixeddecimals')">fmtN()</a>
+    <a href="#lcmdpath" class="sub-item" hidden onclick="navClicked(event, 'lcmdpath')">lcmd()</a>
+    <a href="#StringHelpers" hidden onclick="navClicked(event, 'StringHelpers')">String Formatting Helpers</a>
+    <a href="#tonum-behavior" hidden onclick="navClicked(event, 'tonum-behavior')">tonum Parsing Behavior</a>
+    <a href="#preload-variables--helpers" hidden onclick="navClicked(event, 'preload-variables--helpers')">Preload Variables &amp; Helpers</a>
+    <a href="#lua-operators" hidden onclick="navClicked(event, 'lua-operators')">Operators</a>
+    <a href="#IfThenLogic" hidden onclick="navClicked(event, 'IfThenLogic')">If-Then Logic</a>
+    <a href="#DebugMode" hidden onclick="navClicked(event, 'DebugMode')">Debug Mode</a>
+    <a href="#lua-examples" hidden onclick="navClicked(event, 'lua-examples')">Examples</a>
+
+    <div class="nav-group collapsible" data-engine="exprtk" onclick="toggleEngineNav(this)">ExprTk</div>
+    <a href="#exprtk-quickstart" hidden onclick="navClicked(event, 'exprtk-quickstart')">Quick Start</a>
+    <a href="#exprtk-pattern-syntax" hidden onclick="navClicked(event, 'exprtk-pattern-syntax')">Pattern Syntax</a>
+    <a href="#exprtk-variables" hidden onclick="navClicked(event, 'exprtk-variables')">Variables and Captures</a>
+    <a href="#exprtk-match-history" hidden onclick="navClicked(event, 'exprtk-match-history')">Match History</a>
+    <a href="#exprtk-math" hidden onclick="navClicked(event, 'exprtk-math')">Math Functions</a>
+    <a href="#exprtk-control-flow" hidden onclick="navClicked(event, 'exprtk-control-flow')">Control Flow</a>
+    <a href="#exprtk-string-output" hidden onclick="navClicked(event, 'exprtk-string-output')">String Output</a>
+    <a href="#exprtk-operators" hidden onclick="navClicked(event, 'exprtk-operators')">Operators</a>
+    <a href="#exprtk-skip" hidden onclick="navClicked(event, 'exprtk-skip')">Skipping Matches</a>
+    <a href="#exprtk-seq" hidden onclick="navClicked(event, 'exprtk-seq')">Sequence Generator</a>
+    <a href="#exprtk-baseconv" hidden onclick="navClicked(event, 'exprtk-baseconv')">Base Conversions</a>
+    <a href="#exprtk-stringpack" hidden onclick="navClicked(event, 'exprtk-stringpack')">String Pack</a>
+    <a href="#exprtk-csv" hidden onclick="navClicked(event, 'exprtk-csv')">CSV Column Access</a>
+    <a href="#exprtk-loadlib" hidden onclick="navClicked(event, 'exprtk-loadlib')">Library Loading via loadlib</a>
+    <a href="#exprtk-format" hidden onclick="navClicked(event, 'exprtk-format')">Output Formatting</a>
+    <a href="#exprtk-date" hidden onclick="navClicked(event, 'exprtk-date')">Date Handling</a>
+    <a href="#exprtk-examples" hidden onclick="navClicked(event, 'exprtk-examples')">Examples</a>
+    <a href="#exprtk-limitations" hidden onclick="navClicked(event, 'exprtk-limitations')">Limitations</a>
+</nav>
+
+<article>
+
+  <section id="Introduction">
+    <h2>Introduction</h2>
+    <p>
+      The <strong>Formula Support</strong> option enables dynamic replacements that go beyond plain text substitution. Instead of a fixed replacement string, you write a small expression that is evaluated for each match. Two engines are available: <strong>Lua</strong> and <strong>ExprTk</strong>. Switch via the <code>(L)</code> / <code>(E)</code> indicator next to the option.
+    </p>
+  </section>
+
+  <section id="EngineOverview">
+    <h2>Engine Overview</h2>
+    <p>When <strong>Formula Support</strong> is enabled, replacements run through a formula engine. MultiReplace ships with two: <strong>Lua</strong> and <strong>ExprTk</strong>. Switch via the <code>(L)</code> / <code>(E)</code> indicator next to the <strong>Formula Support</strong> checkbox. The choice is per tab and persists across sessions.</p>
+    <p><strong>Quick guidance:</strong> for most everyday jobs &mdash; doing math on a captured number, numbering matches, formatting a date or duration, a quick conditional &mdash; <strong>ExprTk</strong> is the easiest start: a single short formula, with captures available as numbers (<code>num(N)</code>) or text (<code>txt(N)</code>) without any conversion step. Choose <strong>Lua</strong> when the task grows into real programming: loops, multi-step logic, lookup tables, or loading external files. Both read and write UTF-8 and both handle everyday string work, so for simple tasks either one is fine &mdash; but if you're unsure, start with ExprTk and switch to Lua only when you actually need its extra power.</p>
+    <table class="optionsTable">
+      <tr>
+        <th>&nbsp;</th>
+        <th>Lua</th>
+        <th>ExprTk</th>
+      </tr>
+      <tr>
+        <td><strong>Best for</strong></td>
+        <td>Logic-heavy text work: branching, lookups, loops, external files</td>
+        <td>Number crunching and tidy one-line formulas; dates and durations</td>
+      </tr>
+      <tr>
+        <td><strong>Style</strong></td>
+        <td>A small script &mdash; multiple statements, variables, control flow</td>
+        <td>One expression per replacement, kept short</td>
+      </tr>
+      <tr>
+        <td><strong>Captures</strong></td>
+        <td><code>CAP1</code>, <code>CAP2</code>, &hellip; (text; <code>tonum()</code> for math)</td>
+        <td><code>txt(N)</code> for text, <code>num(N)</code> for math &mdash; no conversion step</td>
+      </tr>
+      <tr>
+        <td><strong>Strings</strong></td>
+        <td>Full standard string library</td>
+        <td>Everyday toolkit: <code>slice</code>, <code>split</code>, <code>trim</code>, <code>find</code>, <code>replace</code>, join with <code>+</code></td>
+      </tr>
+      <tr>
+        <td><strong>Math</strong></td>
+        <td>The basics, build up the rest in code</td>
+        <td>Large built-in set out of the box (trig, stats, rounding, min/max/avg over many values)</td>
+      </tr>
+      <tr>
+        <td><strong>Dates</strong></td>
+        <td><code>os.date</code> / <code>os.time</code>, full locale handling</td>
+        <td><code>d:</code> output format + <code>todate()</code> for reading dates back in</td>
+      </tr>
+      <tr>
+        <td><strong>Formatting</strong></td>
+        <td><code>string.format</code> (printf-style)</td>
+        <td>Inline <code>~</code> spec: width, padding, sign, hex/binary, durations, date layout</td>
+      </tr>
+      <tr>
+        <td><strong>Logic &amp; loops</strong></td>
+        <td>Everything: <code>if/else</code>, <code>while</code>, <code>for</code>, <code>repeat</code></td>
+        <td><code>if</code>/<code>switch</code> conditionals and <code>for</code>/<code>while</code>/<code>repeat</code> loops inside the expression; meant for short formulas</td>
+      </tr>
+      <tr>
+        <td><strong>External files</strong></td>
+        <td>Load data lookups and variables from files, plus reusable function libraries (<code>lkp</code>, <code>lvars</code>, <code>lcmd</code>)</td>
+        <td>Load reusable function libraries from <code>.elib</code> files (<code>loadlib</code>)</td>
+      </tr>
+      <tr>
+        <td><strong>Speed</strong></td>
+        <td>Fast enough for anything</td>
+        <td>Very fast for pure number work</td>
+      </tr>
+    </table>
+
+    <h3>Same Task, Both Engines</h3>
+    <p>The table below shows identical replacement tasks expressed in each engine. Useful both as a quick translation guide for users switching engines and as a feel for the syntactic style of each.</p>
+    <table class="optionsTable">
+      <tr>
+        <th>Task</th>
+        <th>Lua</th>
+        <th>ExprTk</th>
+      </tr>
+      <tr>
+        <td>Double a captured number</td>
+        <td><code>set(tonum(CAP1) * 2)</code></td>
+        <td><code>(?=num(1) * 2)</code></td>
+      </tr>
+      <tr>
+        <td>Round to 2 decimals</td>
+        <td><code>set(fmtN(tonum(CAP1), 2, false))</code></td>
+        <td><code>(?=roundn(num(1), 2))</code></td>
+      </tr>
+      <tr>
+        <td>Clamp to <code>[0, 100]</code></td>
+        <td><code>set(math.max(0, math.min(100, tonum(CAP1))))</code></td>
+        <td><code>(?=clamp(0, num(1), 100))</code></td>
+      </tr>
+      <tr>
+        <td>Skip values below 100</td>
+        <td><code>cond(tonum(CAP1) &gt;= 100, MATCH)</code></td>
+        <td><code>(?=num(1) &lt; 100 ? skip() : num(1))</code></td>
+      </tr>
+      <tr>
+        <td>Insert match counter</td>
+        <td><code>set(CNT .. ". " .. MATCH)</code></td>
+        <td><code>(?=CNT). (?=txt(0))</code></td>
+      </tr>
+      <tr>
+        <td>Convert &deg;F to &deg;C</td>
+        <td><code>set(fmtN((tonum(CAP1) - 32) * 5/9, 2, false))</code></td>
+        <td><code>(?=roundn((num(1) - 32) * 5/9, 2))</code></td>
+      </tr>
+      <tr>
+        <td>Wrap match in brackets</td>
+        <td><code>set("&lt;" .. MATCH .. "&gt;")</code></td>
+        <td><code>(?='&lt;' + txt(0) + '&gt;')</code></td>
+      </tr>
+    </table>
+  </section>
+
+  <hr>
+
+<div class="engine-block" data-engine="lua">
+    <div class="engine-toggle" onclick="toggleEngineBlock(this.parentNode)">
+      <span class="arrow">&#9654;</span>
+      Lua Reference
+      <span class="hint">click to collapse / expand</span>
+    </div>
+    <div class="engine-body">
+
+      <section id="lua-quickstart">
+    <h2>Quick Start: Lua</h2>
+    <ol>
+      <li>
+        <strong>Enable "Formula Support"</strong><br>
+        Check the "<strong>Formula Support</strong>" option in the Replace interface.
+      </li>
+
+      <li>
+        <strong>Use a Command</strong><br><br>
+
+        <p><strong>Option 1:</strong> <a href="#setstrorcalc"><code>set(...)</code></a> → Directly replaces with a value or calculation.</p>
+        <ul>
+          <li><strong>Find</strong>: <code>(\d+)</code></li>
+          <li><strong>Replace</strong>: <code>set(tonum(CAP1) * 2)</code></li>
+          <li><strong>Result</strong>: Doubles numbers (e.g., <code>50</code> → <code>100</code>).</li>
+        </ul>
+        <em>(Enable 'Regular Expression' in 'Search Mode' to use <code>(\d+)</code> as a capture group.)</em>
+
+        <p><strong>Option 2:</strong> <a href="#condcondition-trueval-falseval"><code>cond(...)</code></a> → Conditional replacement.</p>
+        <ul>
+          <li><strong>Find</strong>: <code>word</code></li>
+          <li><strong>Replace</strong>: <code>cond(CNT==1, "FirstWord")</code></li>
+          <li><strong>Result</strong>: Changes only the <strong>first</strong> occurrence of "word" to "FirstWord".</li>
+        </ul>
+      </li>
+
+      <li>
+        <strong>Use Basic Variables:</strong>
+        <ul>
+          <li><strong><code>CNT</code></strong>: Inserts the current match number (e.g., "1" for the first match, "2" for the second).</li>
+          <li><strong><code>CAP1</code>, <code>CAP2</code>, etc.:</strong> Holds captured groups when Regex is enabled.<br>
+            <blockquote>
+              <strong>Capture Groups:</strong><br>
+              With a regex in parentheses <code>(...)</code>, matched text is stored in <code>CAP</code> variables (e.g., <code>(\d+)</code> in <code>Item 123</code> stores <code>123</code> in <code>CAP1</code>). For more details, refer to regex documentation.
+            </blockquote>
+          </li>
+        </ul>
+        See the <a href="#Variables">Variables Overview</a> for a complete list.
+      </li>
+    </ol>
+  </section>
+
+      <br>
+
+      <section id="Variables">
+    <h2>Variables Overview</h2>
+    <p>All variables below are registered under both upper- and lowercase. Pick whichever style reads better &mdash; <code>CNT</code> and <code>cnt</code> refer to the same value, as do <code>match</code> and <code>MATCH</code>, <code>cap1</code> and <code>CAP1</code>, and so on.</p>
+    <table class="optionsTable">
+      <tr>
+        <th>Variable</th>
+        <th>Description</th>
+      </tr>
+      <tr>
+        <td><strong>CNT</strong> / <strong>cnt</strong></td>
+        <td>Count of the detected string.</td>
+      </tr>
+      <tr>
+        <td><strong>LCNT</strong> / <strong>lcnt</strong></td>
+        <td>Count of the detected string within the line.</td>
+      </tr>
+      <tr>
+        <td><strong>LINE</strong> / <strong>line</strong></td>
+        <td>Line number where the string is found.</td>
+      </tr>
+      <tr>
+        <td><strong>LPOS</strong> / <strong>lpos</strong></td>
+        <td>Byte position of the match within the line (1-based).</td>
+      </tr>
+      <tr>
+        <td><strong>APOS</strong> / <strong>apos</strong></td>
+        <td>Byte position of the match in the document (1-based).</td>
+      </tr>
+      <tr>
+        <td><strong>COL</strong> / <strong>col</strong></td>
+        <td>Column number where the string was found (CSV-Scope option selected).</td>
+      </tr>
+      <tr>
+        <td><strong>MATCH</strong> / <strong>match</strong></td>
+        <td>Contains the text of the detected string, in contrast to <code>CAP</code> variables which correspond to capture groups in regex patterns.</td>
+      </tr>
+      <tr>
+        <td><strong>FNAME</strong> / <strong>fname</strong></td>
+        <td>Filename or window title for new, unsaved files.</td>
+      </tr>
+      <tr>
+        <td><strong>FPATH</strong> / <strong>fpath</strong></td>
+        <td>Full path including the filename, or empty for new, unsaved files.</td>
+      </tr>
+      <tr>
+        <td><strong>CAP1</strong> / <strong>cap1</strong>, <strong>CAP2</strong> / <strong>cap2</strong>, &hellip;</td>
+        <td>Equivalents to regex capture groups, designed for use in the 'Formula Support' environment. Always strings; use <code>tonum(CAP1)</code> for calculations. Note: Standard counterparts (<code>$1</code>, <code>$2</code>, ...) cannot be used in this environment.</td>
+      </tr>
+    </table>
+
+    <p><strong>Notes:</strong></p>
+    <ul>
+      <li><code>FNAME</code> and <code>FPATH</code> are updated for each file processed by <code>Replace All in Open Documents</code> and <code>Replace All in Files</code>. This ensures that variables always refer to the file currently being modified.</li>
+      <li><code>MATCH</code> and <code>CAP</code> variables are always strings. For calculations use <code>tonum(CAP1)</code>; see the <a href="#tonum-behavior">tonum parsing behavior</a> table for what it accepts.</li>
+      <li>The result of <code>set()</code>, <code>cond()</code> and <code>lkp()</code> is inserted as it is in every search mode, so a path like <code>C:\new\test.txt</code> stays intact and <code>$1</code> is not replaced. Write line breaks and tabs in the Lua string itself, as <code>"\n"</code> and <code>"\t"</code>.</li>
+      <li>A formula that runs longer than 10 seconds or takes more than 1 GB of memory for one match, such as an endless <code>while</code> loop, stops the run with a message. The time is checked between Lua instructions, so a single <code>string.find</code>, <code>match</code>, <code>gmatch</code> or <code>gsub</code> call runs to its end, however long its pattern takes.</li>
+    </ul>
+  </section>
+
+  <br>
+
+  <section id="AvailableFunctions">
+    <h2>Available Functions</h2>
+    <p>The following functions are available for use in the Replace field:</p>
+    <table class="optionsTable">
+      <tr>
+        <th>Function</th>
+        <th>Description</th>
+        <th>Example</th>
+      </tr>
+      <tr>
+        <td><code>set(v)</code></td>
+        <td>Uses <code>v</code> (string or number) as the replacement. <code>nil</code> or any other type raises an error; to leave a match unchanged, use <code>cond()</code> without a false value.</td>
+        <td><code>set("Value: " .. CNT)</code></td>
+      </tr>
+      <tr>
+        <td><code>cond(c, t, f)</code></td>
+        <td>If <code>c</code> is true, returns <code>t</code>. If false, returns <code>f</code>. If <code>f</code> is omitted, skips replacement on false.</td>
+        <td><code>cond(CNT > 5, "Over 5")</code></td>
+      </tr>
+      <tr>
+        <td><code>fmtN(n, d, f)</code></td>
+        <td>Formats <code>n</code> with at most <code>d</code> decimals; <code>f = true</code> keeps exactly <code>d</code> decimals. All three arguments are required; wrap the call in <code>set()</code> or <code>cond()</code>.</td>
+        <td><code>set(fmtN(math.pi, 2, true))</code> → <code>3.14</code></td>
+      </tr>
+      <tr>
+        <td><code>trim(s)</code></td>
+        <td>Removes leading and trailing whitespace from string <code>s</code>.</td>
+        <td><code>trim("  abc  ")</code> → <code>"abc"</code></td>
+      </tr>
+      <tr>
+        <td><code>tonum(s)</code></td>
+        <td>Converts string <code>s</code> to number. Accepts both dot (.) and comma (,) as decimal separator. See the <a href="#tonum-behavior">tonum parsing behavior</a> table for the full input/output map.</td>
+        <td><code>tonum(CAP1) * 2</code></td>
+      </tr>
+      <tr>
+        <td><code>padL(s, w, c)</code></td>
+        <td>Pads string <code>s</code> on the <strong>left</strong> to width <code>w</code> with char <code>c</code>.</td>
+        <td><code>padL(CNT, 3, "0")</code> → <code>"001"</code></td>
+      </tr>
+      <tr>
+        <td><code>padR(s, w, c)</code></td>
+        <td>Pads string <code>s</code> on the <strong>right</strong> to width <code>w</code> with char <code>c</code>.</td>
+        <td><code>padR(MATCH, 10, ".")</code> → <code>"Val......."</code></td>
+      </tr>
+      <tr>
+        <td><code>vars(t)</code></td>
+        <td>Declares custom variables for use across replacements.</td>
+        <td><code>vars({sum=0})</code></td>
+      </tr>
+      <tr>
+        <td><code>lkp(k, p, inner)</code></td>
+        <td>Replaces the match with the value of key <code>k</code> from lookup file <code>p</code>. A missing key keeps the key itself, or, with <code>inner = true</code>, removes the match.</td>
+        <td><code>lkp(MATCH, "C:\\list.lkp")</code></td>
+      </tr>
+      <tr>
+        <td><code>lvars(p)</code></td>
+        <td>Loads all key-value pairs from file <code>p</code> as global variables.</td>
+        <td><code>lvars("C:\\config.vars")</code></td>
+      </tr>
+      <tr>
+        <td><code>lcmd(p)</code></td>
+        <td>Loads external Lua functions from file <code>p</code> to extend functionality.</td>
+        <td><code>lcmd("C:\\helpers.lcmd")</code></td>
+      </tr>
+    </table>
+  </section>
+
+  <br>
+
+  <section id="Commands">
+    <h2>Command Reference</h2>
+
+    <h3>String Composition</h3>
+    <p><code>..</code> is employed for concatenation.<br>
+    E.g., <code>"Detected "..CNT.." times."</code></p>
+
+    <br>
+
+    <h3 id="setstrorcalc">set(strOrCalc)</h3>
+    <p>Directly outputs strings or numbers, replacing the matched text with a specified or calculated value.</p>
+    <table class="optionsTable">
+      <tr>
+        <th>Find</th>
+        <th>Replace with</th>
+        <th>Regex</th>
+        <th>Description/Expected Output</th>
+      </tr>
+      <tr>
+        <td><code>apple</code></td>
+        <td><code>set("banana")</code></td>
+        <td>No</td>
+        <td>Replaces every occurrence of <code>apple</code> with the string <code>"banana"</code>.</td>
+      </tr>
+      <tr>
+        <td><code>(\d+)</code></td>
+        <td><code>set(tonum(CAP1) * 2)</code></td>
+        <td>Yes</td>
+        <td>Doubles any found number; e.g., <code>10</code> becomes <code>20</code>.</td>
+      </tr>
+      <tr>
+        <td><code>found</code></td>
+        <td><code>set("Found #"..CNT.." at position "..APOS)</code></td>
+        <td>No</td>
+        <td>Shows how many times <code>found</code> was detected and its absolute position.</td>
+      </tr>
+    </table>
+
+    <br>
+
+    <h3 id="condcondition-trueval-falseval">cond(condition, trueVal, [falseVal])</h3>
+    <p>Evaluates the condition and outputs <code>trueVal</code> if the condition is true, otherwise <code>falseVal</code>. If <code>falseVal</code> is omitted, the original text remains unchanged when the condition is false.</p>
+    <table class="optionsTable">
+      <tr>
+        <th>Find</th>
+        <th>Replace with</th>
+        <th>Regex</th>
+        <th>Description/Expected Output</th>
+      </tr>
+      <tr>
+        <td><code>word</code></td>
+        <td><code>cond(CNT==1, "First 'word'", "Another 'word'")</code></td>
+        <td>No</td>
+        <td>For the first occurrence of <code>word</code> → <code>"First 'word'"</code>; for subsequent matches → <code>"Another 'word'"</code>.</td>
+      </tr>
+      <tr>
+        <td><code>(\d+)</code></td>
+        <td><code>cond(tonum(CAP1)&gt;100, "Large", cond(tonum(CAP1)&gt;50, "Medium", "Small"))</code></td>
+        <td>Yes</td>
+        <td>If &gt; 100 → <code>"Large"</code>, if &gt; 50 → <code>"Medium"</code>, otherwise → <code>"Small"</code>.</td>
+      </tr>
+      <tr>
+        <td><code>anymatch</code></td>
+        <td><code>cond(APOS&lt;50, "Early in document", "Later in document")</code></td>
+        <td>No</td>
+        <td>If the absolute position <code>APOS</code> is under 50 → <code>"Early in document"</code>, otherwise → <code>"Later in document"</code>.</td>
+      </tr>
+    </table>
+
+    <br>
+
+    <h3 id="varsvariable1value1-variable2value2-">vars({Variable1=Value1, Variable2=Value2, ...})</h3>
+    <p><strong>Note:</strong> This command was previously named <code>init()</code> and has been renamed to <code>vars()</code>. For compatibility, <code>init()</code> still works.</p>
+    <p>Initializes custom variables for use in various commands, extending beyond standard variables like <code>CNT</code>, <code>MATCH</code>, <code>CAP1</code>. These variables can carry the status of previous find-and-replace operations to subsequent ones.</p>
+    <p>Custom variables persist from match to match within a single <strong>'Replace All'</strong> operation and can transfer values between list entries. Each new operation (button click) starts with a fresh state. In multi-file replacements, variables also reset at each <strong>document switch</strong>.</p>
+    <p><strong>Init usage:</strong> Can be used as an init entry (empty Find) to preload before replacements; not mandatory. See <a href="#preload-variables--helpers">Preload Variables &amp; Helpers</a> for workflow and examples.</p>
+
+    <table class="optionsTable">
+      <tr>
+        <th>Find</th>
+        <th>Replace</th>
+        <th>Before</th>
+        <th>After</th>
+        <th>Regex</th>
+        <th>Scope CSV</th>
+        <th>Description</th>
+      </tr>
+      <tr>
+        <td><code>(\d+)</code></td>
+        <td><code>vars({COL2=0,COL4=0}); cond(LCNT==4, COL2+COL4);</code><br><code>if COL==2 then COL2=tonum(CAP1) end;</code><br><code>if COL==4 then COL4=tonum(CAP1) end;</code></td>
+        <td>1,20,text,2,0<br>2,30,text,3,0<br>3,40,text,4,0</td>
+        <td>1,20,text,2,22<br>2,30,text,3,33<br>3,40,text,4,44</td>
+        <td>Yes</td>
+        <td>Yes</td>
+        <td>Tracks values from columns 2 and 4, sums them, and updates the result for the 4th match in the current line.</td>
+      </tr>
+      <tr>
+        <td><code>\d{2}-[A-Z]{3}</code></td>
+        <td><code>vars({MATCH_PREV=''}); cond(LCNT==1,'Moved', MATCH_PREV); MATCH_PREV=MATCH;</code></td>
+        <td>12-POV,00-PLC<br>65-SUB,00-PLC<br>43-VOL,00-PLC</td>
+        <td>Moved,12-POV<br>Moved,65-SUB<br>Moved,43-VOL</td>
+        <td>Yes</td>
+        <td>No</td>
+        <td>Uses <code>MATCH_PREV</code> to track the first match in the line and shift it to the 2nd (<code>LCNT</code>) match during replacements.</td>
+      </tr>
+    </table>
+
+    <br>
+
+    <h3 id="lvarsfilepath">lvars(filePath)</h3>
+    <p>Loads custom variables from an external file. The file specifies variable names and their corresponding values. The loaded variables can then be used throughout the Replace process, similar to how variables defined with <a href="#varsvariable1value1-variable2value2-">vars</a> work.</p>
+    <p>The parameter <strong>filePath</strong> must specify a valid path to a file. Supported path formats include:</p>
+    <ul>
+      <li>Escaped Backslashes: <code>"C:\\path\\to\\file.vars"</code></li>
+      <li>Forward Slashes: <code>"C:/path/to/file.vars"</code></li>
+      <li>Long Bracket String: <code>[[C:\path\to\file.vars]]</code></li>
+    </ul>
+
+    <p><strong>File:</strong></p>
+    <pre><code>-- Local variables remain private
+local PATH = [[C:\Data\Projects\]]
+
+-- Only the returned variables are accessible in Replace operations
+return {
+    userName = "Alice",
+    threshold = 10,
+    enableFeature = true,
+    fullPath = PATH .. "dataFile.lkp"
+}
+</code></pre>
+
+    <p><strong>Init usage:</strong> Can be used as an init entry (empty Find) to preload before replacements; not mandatory. See <a href="#preload-variables--helpers">Preload Variables &amp; Helpers</a> for workflow and examples.</p>
+
+    <table class="optionsTable">
+      <tr>
+        <th>Find</th>
+        <th>Replace</th>
+        <th>Regex</th>
+        <th>Scope CSV</th>
+        <th>Description</th>
+      </tr>
+      <tr>
+        <td><em>(empty)</em></td>
+        <td><code>lvars([[C:\tmp\myVars.vars]])</code></td>
+        <td>No</td>
+        <td>No</td>
+        <td>Loads variables such as <code>userName = "Alice"</code> and <code>threshold = 10</code>.</td>
+      </tr>
+      <tr>
+        <td><code>Hello</code></td>
+        <td><code>set(userName)</code></td>
+        <td>No</td>
+        <td>No</td>
+        <td>Replaces <code>Hello</code> with the value of the variable <code>userName</code>, e.g., "Alice".</td>
+      </tr>
+      <tr>
+        <td><code>(\d+)</code></td>
+        <td><code>cond(threshold &gt; 5, "Above", "Below")</code></td>
+        <td>Yes</td>
+        <td>No</td>
+        <td>Replaces the match based on the condition evaluated using the variable <code>threshold</code>.</td>
+      </tr>
+    </table>
+
+    <p><strong>Key Points:</strong></p>
+    <ul>
+      <li><strong>Conditional Loading:</strong> Variables can be loaded conditionally by placing <code>lvars()</code> alongside a specific Find pattern. In this case, the variables are initialized at the first match. Each file is loaded once per document, so values the formula changes afterwards stay.</li>
+      <li><strong>Local vs. Returned Variables:</strong> Only variables explicitly included in the return table of the .vars file are available for use. Any local variables remain private to the file.</li>
+    </ul>
+
+    <br>
+
+    <h3 id="lkpkey-hpath-inner">lkp(key, hpath, inner)</h3>
+    <p>Performs an external lookup of <strong>key</strong> against an indexed data file located at <strong>hpath</strong> and returns the corresponding value. By default, if the <strong>key</strong> is not found, <code>lkp()</code> simply reverts to the key itself. Setting <strong>inner</strong> to <code>true</code> instead yields a <code>nil</code> result when the key is missing, allowing for conditional checks or deeper nested logic.</p>
+
+    <h4>Key and File Path</h4>
+    <ul>
+      <li><strong>Key:</strong> The <strong>key</strong> can be either a string or a number. Numbers are automatically converted to strings to ensure compatibility in the lookup process.</li>
+      <li><strong>File Path (hpath):</strong> The <strong>hpath</strong> must point to a valid <code>.lkp</code> file that returns a table of data.<br>
+        <strong>Supported Path Formats:</strong>
+        <ul>
+          <li>Escaped Backslashes: <code>"C:\\path\\to\\file.lkp"</code></li>
+          <li>Forward Slashes: <code>"C:/path/to/file.lkp"</code></li>
+          <li>Long Bracket String: <code>[[C:\path\to\file.lkp]]</code></li>
+        </ul>
+      </li>
+    </ul>
+
+    <h4>Data File Format</h4>
+    <p>Each lkp file must be defined as a table of entries in the form <code>{ [keys], value }</code>, where <code>[keys]</code> can be:</p>
+    <ul>
+      <li>A single key (e.g., <code>"001"</code>).</li>
+      <li>An array of keys (e.g., <code>{ "001", "1", 1 }</code>) mapping to the same value.</li>
+    </ul>
+
+    <pre><code>return {
+    { {"001", "1", 1}, "One" },
+    { 2, "Two" },
+    { "003", "Three" }
+}
+</code></pre>
+
+    <p>In this example:</p>
+    <ul>
+      <li><code>'001'</code>, <code>'1'</code>, and <code>1</code> all correspond to <code>"One"</code>.</li>
+      <li><code>2</code> corresponds to <code>"Two"</code>.</li>
+      <li><code>'003'</code> directly maps to <code>"Three"</code>.</li>
+    </ul>
+
+    <h4>Caching Mechanism</h4>
+    <p>Once <code>lkp()</code> loads the data file for <strong>hpath</strong>, the parsed table is cached in memory for the current document.</p>
+
+    <h4>inner Flag</h4>
+    <ul>
+      <li><strong><code>false</code> (default, can be omitted):</strong> If the key is not found, <code>lkp()</code> returns the <strong>search term itself</strong> (e.g., <code>MATCH</code>, <code>CAP1</code>), instead of a mapped value.</li>
+      <li><strong><code>true</code>:</strong> If the key is not found, the replacement is <code>nil</code>, so the match is removed.</li>
+    </ul>
+
+    <h4>Examples</h4>
+    <table class="optionsTable">
+      <tr>
+        <th>Find</th>
+        <th>Replace</th>
+        <th>Regex</th>
+        <th>Scope CSV</th>
+        <th>Description</th>
+      </tr>
+      <tr>
+        <td><code>\b\w+\b</code></td>
+        <td><code>lkp(MATCH, [[C:\tmp\hash.lkp]], true)</code></td>
+        <td>Yes</td>
+        <td>No</td>
+        <td>Uses <strong>inner = true</strong>: If found, replaces with mapped value. If not found, original word is removed.</td>
+      </tr>
+      <tr>
+        <td><code>(\d+)</code></td>
+        <td><code>lkp(CAP1, "C:/path/to/myLookupFile.lkp")</code></td>
+        <td>Yes</td>
+        <td>No</td>
+        <td>Uses <strong>inner = false</strong> (default): If found, replaces with mapped value. If not, returns <code>CAP1</code>.</td>
+      </tr>
+      <tr>
+        <td><code>\b\w+\b</code></td>
+        <td><code>local r = lkp(MATCH, [[C:\tmp\hash.lkp]], true).result; set(r or "NoKey")</code></td>
+        <td>Yes</td>
+        <td>No</td>
+        <td>Uses <strong>inner = true</strong>: If lookup result is non-<code>nil</code>, replaces with mapped value; otherwise <code>"NoKey"</code>.</td>
+      </tr>
+      <tr>
+        <td><code>\b\w+\b</code></td>
+        <td><code>cond(COL==3, lkp(MATCH, [[C:/tmp/col3_hash.lkp]]))</code></td>
+        <td>No</td>
+        <td>Yes</td>
+        <td>Looks up values in the third column (<code>COL==3</code>) using a separate lookup file.</td>
+      </tr>
+    </table>
+
+    <br>
+
+    <h3 id="fmtnnum-maxdecimals-fixeddecimals">fmtN(num, maxDecimals, fixedDecimals)</h3>
+    <p>Formats numbers based on precision (maxDecimals) and whether the number of decimals is fixed (fixedDecimals being true or false).</p>
+    <p><strong>Note:</strong> <code>fmtN()</code> only returns the formatted number as text; to use it as the replacement, pass it to <code>set()</code> or <code>cond()</code>, alone or within a longer string such as <code>set("Total: " .. fmtN(sum, 2, true))</code>.</p>
+    <table class="optionsTable">
+      <tr>
+        <th>Example</th>
+        <th>Result</th>
+      </tr>
+      <tr>
+        <td><code>set(fmtN(5.73652, 2, true))</code></td>
+        <td>5.74</td>
+      </tr>
+      <tr>
+        <td><code>set(fmtN(5.0, 2, true))</code></td>
+        <td>5.00</td>
+      </tr>
+      <tr>
+        <td><code>set(fmtN(5.73652, 4, false))</code></td>
+        <td>5.7365</td>
+      </tr>
+      <tr>
+        <td><code>set(fmtN(5.0, 4, false))</code></td>
+        <td>5</td>
+      </tr>
+    </table>
+
+    <br>
+
+    <h3 id="lcmdpath">lcmd(path)</h3>
+    <p>Load user-defined helper functions from a Lua file. The file must <code>return</code> a table of functions. <code>lcmd</code> registers those functions as globals for the current run.</p>
+    <p><strong>Purpose:</strong> Add reusable helper functions (formatters, converters, logging, small logic). Helpers <strong>must return a string or number</strong> and are intended to be called from <strong>action</strong> commands (e.g. <code>set(...)</code>, <code>cond(...)</code>).</p>
+    <p><strong>Init usage:</strong> Can be used as an init entry (empty Find) to preload before replacements; not mandatory. See <a href="#preload-variables--helpers">Preload Variables &amp; Helpers</a> for workflow and examples.</p>
+
+    <table class="optionsTable">
+      <tr>
+        <th>Find</th>
+        <th>Replace</th>
+        <th>Regex</th>
+        <th>Description</th>
+      </tr>
+      <tr>
+        <td><em>(empty)</em></td>
+        <td><code>lcmd([[C:\tmp\helpers.lcmd]])</code></td>
+        <td>No</td>
+        <td>Load helpers from file (init row — no replacement).</td>
+      </tr>
+      <tr>
+        <td><code>(.+)</code></td>
+        <td><code>set(slug(CAP1))</code></td>
+        <td>Yes</td>
+        <td>Create a URL-safe slug from the whole line using <code>slug</code>.</td>
+      </tr>
+      <tr>
+        <td><code>([a-z_]+)</code></td>
+        <td><code>set(titleCase(CAP1))</code></td>
+        <td>Yes</td>
+        <td>Convert snake_case to Title Case using <code>titleCase</code>.</td>
+      </tr>
+      <tr>
+        <td><code>\{\{(.*?)\}\}</code></td>
+        <td><code>set(file_log(MATCH, [[C:\tmp\out.txt]]))</code></td>
+        <td>Yes</td>
+        <td>Logs the search hit to a file, leaving original text unchanged.</td>
+      </tr>
+    </table>
+
+    <p><strong>File format:</strong></p>
+    <pre><code>-- C:\tmp\helpers.lcmd
+return {
+  -- slug: create a URL-friendly slug
+  -- Usage: set(slug("Hello World!"))  → "hello-world"
+  slug = function(s)
+    s = tostring(s or ""):lower()
+    s = s:gsub("%s+", "-"):gsub("[^%w%-]", "")
+    return s
+  end,
+
+  -- titleCase: convert snake_case or space-separated to Title Case
+  -- Usage: set(titleCase("hello_world"))  → "Hello World"
+  titleCase = function(s)
+    s = tostring(s or "")
+    s = s:gsub("_", " ")
+    s = s:gsub("(%a)([%w]*)", function(first, rest)
+      return first:upper() .. rest:lower()
+    end)
+    return s
+  end,
+
+  -- wrap: wrap text at specified width
+  -- Usage: set(wrap("long text here", 40))  → wrapped text
+  wrap = function(s, width)
+    s = tostring(s or "")
+    width = tonumber(width) or 80
+    local result = {}
+    for line in s:gmatch("[^\n]+") do
+      while #line > width do
+        local pos = line:sub(1, width):match(".*()%s") or width
+        table.insert(result, line:sub(1, pos - 1))
+        line = line:sub(pos + 1)
+      end
+      table.insert(result, line)
+    end
+    return table.concat(result, "\n")
+  end,
+
+  -- file_log: append match to file, return original match
+  -- Usage: set(file_log(MATCH, [[C:\tmp\out.txt]]))
+  file_log = function(match, path)
+    if match == nil then return "" end
+    path = path or [[C:\tmp\matches.txt]]
+    local f = io.open(path, "a")
+    if not f then return match end
+    f:write(tostring(match) .. "\n")
+    f:close()
+    return match
+  end,
+}
+</code></pre>
+
+  </section>
+
+  <br>
+
+  <section id="StringHelpers">
+    <h2>String Formatting Helpers</h2>
+    <p>The following built-in helper functions are available for string manipulation. These are ready to use without loading external files.</p>
+    <table class="optionsTable">
+      <tr>
+        <th>Function</th>
+        <th>Description</th>
+        <th>Example</th>
+      </tr>
+      <tr>
+        <td><code>trim(s)</code></td>
+        <td>Removes leading and trailing whitespace from string <code>s</code>. Useful for cleaning up database dumps or messy CSVs.</td>
+        <td><code>trim("  abc  ")</code> → <code>"abc"</code></td>
+      </tr>
+      <tr>
+        <td><code>tonum(s)</code></td>
+        <td>Converts string <code>s</code> to number. Accepts both dot (.) and comma (,) as decimal separator. Returns <code>nil</code> if conversion fails.</td>
+        <td><code>tonum("3,14")</code> → <code>3.14</code></td>
+      </tr>
+      <tr>
+        <td><code>padL(s, w, c)</code></td>
+        <td>Pads string <code>s</code> on the <strong>left</strong> to width <code>w</code> with character <code>c</code> (default: space). Ideal for zero-padding IDs or generating sorted file names like <code>file_001.txt</code>.</td>
+        <td><code>padL("42", 5, "0")</code> → <code>"00042"</code></td>
+      </tr>
+      <tr>
+        <td><code>padR(s, w, c)</code></td>
+        <td>Pads string <code>s</code> on the <strong>right</strong> to width <code>w</code> with character <code>c</code> (default: space). Useful to align text into fixed-width columns.</td>
+        <td><code>padR("Val", 10, ".")</code> → <code>"Val......."</code></td>
+      </tr>
+    </table>
+
+    <h4>Usage Examples</h4>
+    <table class="optionsTable">
+      <tr>
+        <th>Find</th>
+        <th>Replace</th>
+        <th>Regex</th>
+        <th>Description</th>
+      </tr>
+      <tr>
+        <td><code>(\d+)</code></td>
+        <td><code>set(padL(CAP1, 6, "0"))</code></td>
+        <td>Yes</td>
+        <td>Zero-pad numbers to 6 digits: <code>42</code> → <code>000042</code></td>
+      </tr>
+      <tr>
+        <td><code>(\w+)</code></td>
+        <td><code>set(padR(CAP1, 15, " "))</code></td>
+        <td>Yes</td>
+        <td>Right-pad words to 15 chars for column alignment.</td>
+      </tr>
+      <tr>
+        <td><code>^\s*(.+?)\s*$</code></td>
+        <td><code>set(trim(CAP1))</code></td>
+        <td>Yes</td>
+        <td>Remove leading/trailing whitespace from each line.</td>
+      </tr>
+      <tr>
+        <td><code>ID_(\d+)</code></td>
+        <td><code>set("ID_" .. padL(CAP1, 4, "0"))</code></td>
+        <td>Yes</td>
+        <td>Normalize IDs: <code>ID_7</code> → <code>ID_0007</code></td>
+      </tr>
+    </table>
+  </section>
+
+  <br>
+
+  <section id="tonum-behavior">
+    <h2>tonum Parsing Behavior</h2>
+    <p>The <code>tonum()</code> helper normalizes commas to periods and delegates to Lua's built-in <code>tonumber()</code>. The strict return semantics (e.g. <code>nil</code> on trailing junk) follow Lua convention &mdash; combine with <code>or</code> for a default: <code>tonum(CAP1) or 0</code>.</p>
+    <table class="optionsTable">
+      <tr>
+        <th>Input</th>
+        <th>Result</th>
+        <th>Note</th>
+      </tr>
+      <tr>
+        <td><code>"42"</code></td>
+        <td><code>42</code></td>
+        <td>&nbsp;</td>
+      </tr>
+      <tr>
+        <td><code>"3.14"</code></td>
+        <td><code>3.14</code></td>
+        <td>&nbsp;</td>
+      </tr>
+      <tr>
+        <td><code>"3,14"</code></td>
+        <td><code>3.14</code></td>
+        <td>comma accepted as decimal</td>
+      </tr>
+      <tr>
+        <td><code>"-7,5"</code></td>
+        <td><code>-7.5</code></td>
+        <td>&nbsp;</td>
+      </tr>
+      <tr>
+        <td><code>""</code>, <code>nil</code>, <code>"abc"</code></td>
+        <td><code>nil</code></td>
+        <td>not a number</td>
+      </tr>
+      <tr>
+        <td><code>"$100"</code></td>
+        <td><code>nil</code></td>
+        <td>leading non-digit fails</td>
+      </tr>
+      <tr>
+        <td><code>"3,14abc"</code></td>
+        <td><code>nil</code></td>
+        <td>trailing characters cause failure</td>
+      </tr>
+      <tr>
+        <td><code>"  42  "</code></td>
+        <td><code>42</code></td>
+        <td>surrounding whitespace tolerated</td>
+      </tr>
+      <tr>
+        <td><code>"0x1F"</code>, <code>"1e3"</code></td>
+        <td><code>31</code>, <code>1000</code></td>
+        <td>hex and scientific notation supported</td>
+      </tr>
+    </table>
+  </section>
+
+  <section id="preload-variables--helpers">
+    <h2>Preload Variables &amp; Helpers</h2>
+    <p>Use init entries (empty Find) to preload variables or helper functions before any replacements run. Init entries run once per Replace-All (or per list pass) and do not change text directly.</p>
+
+    <h3>How it works</h3>
+    <ul>
+      <li><strong>Place <code>vars()</code>, <code>lvars()</code> or <code>lcmd()</code> next to an empty Find field.</strong></li>
+      <li>This entry does <strong>not</strong> search for matches but runs before replacements begin.</li>
+      <li>It ensures that <strong>variables and helpers are loaded once</strong>, regardless of their position in the list.</li>
+      <li>Use <strong>Formula Support = ON</strong> for init rows so loaded variables/helpers are available to later rows.</li>
+    </ul>
+
+    <h3>Examples</h3>
+    <table class="optionsTable">
+      <tr>
+        <th>Find</th>
+        <th>Replace</th>
+        <th>Description</th>
+      </tr>
+      <tr>
+        <td><em>(empty)</em></td>
+        <td><code>vars({prefix = "ID_"})</code></td>
+        <td>Set <code>prefix</code> before replacements.</td>
+      </tr>
+      <tr>
+        <td><em>(empty)</em></td>
+        <td><code>lvars([[C:\path\to\myVars.vars]])</code></td>
+        <td>Load variables from file (file must <code>return { ... }</code>).</td>
+      </tr>
+      <tr>
+        <td><em>(empty)</em></td>
+        <td><code>lcmd([[C:\tmp\helpers.lcmd]])</code></td>
+        <td>Load helpers from file (e.g. <code>slug</code>, <code>titleCase</code>).</td>
+      </tr>
+      <tr>
+        <td><code>(\d+)</code></td>
+        <td><code>set(prefix .. CAP1)</code></td>
+        <td>Uses <code>prefix</code> from init (<code>123</code> → <code>ID_123</code>).</td>
+      </tr>
+      <tr>
+        <td><code>(\d+)</code></td>
+        <td><code>set(padL(CAP1, 6, '0'))</code></td>
+        <td>Use built-in helper to zero-pad (<code>123</code> → <code>000123</code>).</td>
+      </tr>
+      <tr>
+        <td><code>(.+)</code></td>
+        <td><code>set(slug(CAP1))</code></td>
+        <td>Use helper loaded by <code>lcmd</code> to create a slug (<code>Hello World!</code> → <code>hello-world</code>).</td>
+      </tr>
+    </table>
+  </section>
+
+  <br>
+
+  <section id="lua-operators">
+     <h2>Operators</h2>
+     <table class="optionsTable">
+         <tr>
+             <th>Type</th>
+             <th>Operators</th>
+             <th>Example</th>
+         </tr>
+         <tr>
+             <td>Concatenation</td>
+             <td><code>..</code></td>
+             <td><code>set("Found "..CNT)</code></td>
+         </tr>
+         <tr>
+             <td>Arithmetic</td>
+             <td><code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>^</code>, <code>%</code></td>
+             <td><code>set(CNT * 2)</code></td>
+         </tr>
+         <tr>
+             <td>Relational</td>
+             <td><code>==</code>, <code>~=</code>, <code>&lt;</code>, <code>&gt;</code>, <code>&lt;=</code>, <code>&gt;=</code></td>
+             <td><code>cond(LINE == 1, "First", "Not first")</code></td>
+         </tr>
+         <tr>
+             <td>Logical</td>
+             <td><code>and</code>, <code>or</code>, <code>not</code></td>
+             <td><code>cond(LINE &gt; 5 and CNT &lt; 10, "Midrange", "Other")</code></td>
+         </tr>
+     </table>
+ </section>
+
+  <br>
+
+  <section id="IfThenLogic">
+    <h2>If-Then Logic</h2>
+    <p>If-then logic is integral for dynamic replacements, allowing users to set custom variables based on specific conditions. This enhances the versatility of find-and-replace operations.</p>
+    <p><strong>Note:</strong> A match for which neither <code>set()</code> nor <code>cond()</code> runs stays unchanged, so both can also be used inside <code>if</code> statements. Keep <code>vars()</code> outside, so the variables exist from the first match on.</p>
+
+    <h4>Syntax Combinations</h4>
+    <ul>
+      <li><code>if condition then ... end</code></li>
+      <li><code>if condition then ... else ... end</code></li>
+      <li><code>if condition then ... elseif another_condition then ... end</code></li>
+      <li><code>if condition then ... elseif another_condition then ... else ... end</code></li>
+    </ul>
+
+    <h4>Example</h4>
+    <p>This example uses an <code>if</code> statement to restart a running total on every line; <code>set()</code> stays outside the <code>if</code>:</p>
+    <table class="optionsTable">
+      <tr>
+        <th>Find</th>
+        <th>Replace</th>
+        <th>Regex</th>
+        <th>Before</th>
+        <th>After</th>
+      </tr>
+      <tr>
+        <td><code>(\d+)</code></td>
+        <td><code>vars({SUM=0, LAST=0}); if LINE ~= LAST then SUM = 0; LAST = LINE end; SUM = SUM + tonum(CAP1); set(SUM)</code></td>
+        <td>Yes</td>
+        <td>1&nbsp;2&nbsp;3<br>10&nbsp;20</td>
+        <td>1&nbsp;3&nbsp;6<br>10&nbsp;30</td>
+      </tr>
+    </table>
+  </section>
+
+  <br>
+
+<section id="DebugMode">
+    <h2>Debug Mode</h2>
+    <p>The <strong>Debug Mode</strong> pauses before each replacement and shows the current values of all variables, so you can follow the logic match by match. While the window is open, the MultiReplace panel waits; if the document changes or another document is shown before <strong>Next</strong>, the run stops.</p>
+    
+    <p><strong>How to enable:</strong></p>
+    <ul>
+      <li><strong>Via Menu:</strong> Click the arrow on the <strong>Replace All</strong> button and select <strong>Debug Mode</strong>. This is the standard way to debug.</li>
+      <li><strong>Via Script:</strong> Initialize the <code>DEBUG</code> variable in your replacement string. This overrides the menu setting and allows for conditional debugging.</li>
+    </ul>
+
+    <table class="optionsTable">
+      <tr>
+        <th>Find</th>
+        <th>Replace</th>
+        <th>Description</th>
+      </tr>
+      <tr>
+        <td><em>(empty)</em></td>
+        <td><code>vars({DEBUG=true})</code></td>
+        <td><strong>Globally</strong> enables Debug Mode for the run (acts as an <a href="#preload-variables--helpers">Init entry</a>).</td>
+      </tr>
+      <tr>
+        <td><code>(\d+)</code></td>
+        <td><code>if CNT==50 then DEBUG=true end; set(CAP1)</code></td>
+        <td>Activates Debug Mode <strong>starting from</strong> the 50th match.</td>
+      </tr>
+    </table>
+  </section>
+
+  <br>
+
+  <section id="lua-examples">
+    <h2>Examples</h2>
+    <table class="optionsTable">
+      <tr>
+        <th>Find</th>
+        <th>Replace</th>
+        <th>Regex</th>
+        <th>Scope CSV</th>
+        <th>Description</th>
+      </tr>
+      <tr>
+        <td><code>;</code></td>
+        <td><code>cond(LCNT==5,";Column5;")</code></td>
+        <td>No</td>
+        <td>No</td>
+        <td>Adds a 5th Column for each line into a <code>;</code> delimited file.</td>
+      </tr>
+      <tr>
+        <td><code>key</code></td>
+        <td><code>set("key"..CNT)</code></td>
+        <td>No</td>
+        <td>No</td>
+        <td>Enumerates key values by appending the count of detected strings. E.g., key1, key2, key3, etc.</td>
+      </tr>
+      <tr>
+        <td><code>(\d+)</code></td>
+        <td><code>local n=tonum(CAP1); set(CAP1.."€ The VAT is: "..(n*0.15).."€ Total: "..(n*1.15).."€")</code></td>
+        <td>Yes</td>
+        <td>No</td>
+        <td>Finds a number and calculates VAT at 15%, displaying original, VAT, and total.</td>
+      </tr>
+      <tr>
+        <td><code>---</code></td>
+        <td><code>cond(COL==1 and LINE&lt;3, "0-2", cond(COL==2 and LINE&gt;2 and LINE&lt;5, "3-4", cond(COL==3 and LINE&gt;=5, "5-9")))</code></td>
+        <td>No</td>
+        <td>Yes</td>
+        <td>Replaces <code>---</code> with a specific range based on <code>COL</code> and <code>LINE</code> values.</td>
+      </tr>
+      <tr>
+        <td><code>(\d+)\.(\d+)\.(\d+)</code></td>
+        <td><code>local c1,c2,c3=tonum(CAP1),tonum(CAP2),tonum(CAP3); cond(c1&gt;0 and c2==0 and c3==0, MATCH, cond(c2&gt;0 and c3==0, " "..MATCH, "  "..MATCH))</code></td>
+        <td>Yes</td>
+        <td>No</td>
+        <td>Alters spacing based on version number hierarchy, aligning lower hierarchies with spaces.</td>
+      </tr>
+      <tr>
+        <td><code>(\d+)</code></td>
+        <td><code>set(tonum(CAP1) * 2)</code></td>
+        <td>Yes</td>
+        <td>No</td>
+        <td>Doubles the matched number. E.g., <code>100</code> becomes <code>200</code>.</td>
+      </tr>
+      <tr>
+        <td><code>;</code></td>
+        <td><code>cond(LCNT == 1, string.rep(" ", 20-(LPOS))..";")</code></td>
+        <td>No</td>
+        <td>No</td>
+        <td>Inserts spaces before the semicolon to align it to the 20th character position.</td>
+      </tr>
+      <tr>
+        <td><code>-</code></td>
+        <td><code>cond(LINE == math.floor(10.5 + 6.25*math.sin((2*math.pi*LPOS)/50)), "*", " ")</code></td>
+        <td>No</td>
+        <td>No</td>
+        <td>Draws a sine wave across a canvas of '-' characters.</td>
+      </tr>
+      <tr>
+        <td><code>^(.*)$</code></td>
+        <td><code>vars({MATCH_PREV=1}); cond(MATCH == MATCH_PREV, ''); MATCH_PREV=MATCH;</code></td>
+        <td>Yes</td>
+        <td>No</td>
+        <td>Empties every line that repeats the line directly above it (the empty line stays).</td>
+      </tr>
+    </table>
+  </section>
+
+    </div>
+  </div>
+
+<div class="engine-block" data-engine="exprtk">
+    <div class="engine-toggle" onclick="toggleEngineBlock(this.parentNode)">
+      <span class="arrow">&#9654;</span>
+      ExprTk Reference
+      <span class="hint">click to collapse / expand</span>
+    </div>
+    <div class="engine-body">
+
+      <section id="exprtk-quickstart">
+    <h2>Quick Start: ExprTk</h2>
+    <ol>
+      <li>
+        <strong>Switch to ExprTk</strong><br>
+        Click the <code>(L)</code> indicator next to <strong>Formula Support</strong> so it shows <code>(E)</code>.
+      </li>
+      <li>
+        <strong>Enable Formula Support</strong><br>
+        Check the <strong>Formula Support</strong> option in the Replace interface.
+      </li>
+      <li>
+        <strong>Try a simple expression:</strong>
+        <ul>
+          <li><strong>Find</strong>: <code>(\d+)</code></li>
+          <li><strong>Replace</strong>: <code>(?=num(1) * 2)</code></li>
+          <li><strong>Input</strong>: <code>42</code></li>
+          <li><strong>Output</strong>: <code>84</code></li>
+        </ul>
+        Every captured number is doubled. The <code>(?=...)</code> block is the expression; everything outside it is literal text in the output.
+      </li>
+      <li>
+        <strong>Mix expressions and literal text:</strong>
+        <ul>
+          <li><strong>Find</strong>: <code>(\d+)</code></li>
+          <li><strong>Replace</strong>: <code>value=(?=num(1)) doubled=(?=num(1)*2)</code></li>
+          <li><strong>Input</strong>: <code>42</code></li>
+          <li><strong>Output</strong>: <code>value=42 doubled=84</code></li>
+        </ul>
+        A single replace string can contain <strong>any number</strong> of <code>(?=...)</code> blocks interleaved with literal text. This is the core idiom &mdash; small, focused expressions instead of one big script.
+      </li>
+    </ol>
+  </section>
+
+  <br>
+
+  <section id="exprtk-pattern-syntax">
+    <h2>Pattern Syntax: <code>(?= ... )</code></h2>
+    <p>Every ExprTk expression in a replace string is wrapped in <code>(?=</code> and <code>)</code>.</p>
+    <table class="optionsTable">
+      <tr>
+        <th>Syntax</th>
+        <th>Meaning</th>
+      </tr>
+      <tr>
+        <td><code>(?=expr)</code></td>
+        <td>Evaluate the expression and insert its result at this position.</td>
+      </tr>
+      <tr>
+        <td><code>\(?=</code></td>
+        <td>Literal <code>(?=</code> &mdash; backslash escapes the marker. In regex mode write <code>\(\?=</code>.</td>
+      </tr>
+      <tr>
+        <td><code>\\</code></td>
+        <td>Literal backslash. In regex and extended mode write <code>\\\\</code>.</td>
+      </tr>
+      <tr>
+        <td><em>any other text</em></td>
+        <td>Literal output, including UTF-8 byte sequences.</td>
+      </tr>
+    </table>
+    <p>In regex mode the literal text is a Notepad++ replace string: <code>$1</code> and <code>\1</code> insert groups, and <code>\</code>, <code>$</code>, <code>(</code>, <code>)</code> and <code>?</code> must be escaped with <code>\</code> to appear as is. In extended mode <code>\n</code>, <code>\t</code> and the other escapes work in the literal text. Otherwise literal text is copied unchanged. Formula results are inserted as they are in every mode.</p>
+    <p>The closing <code>)</code> is matched by depth-counting, so balanced parentheses inside the expression &mdash; like <code>min(num(1), num(2))</code> &mdash; work naturally without extra escaping.</p>
+  </section>
+
+  <br>
+
+  <section id="exprtk-variables">
+    <h2>Variables and Captures</h2>
+    <p>ExprTk receives the same per-match context as Lua, but exposed differently because ExprTk is numeric-first. All variables below are registered under both upper- and lowercase &mdash; pick the style you prefer.</p>
+    <p><strong>Function names are also case-insensitive.</strong> <code>num(1)</code>, <code>Num(1)</code>, and <code>NUM(1)</code> all call the same function; the same applies to <code>numprev</code> / <code>NumPrev</code> / <code>NUMPREV</code>, <code>txt</code> / <code>TXT</code>, and every other built-in. This is enforced consistently from the parser through to the match-history analyzer.</p>
+
+    <h3>Numeric variables (read-only)</h3>
+    <table class="optionsTable">
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+      <tr>
+        <td><strong>CNT</strong> / <strong>cnt</strong></td>
+        <td>Number of the current match of this list entry in the current document (1-based); skipped matches count too.</td>
+      </tr>
+      <tr>
+        <td><strong>LCNT</strong> / <strong>lcnt</strong></td>
+        <td>The same, counted within the current line.</td>
+      </tr>
+      <tr>
+        <td><strong>LINE</strong> / <strong>line</strong></td>
+        <td>1-based line number of the current match.</td>
+      </tr>
+      <tr>
+        <td><strong>LPOS</strong> / <strong>lpos</strong></td>
+        <td>Byte position of the match within the line (1-based).</td>
+      </tr>
+      <tr>
+        <td><strong>APOS</strong> / <strong>apos</strong></td>
+        <td>Byte position of the match in the document (1-based).</td>
+      </tr>
+      <tr>
+        <td><strong>COL</strong> / <strong>col</strong></td>
+        <td>CSV column index (CSV mode), 0 otherwise.</td>
+      </tr>
+      <tr>
+        <td><strong>HIT</strong> / <strong>hit</strong></td>
+        <td>Numeric value of the full match (same as <code>num(0)</code>).</td>
+      </tr>
+    </table>
+
+    <h3>String variables (read-only)</h3>
+    <table class="optionsTable">
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+      <tr>
+        <td><strong>FPATH</strong> / <strong>fpath</strong></td>
+        <td>Full path of the document being processed.</td>
+      </tr>
+      <tr>
+        <td><strong>FNAME</strong> / <strong>fname</strong></td>
+        <td>Filename without path.</td>
+      </tr>
+    </table>
+    <p>To access the matched text as a string, use <code>txt(0)</code> directly in a <code>(?=...)</code> block, or <code>$0</code> in the replace pattern as a regex back-reference.</p>
+
+    <h3>Capture access</h3>
+    <table class="optionsTable">
+      <tr>
+        <th>Function</th>
+        <th>Returns</th>
+        <th>Use case</th>
+      </tr>
+      <tr>
+        <td><code>num(N)</code></td>
+        <td>number</td>
+        <td>Capture group N as <code>double</code>. <code>num(0)</code> is the full match. Non-numeric captures yield <code>NaN</code>.</td>
+      </tr>
+      <tr>
+        <td><code>num(N, P)</code></td>
+        <td>number</td>
+        <td>Capture N from the match <code>P</code> matches ago. <code>P=0</code> is the current match. Past history &rarr; <code>NaN</code>. See <a href="#exprtk-match-history">Match History</a>.</td>
+      </tr>
+      <tr>
+        <td><code>num(N, P, V)</code></td>
+        <td>number</td>
+        <td>Same, but <code>V</code> is the fallback when the lookup fails or the captured text doesn't parse.</td>
+      </tr>
+      <tr>
+        <td><code>txt(N)</code></td>
+        <td>string</td>
+        <td>Capture group N as text. <code>txt(0)</code> is the full match. Usable directly in <code>(?=...)</code> blocks.</td>
+      </tr>
+      <tr>
+        <td><code>txt(N, P)</code></td>
+        <td>string</td>
+        <td>Capture N text from the match <code>P</code> matches ago. Past history &rarr; empty string.</td>
+      </tr>
+      <tr>
+        <td><code>txt(N, P, V)</code></td>
+        <td>string</td>
+        <td>Same, but <code>V</code> is the fallback string when the lookup fails.</td>
+      </tr>
+    </table>
+
+    <p><strong>Number parsing notes:</strong></p>
+    <table class="optionsTable">
+      <tr>
+        <th>Capture text</th>
+        <th><code>num(N)</code></th>
+        <th>Note</th>
+      </tr>
+      <tr>
+        <td><code>"42"</code></td>
+        <td><code>42</code></td>
+        <td>&nbsp;</td>
+      </tr>
+      <tr>
+        <td><code>"3.14"</code></td>
+        <td><code>3.14</code></td>
+        <td>&nbsp;</td>
+      </tr>
+      <tr>
+        <td><code>"3,14"</code></td>
+        <td><code>3.14</code></td>
+        <td>comma accepted as decimal</td>
+      </tr>
+      <tr>
+        <td><code>"-7,5"</code></td>
+        <td><code>-7.5</code></td>
+        <td>&nbsp;</td>
+      </tr>
+      <tr>
+        <td><code>""</code>, <code>"abc"</code></td>
+        <td><code>NaN</code></td>
+        <td>unparseable</td>
+      </tr>
+      <tr>
+        <td><code>"$100"</code></td>
+        <td><code>NaN</code></td>
+        <td>leading non-digit</td>
+      </tr>
+      <tr>
+        <td><code>"3,14abc"</code></td>
+        <td><code>3.14</code></td>
+        <td>trailing characters tolerated</td>
+      </tr>
+      <tr>
+        <td><code>" 42"</code>, <code>"+42"</code></td>
+        <td><code>42</code></td>
+        <td>leading spaces and sign accepted</td>
+      </tr>
+      <tr>
+        <td><code>"1.5, rest"</code></td>
+        <td><code>1.5</code></td>
+        <td>a separator in the trailing text does not count</td>
+      </tr>
+      <tr>
+        <td><code>"1,234,567"</code>, <code>"1.000.000"</code> (thousands)</td>
+        <td><code>NaN</code></td>
+        <td>more than one separator is rejected &mdash; remove the grouping first (see below)</td>
+      </tr>
+      <tr>
+        <td><code>"1.234,56"</code> or <code>"1,234.56"</code></td>
+        <td><code>NaN</code></td>
+        <td>mixing <code>.</code> and <code>,</code> is rejected &mdash; capture a single separator type</td>
+      </tr>
+    </table>
+    <p><strong>Reading grouped numbers.</strong> Because more than one separator yields <code>NaN</code>, a thousands-grouped number must have its grouping removed before parsing. Do this in the formula with <code>replace()</code>, once you know which character is the grouping separator:</p>
+    <ul>
+      <li>US grouping (<code>1,234.56</code>): <code>(?=tonum(replace(txt(1), ',', '')))</code> &rarr; <code>1234.56</code></li>
+      <li>European grouping (<code>1.234,56</code>): <code>(?=tonum(replace(txt(1), '.', '')))</code> &rarr; <code>1234.56</code> (the remaining comma is read as the decimal point)</li>
+    </ul>
+    <p>This needs the format to be known up front &mdash; a value with a single separator (e.g. <code>1.234</code>) stays ambiguous between a decimal and a thousands group and cannot be disambiguated automatically.</p>
+    <p>When an expression evaluates to <code>NaN</code> (for example <code>0/0</code>, <code>log(-1)</code>, <code>sqrt(-1)</code>) or to <code>&plusmn;Infinity</code> (for example <code>1/0</code>), MultiReplace shows a dialog with three choices: skip just this match, skip every NaN for the rest of the run, or stop the run. With <strong>Show formula error dialogs</strong> turned off, such matches are skipped without a dialog and counted in the summary at the end of the run. Skipped matches are left untouched, so no original data is lost.</p>
+  </section>
+
+  <br>
+
+
+  <br>
+
+  <section id="exprtk-match-history">
+    <h2>Match History</h2>
+    <p>ExprTk keeps a small ring buffer of previously processed matches so a formula can look back at what an earlier match captured or what an earlier block emitted. The buffer is sized at compile time from the lookback depth the template actually uses &mdash; templates that never use a history function pay no runtime cost at all.</p>
+
+    <p><strong>Three reader families</strong>, all sharing the same <code>(p[, v])</code> lookback shape:</p>
+
+    <table class="optionsTable">
+      <tr><th>Reader family</th><th>Reads from history</th><th>Block index</th></tr>
+      <tr><td><code>num</code> / <code>txt</code></td><td>A specific <strong>capture group</strong></td><td><code>n</code> = capture index</td></tr>
+      <tr><td><code>numout</code> / <code>txtout</code></td><td>A specific <strong>block's output</strong></td><td><code>n</code> = block index (1-based, by template position)</td></tr>
+      <tr><td><code>numprev</code> / <code>txtprev</code></td><td>The <strong>same block's</strong> output</td><td>implicit (= the running block)</td></tr>
+    </table>
+
+    <p>Shared argument semantics:</p>
+
+    <table class="optionsTable">
+      <tr><th>Arg</th><th>Meaning</th></tr>
+      <tr><td><code>n</code></td><td>Capture or block index. Literal negative <code>n</code> is rejected at compile time in <code>num</code>/<code>txt</code> arity-2/3.</td></tr>
+      <tr><td><code>p</code></td><td>Lookback depth. <code>p=0</code> is the current match; <code>p=1</code> the previous; <code>p&gt;=2</code> walks further back. Literal negative <code>p</code> is rejected at compile time.</td></tr>
+      <tr><td><code>v</code></td><td>Optional fallback. Returned when the lookup fails &mdash; past history, out-of-range, type mismatch (numeric reader against a string slot or vice versa), or, for numeric readers, a non-finite result.</td></tr>
+    </table>
+
+    <p>A <strong>block</strong> is one <code>(?=...)</code> expression in the template, numbered <code>1, 2, 3, ...</code> in source order (literal text in between doesn't count).</p>
+
+    <br>
+
+    <h3>num(N, P), num(N, P, V) &mdash; capture from a previous match</h3>
+    <table class="optionsTable">
+      <tr><th>Function</th><th>Default <code>p</code></th><th>Default <code>v</code></th><th>Description</th></tr>
+      <tr><td><code>num(N, P)</code></td><td>&mdash;</td><td><code>NaN</code></td><td>Capture N from the match P matches ago.</td></tr>
+      <tr><td><code>num(N, P, V)</code></td><td>&mdash;</td><td><code>V</code></td><td>Same, plus <code>V</code> when the capture doesn't parse to a finite number.</td></tr>
+    </table>
+
+    <table class="optionsTable">
+      <tr><th>Find</th><th>Replace</th><th>Description</th></tr>
+      <tr><td><code>^(\d+)$</code></td><td><code>(?=num(1, 0) - num(1, 1, 0))</code></td><td>Difference to the previous match's capture 1. First match's diff = its own value (V=0 fallback).</td></tr>
+      <tr><td><code>(\d+),(\d+)</code></td><td><code>(?=num(2) - num(2, 1, 0))</code></td><td>Same idea on capture 2, with arity-1 sugar for the current match.</td></tr>
+    </table>
+
+    <br>
+
+    <h3>txt(N, P), txt(N, P, V) &mdash; capture text from a previous match</h3>
+    <table class="optionsTable">
+      <tr><th>Function</th><th>Default <code>p</code></th><th>Default <code>v</code></th><th>Description</th></tr>
+      <tr><td><code>txt(N, P)</code></td><td>&mdash;</td><td><code>""</code></td><td>Capture N text from the match P matches ago.</td></tr>
+      <tr><td><code>txt(N, P, V)</code></td><td>&mdash;</td><td><code>V</code></td><td>Same, with explicit fallback string.</td></tr>
+    </table>
+
+    <table class="optionsTable">
+      <tr><th>Find</th><th>Replace</th><th>Description</th></tr>
+      <tr><td><code>^(\w+)$</code></td><td><code>(?=txt(1, 1, 'first') + ' -&gt; ' + txt(1))</code></td><td>Predecessor chain: <code>first -&gt; word1</code>, <code>word1 -&gt; word2</code>, ...</td></tr>
+    </table>
+
+    <br>
+
+    <h3>numout / txtout &mdash; read a block's output</h3>
+    <table class="optionsTable">
+      <tr><th>Function</th><th>Default <code>p</code></th><th>Default <code>v</code></th><th>Description</th></tr>
+      <tr><td><code>numout(N)</code></td><td><strong>0</strong></td><td><code>NaN</code></td><td>Block N's numeric output from the current match (earlier finished blocks). N is 1-based: <code>numout(1)</code> is the first block.</td></tr>
+      <tr><td><code>numout(N, P)</code></td><td>&mdash;</td><td><code>NaN</code></td><td>Block N's numeric output from match P ago. <code>P=0</code> reads earlier finished blocks of the same match.</td></tr>
+      <tr><td><code>numout(N, P, V)</code></td><td>&mdash;</td><td><code>V</code></td><td>Same, with explicit fallback (also fires on type mismatch and non-finite).</td></tr>
+      <tr><td><code>txtout(N)</code></td><td><strong>0</strong></td><td><code>""</code></td><td>Block N's string output from the current match (earlier finished blocks). N is 1-based.</td></tr>
+      <tr><td><code>txtout(N, P)</code></td><td>&mdash;</td><td><code>""</code></td><td>Block N's string output from match P ago.</td></tr>
+      <tr><td><code>txtout(N, P, V)</code></td><td>&mdash;</td><td><code>V</code></td><td>Same, with explicit fallback string.</td></tr>
+    </table>
+
+    <p>The block index <code>N</code> is <strong>1-based</strong>: <code>numout(1)</code> is the first block, <code>numout(2)</code> the second. <code>numout(0)</code> is invalid and returns the fallback (there is no "block zero"; this differs from <code>num(0)</code>, which mirrors the regex whole-match group). The arity-1 default <code>P=0</code> reads within the <strong>current</strong> match &mdash; the typical question is "what did an earlier block on this line produce?". A block can only read <strong>earlier</strong> finished blocks; reading the current block or any later one returns the fallback. Use an explicit <code>P&gt;=1</code> to reach back into previous matches.</p>
+
+    <table class="optionsTable">
+      <tr><th>Find</th><th>Replace</th><th>Description</th></tr>
+      <tr><td><code>^(\w+),(\d+)$</code></td><td><code>(?=num(2)) (?=numout(1) * 2)</code></td><td>The second block reads the first block's output of the same match (default <code>P=0</code>) and doubles it.</td></tr>
+      <tr><td><code>(\d+)</code></td><td><code>(?=num(1)) prev:(?=numout(1, 1, 0))</code></td><td>First spec emits the value; second spec emits the previous match's first block (or 0 the first time).</td></tr>
+    </table>
+
+    <br>
+
+    <h3>numprev / txtprev &mdash; same block, previous match</h3>
+    <table class="optionsTable">
+      <tr><th>Function</th><th>Default <code>p</code></th><th>Default <code>v</code></th><th>Description</th></tr>
+      <tr><td><code>numprev()</code></td><td><strong>1</strong></td><td><strong>0</strong></td><td>Same block's numeric output from the previous match. <strong><code>v=0</code> default</strong> makes running totals a one-liner.</td></tr>
+      <tr><td><code>numprev(P)</code></td><td>&mdash;</td><td><code>NaN</code></td><td>Same block's numeric output from match P ago.</td></tr>
+      <tr><td><code>numprev(P, V)</code></td><td>&mdash;</td><td><code>V</code></td><td>Same, with explicit fallback (also fires on type mismatch and non-finite).</td></tr>
+      <tr><td><code>txtprev()</code></td><td><strong>1</strong></td><td><code>""</code></td><td>Same block's string output from the previous match.</td></tr>
+      <tr><td><code>txtprev(P)</code></td><td>&mdash;</td><td><code>""</code></td><td>Same block's string output from match P ago.</td></tr>
+      <tr><td><code>txtprev(P, V)</code></td><td>&mdash;</td><td><code>V</code></td><td>Same, with explicit fallback string.</td></tr>
+    </table>
+
+    <p><code>numprev</code> / <code>txtprev</code> are shorthand for <code>numout(currentBlockIndex, p, v)</code> / <code>txtout(currentBlockIndex, p, v)</code>. The block index is implicit &mdash; every block tracks its own independent history. The <code>numprev()</code> arity-0's <code>v=0</code> default is the key ergonomic feature: without it, the first match in a running-total chain would propagate <code>NaN</code> and corrupt every subsequent result.</p>
+
+    <table class="optionsTable">
+      <tr><th>Find</th><th>Replace</th><th>Description</th></tr>
+      <tr><td><code>(\d+)</code></td><td><code>(?=num(1) + numprev())</code></td><td>Running total. First match emits its value alone (no previous, v=0); subsequent matches accumulate.</td></tr>
+      <tr><td><code>(\d+)</code></td><td><code>(?=max(num(1), numprev()))</code></td><td>Running maximum: the largest value up to this match (the first match compares against the fallback 0).</td></tr>
+      <tr><td><code>^(\w+)$</code></td><td><code>(?=txtprev(1, 'first') + ' -&gt; ' + txt(1))</code></td><td>Growing chain: each match appends its text to the previous output (<code>first -&gt; alpha</code>, then <code>first -&gt; alpha -&gt; beta</code>, ...).</td></tr>
+    </table>
+
+    <br>
+
+    <h3>Worked examples: <code>numout</code> vs <code>numprev</code></h3>
+    <p>Both readers reach into history, but along different axes: <code>numout</code> reads <strong>another block</strong> (any match, via <code>P</code>), <code>numprev</code> reads the <strong>same block</strong> one or more matches back. Example 1 shows <code>numout</code> with an explicit lookback; example 2 combines the same-match <code>numout</code> default with <code>numprev</code>.</p>
+
+    <p><strong>Example 1 &mdash; <code>numout</code> with an explicit <code>P</code> (reading a previous match).</strong> The first block passes the raw value through; the second block subtracts the raw value of the <em>previous</em> line via <code>numout(1, 1, 0)</code> &mdash; first block, one match back, fallback 0. This is the line-to-line delta.</p>
+    <ul>
+      <li><strong>Find:</strong> <code>(\d+)</code></li>
+      <li><strong>Replace:</strong> <code>(?=num(1)) \(delta (?=num(1) - numout(1, 1, 0))\)</code></li>
+    </ul>
+    <table class="optionsTable">
+      <tr><th>Input line</th><th>Block 1 <code>num(1)</code></th><th><code>numout(1, 1, 0)</code> (prev. raw)</th><th>Block 2 delta</th><th>Output</th></tr>
+      <tr><td><code>100</code></td><td>100</td><td>0 (no previous)</td><td>100</td><td><code>100 (delta 100)</code></td></tr>
+      <tr><td><code>105</code></td><td>105</td><td>100</td><td>5</td><td><code>105 (delta 5)</code></td></tr>
+      <tr><td><code>103</code></td><td>103</td><td>105</td><td>-2</td><td><code>103 (delta -2)</code></td></tr>
+      <tr><td><code>110</code></td><td>110</td><td>103</td><td>7</td><td><code>110 (delta 7)</code></td></tr>
+    </table>
+    <p>The <code>1</code> in the middle of <code>numout(1, 1, 0)</code> is the lookback: one match back. Without it, <code>numout(1)</code> would read the first block of the <em>same</em> match (the default <code>P=0</code>) &mdash; here you explicitly want the previous line, so <code>P=1</code> is required. The trailing <code>0</code> is the fallback for the first line, which has no predecessor.</p>
+
+    <p><strong>Example 2 &mdash; <code>numout</code> and <code>numprev</code> together (running total).</strong> The first block is the line subtotal again; the second block adds the subtotal of <em>this</em> line (<code>numout(1)</code>, sideways) to the running total carried from the <em>previous</em> line (<code>numprev()</code>, backwards in time).</p>
+    <ul>
+      <li><strong>Find:</strong> <code>^(\d+),(\d+)$</code></li>
+      <li><strong>Replace:</strong> <code>(?=num(1)*num(2)) running: (?=numout(1)+numprev())</code></li>
+    </ul>
+    <table class="optionsTable">
+      <tr><th>Input line</th><th>Block 1</th><th><code>numout(1)</code> (this line)</th><th><code>numprev()</code> (prev. total)</th><th>Block 2</th></tr>
+      <tr><td><code>10,2</code></td><td>20</td><td>20</td><td>0 (no previous, <code>v=0</code>)</td><td><strong>20</strong></td></tr>
+      <tr><td><code>5,3</code></td><td>15</td><td>15</td><td>20</td><td><strong>35</strong></td></tr>
+      <tr><td><code>4,4</code></td><td>16</td><td>16</td><td>35</td><td><strong>51</strong></td></tr>
+    </table>
+    <p>The first match has no predecessor, so <code>numprev()</code> returns its <code>v=0</code> default and the chain starts cleanly at 20 instead of propagating <code>NaN</code>. <code>numout(1)</code> always points at this line's own first block; <code>numprev()</code> always points at this block's own output one match back.</p>
+
+    <br>
+
+    <h3>Skipped matches are not in history</h3>
+    <p>A match where the formula called <code>skip()</code> is left untouched in the document <strong>and</strong> is not recorded in history. From a <code>numprev()</code> / <code>numout</code> perspective, skipped matches simply do not exist. This avoids surprising shifts in lookback indices when filtering rules are in play.</p>
+
+    <table class="optionsTable">
+      <tr><th>Find</th><th>Replace</th><th>Description</th></tr>
+      <tr><td><code>(\d+)</code></td><td><code>(?=num(1) &lt; 10 ? skip() : num(1) + numprev())</code></td><td>Running total over values &ge; 10. Small values are skipped and don't contribute to the next match's <code>numprev()</code>.</td></tr>
+    </table>
+
+    <br>
+
+    <h3>Compile-time errors</h3>
+    <p>The analyzer runs once when the template is compiled and rejects literal arguments that cannot work:</p>
+
+    <table class="optionsTable">
+      <tr><th>Pattern</th><th>Error</th></tr>
+      <tr><td>Literal <code>p &lt; 0</code></td><td><code>"p must be non-negative in ..."</code> &mdash; applies to every history reader.</td></tr>
+      <tr><td>Literal <code>p &gt; 1024</code></td><td><code>"p exceeds hard cap (1024) in ..."</code> &mdash; hard upper bound on ring depth.</td></tr>
+      <tr><td>Literal <code>n &lt; 0</code> in <code>num</code>/<code>txt</code> arity-2/3</td><td><code>"n must be non-negative in ..."</code> &mdash; note <code>num(-1)</code> (arity-1) is not a compile error; it yields <code>NaN</code> at runtime like any other missing capture.</td></tr>
+    </table>
+
+    <p>Errors driven by runtime values (a variable that happens to evaluate to a negative number, an out-of-range block index, etc.) fall back to <code>v</code> silently instead of aborting &mdash; consistent with the rest of ExprTk's defensive failure handling.</p>
+
+    <br>
+
+    <h3>Buffer sizing</h3>
+    <p>The ring depth is set automatically from the literal <code>p</code> values in the template, or <code>64</code> if any <code>p</code> is dynamic. The capture buffer is sized for the largest literal capture index, falling back to "size on first match" when the index is dynamic. There is no user-visible knob &mdash; the analyzer picks the right size from the template.</p>
+  </section>
+
+  <section id="exprtk-math">
+    <h2>Math Functions</h2>
+    <p>ExprTk ships with a substantially richer numeric library than Lua's <code>math.*</code>. The most useful built-ins for replacement work:</p>
+
+    <h3>Basic</h3>
+    <table class="optionsTable">
+      <tr>
+        <th>Function</th>
+        <th>Description</th>
+      </tr>
+      <tr><td><code>abs(x)</code></td><td>Absolute value.</td></tr>
+      <tr><td><code>sgn(x)</code></td><td>Sign: -1, 0, or 1.</td></tr>
+      <tr><td><code>floor(x)</code>, <code>ceil(x)</code></td><td>Round down / up.</td></tr>
+      <tr><td><code>round(x)</code></td><td>Round to nearest integer.</td></tr>
+      <tr><td><code>roundn(x, n)</code></td><td>Round to <code>n</code> decimal places.</td></tr>
+      <tr><td><code>trunc(x)</code></td><td>Truncate toward zero.</td></tr>
+      <tr><td><code>frac(x)</code></td><td>Fractional part.</td></tr>
+      <tr><td><code>sqrt(x)</code>, <code>root(x, n)</code></td><td>Square root, n-th root.</td></tr>
+      <tr><td><code>exp(x)</code>, <code>expm1(x)</code></td><td><code>e^x</code>, <code>e^x - 1</code>.</td></tr>
+      <tr><td><code>log(x)</code>, <code>log2(x)</code>, <code>log10(x)</code>, <code>log1p(x)</code>, <code>logn(x, n)</code></td><td>Natural log and variants.</td></tr>
+      <tr><td><code>pow(x, n)</code> or <code>x^n</code></td><td>Exponentiation.</td></tr>
+      <tr><td><code>mod(a, b)</code> or <code>a % b</code></td><td>Modulo.</td></tr>
+      <tr><td><code>clamp(lo, x, hi)</code></td><td>Constrain <code>x</code> to the range <code>[lo, hi]</code>.</td></tr>
+      <tr><td><code>inrange(lo, x, hi)</code></td><td>1 if <code>lo &le; x &le; hi</code>, else 0.</td></tr>
+      <tr><td><code>isnum(x)</code></td><td>1 if <code>x</code> is a finite number, else 0. Generic &mdash; accepts a number (<code>isnum(num(1))</code>, <code>isnum(2*x)</code>) or a string (<code>isnum(txt(1))</code>, <code>isnum('42')</code>).</td></tr>
+    </table>
+
+    <h3>Aggregates (variadic)</h3>
+    <table class="optionsTable">
+      <tr>
+        <th>Function</th>
+        <th>Description</th>
+      </tr>
+      <tr><td><code>min(a, b, ...)</code></td><td>Smallest argument. Any number of operands.</td></tr>
+      <tr><td><code>max(a, b, ...)</code></td><td>Largest argument.</td></tr>
+      <tr><td><code>avg(a, b, ...)</code></td><td>Arithmetic mean.</td></tr>
+      <tr><td><code>sum(a, b, ...)</code></td><td>Sum.</td></tr>
+      <tr><td><code>mul(a, b, ...)</code></td><td>Product.</td></tr>
+    </table>
+
+    <h3>Trigonometry</h3>
+    <p><code>sin</code>, <code>cos</code>, <code>tan</code>, <code>asin</code>, <code>acos</code>, <code>atan</code>, <code>atan2(y, x)</code>, <code>sinh</code>, <code>cosh</code>, <code>tanh</code>, <code>asinh</code>, <code>acosh</code>, <code>atanh</code>, <code>cot</code>, <code>csc</code>, <code>sec</code>, <code>hypot(x, y)</code>, <code>deg2rad(x)</code>, <code>rad2deg(x)</code>.</p>
+
+    <h3>Statistics</h3>
+    <table class="optionsTable">
+      <tr>
+        <th>Function</th>
+        <th>Description</th>
+      </tr>
+      <tr><td><code>erf(x)</code></td><td>Error function.</td></tr>
+      <tr><td><code>erfc(x)</code></td><td>Complementary error function.</td></tr>
+      <tr><td><code>ncdf(x)</code></td><td>Standard normal cumulative distribution (Z to percentile).</td></tr>
+    </table>
+
+    <h3>Constants</h3>
+    <p><code>pi</code>, <code>epsilon</code>, <code>inf</code>.</p>
+
+    <h3>Random</h3>
+    <table class="optionsTable">
+      <tr>
+        <th>Function</th>
+        <th>Description</th>
+      </tr>
+      <tr><td><code>rnd()</code></td><td>Uniform real in <code>[0, 1)</code>.</td></tr>
+      <tr><td><code>rnd(hi)</code></td><td>Integer in <code>[1, hi]</code> inclusive. Degenerate input (<code>hi &lt; 1</code>) returns <code>0</code>.</td></tr>
+      <tr><td><code>rnd(lo, hi)</code></td><td>Integer in <code>[lo, hi]</code> inclusive. Reversed arguments are tolerated.</td></tr>
+      <tr><td><code>rndnorm(mean, std)</code></td><td>Gaussian (normal) random number. A non-positive <code>std</code> returns <code>mean</code>.</td></tr>
+      <tr><td><code>rndseed(n)</code></td><td>Reseed the generator for reproducible sequences. Returns <code>n</code>.</td></tr>
+    </table>
+    <p>The generator is Mersenne Twister 64-bit (<code>std::mt19937_64</code>), seeded once at startup from system entropy via <code>std::seed_seq</code> with four random words for proper initial-state distribution. Not cryptographic. <code>rnd</code> and <code>rndnorm</code> share the one generator, so <code>rndseed</code> makes both reproducible.</p>
+    <p>Examples:</p>
+    <pre><code>(?= rnd() )                  # 0.34782...
+(?= rnd(6) )                 # 1..6 (dice roll)
+(?= rnd(10, 99) )            # two-digit integer
+(?= rndnorm(100, 15) )       # IQ-like Gaussian around 100
+(?= rnd() &lt; 0.3 ? 'A' : 'B') # ~30% A, ~70% B
+(?= rndseed(42); rnd() )     # always the same draw for seed 42</code></pre>
+  </section>
+
+  <br>
+
+  <section id="exprtk-control-flow">
+    <h2>Control Flow</h2>
+    <p>ExprTk has expression-level control flow. Everything returns a value; statements separated by <code>;</code> return the value of the last one.</p>
+    <table class="optionsTable">
+      <tr>
+        <th>Form</th>
+        <th>Meaning</th>
+      </tr>
+      <tr>
+        <td><code>if (cond) a else b</code></td>
+        <td>If/else expression. Last expression is the value.</td>
+      </tr>
+      <tr>
+        <td><code>cond ? a : b</code></td>
+        <td>Ternary operator. Same as the if-else above.</td>
+      </tr>
+      <tr>
+        <td><code>if (cond) { a; b; c }</code></td>
+        <td>Block form, value is the last statement.</td>
+      </tr>
+      <tr>
+        <td><code>switch { case c1: v1; case c2: v2; default: v3 }</code></td>
+        <td>Multi-way branch.</td>
+      </tr>
+      <tr>
+        <td><code>for (var i := 1; i &lt;= n; i += 1) { ... }</code></td>
+        <td>For loop.</td>
+      </tr>
+      <tr>
+        <td><code>while (cond) { ... }</code></td>
+        <td>While loop.</td>
+      </tr>
+      <tr>
+        <td><code>repeat ... until (cond)</code></td>
+        <td>Repeat loop, runs at least once.</td>
+      </tr>
+    </table>
+    <p>Loops stop after 10 million iterations per match, with a message, so a loop that never ends cannot freeze Notepad++.</p>
+    <p>Example &mdash; cap a captured value at 100:</p>
+    <p><code>(?=num(1) &gt; 100 ? 100 : num(1))</code></p>
+    <p>Example &mdash; sum of 1 to the captured number (<code>5</code> becomes <code>15</code>):</p>
+    <p><code>(?=var s := 0; for (var i := 1; i &lt;= num(1); i += 1) { s += i; }; s)</code></p>
+  </section>
+
+  <br>
+
+  <section id="exprtk-string-output">
+    <h2>String Output</h2>
+    <p>ExprTk expressions can produce either a number or a string. A string result is emitted directly from a <code>(?=...)</code> block; no wrapper is needed.</p>
+    <p><code>(?=txt(1))</code> &nbsp; &mdash; emit capture 1 as text<br>
+       <code>(?='prefix-' + txt(1))</code> &nbsp; &mdash; concatenate literals and captures<br>
+       <code>(?=fname + ': ' + txt(0))</code> &nbsp; &mdash; mix string variables with captures</p>
+    <p>String sources include literals in single quotes, the string variables (<code>FPATH</code>, <code>FNAME</code>), <code>txt(N)</code> capture text (use <code>txt(0)</code> for the full match), <code>txtcol(...)</code> CSV columns, and the conversion functions (<code>num2rom</code>, <code>totxt</code>, <code>num2chr</code>, etc.). The <code>+</code> operator concatenates strings.</p>
+    <p>The legacy form <code>(?=return [a, b, c])</code> still compiles and behaves the same as <code>(?=a + b + c)</code>; new expressions should prefer the direct form.</p>
+    <section class="note">
+      <p><strong>String literals accept UTF-8.</strong> Non-ASCII characters inside <code>'...'</code> (for example <code>'Gr&ouml;&szlig;e'</code> or <code>'caf&eacute;'</code>) work directly as needles, replacements, and comparison values. The String Pack functions process them correctly; only the byte-indexed <code>s[i:j]</code> slice and the <code>like</code>/<code>ilike</code> wildcards stay byte-level (see <a href="#exprtk-limitations">Limitations</a>).</p>
+    </section>
+  </section>
+
+  <br>
+
+  <section id="exprtk-operators">
+    <h2>Operators</h2>
+    <table class="optionsTable">
+      <tr>
+        <th>Operator</th>
+        <th>Meaning</th>
+      </tr>
+      <tr><td><code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>%</code>, <code>^</code></td><td>Arithmetic and exponentiation.</td></tr>
+      <tr><td><code>==</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code></td><td>Comparison.</td></tr>
+      <tr><td><code>and</code>, <code>or</code>, <code>not</code>, <code>xor</code>, <code>nand</code>, <code>nor</code></td><td>Logical operators (also <code>&amp;</code> for <code>and</code>, <code>|</code> for <code>or</code>).</td></tr>
+      <tr><td><code>:=</code></td><td>Assignment to a local variable.</td></tr>
+      <tr><td><code>+=</code>, <code>-=</code>, <code>*=</code>, <code>/=</code>, <code>%=</code></td><td>Compound assignment.</td></tr>
+      <tr><td><code>?:</code></td><td>Ternary.</td></tr>
+    </table>
+  </section>
+
+  <br>
+
+  <section id="exprtk-skip">
+    <h2>Skipping Matches</h2>
+    <p>Calling <code>skip()</code> from within an expression tells the engine to leave this match unchanged. The expression's own value is ignored when skip is signaled. Useful as a numeric filter:</p>
+    <p><code>(?=num(1) &lt; 100 ? skip() : num(1) * 2)</code></p>
+    <p>This doubles captured numbers &ge; 100 and leaves everything else untouched.</p>
+  </section>
+
+  <br>
+
+  <section id="exprtk-seq">
+    <h2>Sequence Generator</h2>
+    <p><code>seq([start[, increment]])</code> returns the next value in an arithmetic sequence keyed off the match counter <code>CNT</code>. Both arguments are optional and default to <code>1</code>, so:</p>
+    <table class="optionsTable">
+      <tr>
+        <th>Call</th>
+        <th>Output</th>
+      </tr>
+      <tr>
+        <td><code>(?=seq())</code></td>
+        <td>1, 2, 3, 4, ...     (default start=1, inc=1)</td>
+      </tr>
+      <tr>
+        <td><code>(?=seq(10))</code></td>
+        <td>10, 11, 12, 13, ... (start=10, inc defaults to 1)</td>
+      </tr>
+      <tr>
+        <td><code>(?=seq(0, 10))</code></td>
+        <td>0, 10, 20, 30, ...  (custom start and step)</td>
+      </tr>
+      <tr>
+        <td><code>(?=seq(100, -10))</code></td>
+        <td>100, 90, 80, 70, ... (negative step counts down)</td>
+      </tr>
+    </table>
+    <p>It is exactly equivalent to <code>start + (CNT - 1) * inc</code>, just shorter and clearer at the use site. Useful for numbering matches, generating IDs or any other arithmetic series across replacements.</p>
+    <p><strong>Example:</strong></p>
+    <table class="optionsTable">
+      <tr>
+        <th>Input</th>
+        <th>Pattern</th>
+        <th>Replace</th>
+        <th>Output</th>
+      </tr>
+      <tr>
+        <td>apple<br>banana<br>cherry</td>
+        <td><code>^(.+)$</code></td>
+        <td><code>(?=seq(100, 10)). \1</code></td>
+        <td>100. apple<br>110. banana<br>120. cherry</td>
+      </tr>
+    </table>
+  </section>
+
+  <br>
+
+  <section id="exprtk-baseconv">
+    <h2>Base Conversions</h2>
+    <p>Built-in functions for parsing hexadecimal, binary, octal, or Roman numerals back to a number, plus Roman output. The decimal-to-hex/bin/oct <em>output</em> direction is handled by the format spec <code>~ x</code> / <code>~ b</code> / <code>~ o</code> (see the Number formatting section), so there is no <code>num2hex</code>-style built-in.</p>
+    <table class="optionsTable">
+      <tr>
+        <th>Function</th>
+        <th>Returns</th>
+        <th>Example</th>
+      </tr>
+      <tr>
+        <td><code>num2rom(n)</code></td>
+        <td>string</td>
+        <td><code>num2rom(2024)</code> &rarr; <code>"MMXXIV"</code></td>
+      </tr>
+      <tr>
+        <td><code>hex2num(s)</code></td>
+        <td>number</td>
+        <td><code>hex2num('ff')</code> &rarr; <code>255</code></td>
+      </tr>
+      <tr>
+        <td><code>bin2num(s)</code></td>
+        <td>number</td>
+        <td><code>bin2num('1010')</code> &rarr; <code>10</code></td>
+      </tr>
+      <tr>
+        <td><code>oct2num(s)</code></td>
+        <td>number</td>
+        <td><code>oct2num('777')</code> &rarr; <code>511</code></td>
+      </tr>
+      <tr>
+        <td><code>rom2num(s)</code></td>
+        <td>number</td>
+        <td><code>rom2num('MMXXIV')</code> &rarr; <code>2024</code></td>
+      </tr>
+    </table>
+    <p><strong>Output conventions:</strong></p>
+    <ul>
+      <li>Hex/bin/oct output via <code>~ x</code> / <code>~ b</code> / <code>~ o</code> is <strong>bare lowercase</strong> &mdash; no <code>0x</code> / <code>0b</code> / <code>0o</code> prefix. Compose prefixes as literal text: <code>0x(?=num(1) ~ x)</code>.</li>
+      <li>Roman output is <strong>uppercase canonical</strong> form (subtractive pairs <code>IV</code>, <code>IX</code>, <code>XL</code>, etc.).</li>
+      <li>For Roman, only the range 1..3999 is meaningful; out of range returns an empty string.</li>
+    </ul>
+    <p><strong>Parser conventions:</strong></p>
+    <ul>
+      <li><code>hex2num</code>, <code>bin2num</code>, <code>oct2num</code> accept input <strong>case-insensitively</strong>, with or without the matching prefix, and trim surrounding Unicode whitespace. Invalid characters for the target base yield <code>NaN</code>.</li>
+      <li><code>rom2num</code> is lenient: accepts both case and tolerates non-canonical forms like <code>"IIII"</code> for 4. Invalid characters yield <code>NaN</code>.</li>
+      <li>Numeric overflow (values beyond double's safe-integer ceiling 2<sup>53</sup>) yields <code>NaN</code> rather than silently losing precision.</li>
+    </ul>
+    <p><strong>Examples:</strong></p>
+    <table class="optionsTable">
+      <tr>
+        <th>Find</th>
+        <th>Replace</th>
+        <th>Description</th>
+      </tr>
+      <tr>
+        <td><code>(\d+)</code></td>
+        <td><code>0x(?=num(1) ~ x)</code></td>
+        <td>Decimal &rarr; <code>0xff</code></td>
+      </tr>
+      <tr>
+        <td><code>0x([0-9a-fA-F]+)</code></td>
+        <td><code>(?=hex2num(txt(1)))</code></td>
+        <td>Hex literal &rarr; decimal</td>
+      </tr>
+      <tr>
+        <td><code>(\d+)</code></td>
+        <td><code>(?=num2rom(num(1)))</code></td>
+        <td>Chapter <code>14</code> &rarr; <code>XIV</code></td>
+      </tr>
+      <tr>
+        <td><code>([IVXLCDM]+)</code></td>
+        <td><code>(?=rom2num(txt(1)))</code></td>
+        <td>Roman &rarr; decimal</td>
+      </tr>
+    </table>
+  </section>
+
+  <br>
+
+  <section id="exprtk-stringpack">
+    <h2>String Pack</h2>
+    <p>String helpers for measuring, slicing, splitting, cleaning, and converting text. Lengths and positions count <strong>UTF-8 codepoints</strong> (not bytes), and indices are <strong>1-based</strong>.</p>
+    <table class="optionsTable">
+      <tr><th>Function</th><th>Returns</th><th>Example</th></tr>
+      <tr><td><code>len(s)</code></td><td>number</td><td><code>len('Größe')</code> &rarr; <code>5</code></td></tr>
+      <tr><td><code>find(s, needle)</code></td><td>number</td><td><code>find('hello world', 'world')</code> &rarr; <code>7</code></td></tr>
+      <tr><td><code>slice(s, start, n)</code></td><td>string</td><td><code>slice('hello', 2, 3)</code> &rarr; <code>"ell"</code></td></tr>
+      <tr><td><code>split(s, sep, i)</code></td><td>string</td><td><code>split('a,b,c', ',', 2)</code> &rarr; <code>"b"</code></td></tr>
+      <tr><td><code>trim(s)</code></td><td>string</td><td><code>trim('  abc  ')</code> &rarr; <code>"abc"</code></td></tr>
+      <tr><td><code>ltrim(s)</code></td><td>string</td><td><code>ltrim('  abc  ')</code> &rarr; <code>"abc  "</code></td></tr>
+      <tr><td><code>rtrim(s)</code></td><td>string</td><td><code>rtrim('  abc  ')</code> &rarr; <code>"  abc"</code></td></tr>
+      <tr><td><code>replace(s, from, to)</code></td><td>string</td><td><code>replace('a.b.c', '.', '-')</code> &rarr; <code>"a-b-c"</code></td></tr>
+      <tr><td><code>reptxt(s, n)</code></td><td>string</td><td><code>reptxt('ab', 3)</code> &rarr; <code>"ababab"</code></td></tr>
+      <tr><td><code>tonum(s)</code></td><td>number</td><td><code>tonum('3,14')</code> &rarr; <code>3.14</code></td></tr>
+      <tr><td><code>totxt(n)</code></td><td>string</td><td><code>totxt(42)</code> &rarr; <code>"42"</code></td></tr>
+      <tr><td><code>totxt(n, fmt)</code></td><td>string</td><td><code>totxt(255, 'x')</code> &rarr; <code>"ff"</code></td></tr>
+      <tr><td><code>chr2num(c)</code></td><td>number</td><td><code>chr2num('€')</code> &rarr; <code>8364</code></td></tr>
+      <tr><td><code>num2chr(n)</code></td><td>string</td><td><code>num2chr(8364)</code> &rarr; <code>"€"</code></td></tr>
+    </table>
+    <p><strong>Conventions:</strong></p>
+    <ul>
+      <li><code>find</code> returns <code>0</code> when the needle is absent; an empty needle returns <code>1</code>.</li>
+      <li><code>slice</code> clamps <code>n</code> to the available remainder; a <code>start</code> below 1 or past the end yields <code>""</code>.</li>
+      <li><code>split</code> returns <code>""</code> for an out-of-range field; consecutive or trailing separators produce empty fields; an empty separator returns <code>s</code> for <code>i==1</code>.</li>
+      <li><code>trim</code>/<code>ltrim</code>/<code>rtrim</code> strip ASCII and Unicode whitespace (NBSP, BOM, ideographic space, line/paragraph separators, and other Unicode whitespace).</li>
+      <li><code>replace</code> substitutes every occurrence; an empty <code>from</code> returns <code>s</code> unchanged.</li>
+      <li><code>reptxt</code> returns <code>""</code> for <code>n &lt; 1</code>; very large output is capped to protect memory.</li>
+      <li><code>tonum</code> accepts both <code>.</code> and <code>,</code> as the decimal separator and is the value-returning counterpart of <code>isnum</code>.</li>
+      <li><code>totxt(n, fmt)</code> uses the same <code>fmt</code> grammar as the <code>~</code> format spec and always formats a number, so numeric specs and bare frames both apply (<code>totxt(42, '&gt;5')</code> &rarr; <code>"&nbsp;&nbsp;&nbsp;42"</code>). An invalid spec, an empty <code>fmt</code>, or an explicit text assertion (<code>t:...</code>) applied to a number all yield <code>""</code>. Note that <code>totxt(n, '')</code> is therefore not the same as <code>totxt(n)</code> &mdash; use the single-argument form for the default representation.</li>
+      <li>Integer-based format specs (<code>d</code>, <code>x</code>, <code>o</code>, <code>b</code>, durations) require a value within the signed 64-bit range; magnitudes at or above 2^63, as well as non-finite values, yield <code>""</code>. Floating-point specs (<code>f</code>, <code>e</code>, <code>g</code>) have no such limit.</li>
+      <li><code>chr2num</code>/<code>num2chr</code> operate on full Unicode codepoints. <code>num2chr</code> returns <code>""</code> for negative values, surrogates, or values above U+10FFFF.</li>
+    </ul>
+    <p><strong>Examples:</strong></p>
+    <table class="optionsTable">
+      <tr><th>Find</th><th>Replace</th><th>Description</th></tr>
+      <tr><td><code>(.+)</code></td><td><code>(?=slice(txt(1), 1, 3))</code></td><td>First 3 codepoints</td></tr>
+      <tr><td><code>(\S+)@(\S+)</code></td><td><code>(?=split(txt(2), '.', 1))</code></td><td>Domain's first label</td></tr>
+      <tr><td><code>^(.*)$</code></td><td><code>(?=trim(txt(1)))</code></td><td>Strip leading and trailing whitespace of each line</td></tr>
+      <tr><td><code>(\d+)</code></td><td><code>(?=totxt(num(1), '04d'))</code></td><td>Zero-pad to 4 digits</td></tr>
+    </table>
+  </section>
+
+  <br>
+
+  <section id="exprtk-csv">
+    <h2>CSV Column Access</h2>
+    <p>When CSV mode is active, <code>numcol(N)</code> and <code>txtcol(N)</code> return the value of column N from the <strong>physical line</strong> containing the current match. Index is 1-based; <code>numcol(1)</code> is the first column. Both also accept a header name as a string (<code>numcol('price')</code>); on first use the document's first line is parsed as a header row and cached for the rest of the run.</p>
+    <table class="optionsTable">
+      <tr>
+        <th>Function</th>
+        <th>Returns</th>
+        <th>Notes</th>
+      </tr>
+      <tr>
+        <td><code>numcol(N)</code> / <code>numcol('name')</code></td>
+        <td>number</td>
+        <td>Same parsing as <code>num()</code> - <code>.</code>/<code>,</code> decimal separator, NaN on non-numeric content.</td>
+      </tr>
+      <tr>
+        <td><code>txtcol(N)</code> / <code>txtcol('name')</code></td>
+        <td>string</td>
+        <td>Raw cell text. Usable directly in <code>(?=...)</code> blocks and composable with <code>+</code>.</td>
+      </tr>
+    </table>
+    <p><strong>Requirements:</strong></p>
+    <ul>
+      <li>CSV mode must be active (the <strong>CSV</strong> scope radio button) and a delimiter configured.</li>
+      <li>Indexing reads the raw row regardless of any column-selection filter the user set.</li>
+      <li>The cell is returned verbatim - no quote stripping, matching the existing CSV column convention used by sort and column highlighting.</li>
+    </ul>
+    <p><strong>Behavior at the edges:</strong></p>
+    <ul>
+      <li>Missing column (e.g. <code>numcol(99)</code> on a row with 5 columns): <code>NaN</code> for <code>numcol</code>, empty string for <code>txtcol</code>.</li>
+      <li>Unknown header name: same.</li>
+      <li>CSV mode off, no delimiter set, or no current match in progress: same.</li>
+    </ul>
+    <p><strong>Example - lookup by name with arithmetic</strong> (scope <strong>CSV</strong>, Cols <code>3</code>, Delim <code>;</code>):</p>
+    <table class="optionsTable">
+      <tr>
+        <th>Input</th>
+        <th>Pattern</th>
+        <th>Replace</th>
+        <th>Output</th>
+      </tr>
+      <tr>
+        <td>product;price;qty<br>apple;1.50;10<br>banana;0.30;25</td>
+        <td><code>\d+$</code></td>
+        <td><code>$0 total=(?=numcol('price') * numcol('qty'))</code></td>
+        <td>product;price;qty<br>apple;1.50;10 total=15<br>banana;0.30;25 total=7.5</td>
+      </tr>
+    </table>
+    <p>In the CSV scope each selected column is searched on its own, so Cols <code>3</code> limits the search to the <code>qty</code> cells; the header cell <code>qty</code> has no digits and stays unchanged. Inside the formula, <code>numcol('price')</code> reads the <code>price</code> column of whichever line the current match landed on.</p>
+  </section>
+
+  <br>
+
+  <section id="exprtk-loadlib">
+    <h2>Library Loading via loadlib</h2>
+    <p>Load user-defined functions from a <code>.elib</code> file with <code>loadlib(path)</code>. Functions become callable from any <code>(?=...)</code> block in the same Replace-All run, exactly like the built-ins.</p>
+    <p><strong>Purpose:</strong> Reusable helpers (conversions, formatters, parsers) that would be tedious to inline. Functions can call each other and themselves (recursion). The library is re-read from disk on every Replace-All, so edits take effect on the next click &mdash; no Notepad++ restart.</p>
+    <p><strong>Init usage:</strong> Place <code>(?=loadlib('path'))</code> in an init entry (empty Find). See <a href="#preload-variables--helpers">Preload Variables &amp; Helpers</a> for the workflow; the same idea applies &mdash; ExprTk's init rows preload library functions instead of variables.</p>
+    <table class="optionsTable">
+      <tr>
+        <th>Find</th>
+        <th>Replace</th>
+        <th>Regex</th>
+        <th>Description</th>
+      </tr>
+      <tr>
+        <td><em>(empty)</em></td>
+        <td><code>(?=loadlib('C:/tmp/helpers.elib'))</code></td>
+        <td>No</td>
+        <td>Load library from file (init row &mdash; no replacement).</td>
+      </tr>
+      <tr>
+        <td><code>^(\d+)$</code></td>
+        <td><code>(?=padleft(txt(1), 5, '0'))</code></td>
+        <td>Yes</td>
+        <td>Use a string-returning library function.</td>
+      </tr>
+      <tr>
+        <td><code>^(\d+)$</code></td>
+        <td><code>(?=double_it(num(1)))</code></td>
+        <td>Yes</td>
+        <td>Use a number-returning library function.</td>
+      </tr>
+    </table>
+    <p><strong>Path notes:</strong> Single backslashes are interpreted as escape sequences inside ExprTk strings. Use forward slashes (<code>'C:/tmp/file.elib'</code>) or double backslashes (<code>'C:\\tmp\\file.elib'</code>).</p>
+
+    <h3>File format</h3>
+    <p>A <code>.elib</code> file is a sequence of <code>function NAME(PARAMS) ... end</code> blocks:</p>
+    <p><code>function NAME(PARAMS) [: RETURN] BODY end</code></p>
+    <ul>
+      <li><strong>PARAMS</strong> is a comma-separated list of <code>name</code> or <code>name: TYPE</code>. <code>TYPE</code> is <code>T</code> (scalar, the default) or <code>S</code> (string), uppercase.</li>
+      <li><strong>RETURN</strong> is optional. Same letters &mdash; <code>T</code> (default) or <code>S</code>.</li>
+    </ul>
+    <p><strong>Body normalization:</strong> write <code>return EXPR;</code> naturally; the loader rewrites it to ExprTk's native <code>return [EXPR];</code> form before compilation. Users who prefer the bracketed form can write it directly.</p>
+    <p>Examples covering all four parameter / return shapes:</p>
+    <pre><code>function double_it(n)              // T -&gt; T  (defaults, no annotation)
+    return n * 2;
+end
+
+function tag(label: S) : S         // S -&gt; S
+    return '[' + label + ']';
+end
+
+function digit_count(s: S)         // S -&gt; T
+    return s[];                    /* string length */
+end
+
+function padleft(s: S, n, fill: S) : S   // S, T, S -&gt; S
+    var r := s;
+    while (r[] &lt; n) { r := fill + r; };
+    return r;
+end
+</code></pre>
+    <p><strong>Calling library functions:</strong> Used directly in <code>(?=...)</code> blocks just like built-ins &mdash; <code>(?=padleft(txt(1), 5, '0'))</code>, <code>(?=double_it(num(1)))</code>. The output type matches what the function returns.</p>
+    <p><strong>Cross-calls and recursion:</strong> Functions in the same file can call each other and themselves. The loader compiles in two passes, so call order doesn't matter. Recursion that would run out of stack stops the run with a message instead of crashing Notepad++:</p>
+    <pre><code>function isEven(n)
+    if (n == 0) { return 1; };
+    return isOdd(n - 1);
+end
+
+function isOdd(n)
+    if (n == 0) { return 0; };
+    return isEven(n - 1);
+end
+</code></pre>
+    <p><strong>Comments:</strong> Both <code>/* ... */</code> and <code>// ...</code> work, anywhere in the file or inside function bodies.</p>
+    <p><strong>Errors:</strong> Parser, name-collision and compile errors abort the load with a dialog that names the function and offset, and the run stops; no replacement is made. A library function cannot take the name of a built-in function or of a function that is already loaded. Loading the same library again in the same run does nothing.</p>
+
+    <h3>Writing function bodies</h3>
+    <p>Function bodies use a small statement language layered on top of ExprTk's expression syntax. The pieces below cover what's needed for almost any helper.</p>
+    <p>Bodies can call the other library functions and every built-in that does not depend on the current match: the <a href="#exprtk-stringpack">String Pack</a>, <code>totxt</code>, <code>tonum</code>, <code>isnum</code>, <code>todate</code>, <code>now</code>, <code>today</code>, <code>rnd</code>, <code>rndseed</code>, <code>rndnorm</code>, <code>hex2num</code>, <code>bin2num</code>, <code>oct2num</code>, <code>num2rom</code>, <code>rom2num</code>. Match readers (<code>num</code>, <code>txt</code>, <code>numout</code>, <code>txtout</code>, <code>numprev</code>, <code>txtprev</code>, <code>numcol</code>, <code>txtcol</code>, <code>seq</code>, <code>skip</code>, <code>CNT</code> and the other variables) and <code>loadlib</code> are not available there; pass the values in as parameters.</p>
+    <table class="optionsTable">
+      <tr>
+        <th>Construct</th>
+        <th>Form</th>
+        <th>Notes</th>
+      </tr>
+      <tr>
+        <td>Local variable</td>
+        <td><code>var x := expr;</code></td>
+        <td>Declares <code>x</code> and assigns. Re-declaring shadows in inner blocks.</td>
+      </tr>
+      <tr>
+        <td>Assignment</td>
+        <td><code>x := expr;</code></td>
+        <td><code>:=</code> (colon-equals), not <code>=</code>.</td>
+      </tr>
+      <tr>
+        <td>Block</td>
+        <td><code>{ s1; s2; ... }</code></td>
+        <td>Statement separator is <code>;</code>. Trailing <code>;</code> before <code>}</code> is fine.</td>
+      </tr>
+      <tr>
+        <td>If / else</td>
+        <td><code>if (cond) { ... } else { ... };</code></td>
+        <td>Trailing <code>;</code> after the closing <code>}</code> is required when the if-form is a statement.</td>
+      </tr>
+      <tr>
+        <td>Else-if chain</td>
+        <td><code>if (c1) { ... } else if (c2) { ... } else { ... };</code></td>
+        <td>Standard.</td>
+      </tr>
+      <tr>
+        <td>Loops</td>
+        <td><code>while (cond) { body; };</code><br><code>for (var i := 0; i &lt; n; i += 1) { body; };</code></td>
+        <td>Same trailing <code>;</code>. Loops stop after 10 million iterations per match, with a message.</td>
+      </tr>
+      <tr>
+        <td>Return scalar</td>
+        <td><code>return expr;</code></td>
+        <td>Loader wraps as <code>return [expr];</code> for ExprTk.</td>
+      </tr>
+      <tr>
+        <td>Return string</td>
+        <td><code>return expr;</code></td>
+        <td>Body must declare <code>: S</code> and the expression must produce a string.</td>
+      </tr>
+    </table>
+    <p><strong>String operations available in bodies:</strong></p>
+    <table class="optionsTable">
+      <tr>
+        <th>Operation</th>
+        <th>Example</th>
+        <th>Notes</th>
+      </tr>
+      <tr>
+        <td>Length</td>
+        <td><code>s[]</code></td>
+        <td>Byte length of the string, as a number. Low-level; for codepoint length use <code>len(s)</code>.</td>
+      </tr>
+      <tr>
+        <td>Substring</td>
+        <td><code>s[i:j]</code></td>
+        <td>Bytes from index <code>i</code> (inclusive) to <code>j</code> (exclusive). 0-based. Low-level; for codepoint slicing use <code>slice(s, start, n)</code>.</td>
+      </tr>
+      <tr>
+        <td>Concatenation</td>
+        <td><code>a + b</code></td>
+        <td><code>+</code> joins strings, same operator as numeric add.</td>
+      </tr>
+      <tr>
+        <td>Comparison</td>
+        <td><code>s == 'X'</code>, <code>s != 'Y'</code></td>
+        <td><code>==</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code> &mdash; byte-wise comparison.</td>
+      </tr>
+      <tr>
+        <td>Literal</td>
+        <td><code>'text'</code>, <code>''</code> for empty</td>
+        <td>UTF-8 accepted; multi-byte literals round-trip byte-for-byte.</td>
+      </tr>
+    </table>
+    <section class="note">
+      <p><strong><code>s[]</code> and <code>s[i:j]</code> are byte-level operations.</strong></p>
+      <p>They are the raw, low-level primitives: <code>s[]</code> returns the <strong>byte count</strong> and <code>s[i:j]</code> slices <strong>bytes</strong>, both 0-based. For an <code>&auml;</code> (UTF-8 = two bytes <code>\xC3\xA4</code>):</p>
+      <ul>
+        <li><code>s[]</code> on <code>&auml;</code> is <code>2</code>, not <code>1</code></li>
+        <li><code>s[0:1]</code> on a value starting with <code>&auml;</code> returns one half of the encoding &mdash; invalid UTF-8 &mdash; and displays as <code>?</code> or a replacement glyph</li>
+      </ul>
+      <p><strong>Prefer the String Pack for text.</strong> The codepoint-aware functions <code>len</code>, <code>find</code>, <code>slice</code>, <code>split</code>, <code>trim</code>, <code>replace</code>, <code>reptxt</code>, <code>chr2num</code>, and <code>num2chr</code> (see <a href="#exprtk-stringpack">String Pack</a>) count and slice by <strong>codepoint</strong>, are <strong>1-based</strong>, and handle multi-byte content correctly &mdash; <code>slice('Gr&ouml;&szlig;e', 2, 3)</code> returns <code>r&ouml;&szlig;</code>, where <code>s[1:4]</code> would cut the encoding apart. Reach for <code>s[]</code> / <code>s[i:j]</code> only when you specifically want byte-level work on ASCII data.</p>
+      <p><strong>Note on literals.</strong> Non-ASCII literals such as <code>'&auml;'</code> are accepted (<code>find(txt(1), '&auml;')</code> works), and captures arrive as UTF-8 bytes that pass through the String Pack unchanged. Both compile to the same byte sequence, so a literal needle and a captured one compare equal byte-for-byte.</p>
+    </section>
+    <p><strong>A minimal complete example.</strong> Strip leading zeros from a captured number string:</p>
+    <pre><code>function strip_zeros(s: S) : S
+    var i := 0;
+    while (i &lt; s[] - 1 and s[i:i+1] == '0') { i := i + 1; };
+    return s[i:s[]];
+end
+</code></pre>
+    <p>Used in a replace rule:</p>
+    <table class="optionsTable">
+      <tr>
+        <th>Find</th>
+        <th>Replace</th>
+        <th>Regex</th>
+        <th>Description</th>
+      </tr>
+      <tr>
+        <td><em>(empty)</em></td>
+        <td><code>(?=loadlib('C:/tmp/helpers.elib'))</code></td>
+        <td>No</td>
+        <td>Load library.</td>
+      </tr>
+      <tr>
+        <td><code>\b0*(\d+)\b</code></td>
+        <td><code>(?=strip_zeros(txt(1)))</code></td>
+        <td>Yes</td>
+        <td><code>00042</code> becomes <code>42</code>.</td>
+      </tr>
+    </table>
+
+    <h3>Complete example: ID-tag generator</h3>
+    <p>Spec: wrap each captured number in a fixed-width zero-padded ID tag like <code>[ID-00042]</code>. Demonstrates a library function that takes both a number and a width, returns a string, and composes with literals at the call site.</p>
+    <p><code>C:/tmp/idtag.elib</code>:</p>
+    <pre><code>function padleft(s: S, n, fill: S) : S
+    var r := s;
+    while (r[] &lt; n) { r := fill + r; };
+    return r;
+end
+
+function id_tag(n, width) : S
+    return '[ID-' + padleft(totxt(n), width, '0') + ']';
+end
+</code></pre>
+    <p><strong>Replace-All rules:</strong></p>
+    <table class="optionsTable">
+      <tr>
+        <th>Find</th>
+        <th>Replace</th>
+        <th>Regex</th>
+        <th>Description</th>
+      </tr>
+      <tr>
+        <td><em>(empty)</em></td>
+        <td><code>(?=loadlib('C:/tmp/idtag.elib'))</code></td>
+        <td>No</td>
+        <td>Load library.</td>
+      </tr>
+      <tr>
+        <td><code>\b(\d+)\b</code></td>
+        <td><code>(?=id_tag(num(1), 5))</code></td>
+        <td>Yes</td>
+        <td>Each number becomes <code>[ID-NNNNN]</code>.</td>
+      </tr>
+    </table>
+    <p>For built-in formatting needs (zero padding, fixed width, hex, etc.) consider the <a href="#exprtk-format">format spec</a> with <code>~</code>: <code>(?=num(1) ~ 05)</code> produces the same zero-padded number without a library function. The example above is shown to illustrate the library mechanics &mdash; for simple numeric formatting the spec is more direct.</p>
+  </section>
+
+  <br>
+
+  <section id="exprtk-format">
+    <h2>Output Formatting</h2>
+    <p>By default an ExprTk expression renders numbers with up to 15 significant digits, so binary rounding noise stays out (<code>42*0.9</code> gives <code>37.8</code>, not <code>37.800000000000004</code>), and whole numbers exactly, without exponent below 2^53 (<code>100000</code>, not <code>1e+05</code>; beyond that <code>1e+20</code>). Text is inserted as it is. Match history keeps the full value, so later reads compute exactly; <code>~ .17g</code> shows all digits. For controlled output &mdash; padding, alignment, precision, fixed decimals, hex, time durations, dates &mdash; append a <strong>format spec</strong> to the expression with <code>~</code>:</p>
+    <p><code>(?= formula ~ spec )</code></p>
+    <p>The <code>~</code> separator splits the block into the formula (left) and the spec (right). Whitespace around <code>~</code> is optional. The spec is validated when the rule is compiled, so an invalid spec surfaces immediately as a compile-time error rather than producing garbage at runtime.</p>
+
+    <h3>The mental model: frame + type</h3>
+    <p>Every spec is a <strong>universal frame</strong> wrapped around a <strong>type-specific body</strong>:</p>
+    <p><code>[ [fill] align ] [width]   [marker:]   &lt;type-specific tail&gt;</code></p>
+    <p>The <strong>frame</strong> &mdash; <code>fill</code>, <code>align</code>, <code>width</code> &mdash; pads the finished value and works the <strong>same way for every kind</strong> (number, text, duration, date). Alignment is <code>&lt;</code> left, <code>&gt;</code> right, <code>^</code> center; <code>fill</code> is any single character placed before the align char; <code>width</code> is the minimum field width. The frame's default alignment depends on the kind: numbers align right, everything else aligns left.</p>
+    <p>The <strong>type-specific tail</strong> is what differs: decimals and a type letter for numbers, a truncation length for text, a mode for durations, a strftime pattern for dates.</p>
+    <p>You usually don't need a marker, but it helps to see the full picture first. Conceptually <strong>every spec has a type marker</strong> &mdash; <code>n:</code> number, <code>t:</code> text, <code>ts:</code> (and <code>tm:</code>/<code>th:</code>/<code>td:</code>) duration, <code>d:</code> date. The marked ("long") form spells the type out, which makes it the easier form to read when learning. The "short" form simply drops the marker:</p>
+    <table class="optionsTable">
+      <tr><th>Kind</th><th>Long (explicit marker)</th><th>Short (marker dropped)</th><th>Result</th></tr>
+      <tr><td>numeric</td><td><code>(?= num(1) ~ n:.2f )</code></td><td><code>(?= num(1) ~ .2f )</code></td><td><code>3.14</code></td></tr>
+      <tr><td>text</td><td><code>(?= txt(1) ~ t:.3 )</code></td><td><code>(?= txt(1) ~ .3 )</code></td><td><code>Ber</code> (from <code>Bericht</code>)</td></tr>
+      <tr><td>duration</td><td><code>(?= num(1) ~ ts:hms )</code></td><td><em>(no short form)</em></td><td><code>1:02:05</code></td></tr>
+      <tr><td>date</td><td><code>(?= now() ~ d:%Y-%m-%d )</code></td><td><em>(no short form)</em></td><td><code>2026-05-21</code></td></tr>
+    </table>
+    <p>The two forms are <strong>exactly equivalent</strong> for numbers and text &mdash; same output, the marker only states the type explicitly. You may drop <code>n:</code> and <code>t:</code> because the value's own type already implies them: a number-returning formula takes the numeric path, a string-returning formula the text path. You may <strong>not</strong> drop <code>d:</code> or <code>ts:</code>, because all three (date, duration, plain number) arrive as a <code>double</code> and the marker is the only thing that says which you meant.</p>
+    <p>So: short is the practical everyday form; long is the same thing spelled out, useful as a learning aid or when you want the rule to assert its type. The per-type sections below call this short, marker-less form the <strong>bare</strong> spec. <strong>When a marker is present it always sits between the frame and the body</strong> &mdash; the frame leads, the marker follows, then the body: <code>&gt;12 d:%Y</code>, <code>&lt;8 n:.2f</code>, <code>&gt;8 t:.3</code>. A marker before the frame (<code>n:&lt;8.2f</code>) is not valid.</p>
+
+    <h3>Numeric</h3>
+    <p>Grammar: <code>[ [fill]align ] [n:] [+] [0] [width] [.prec | .min-max] [type]</code></p>
+    <p>The optional <code>n:</code> marker sits after the frame's fill/align and before the numeric body. The <code>width</code> is normally part of the body; with a frame in front of a marker it may instead sit in the frame (<code>&gt;8 n:.2f</code>), but never in both places at once. The marker is purely an optional type assertion and never changes the output &mdash; see the type-marker notes below for when it is useful.</p>
+    <table class="optionsTable">
+      <tr><th>Part</th><th>Meaning</th></tr>
+      <tr><td><code>fill</code>+<code>align</code></td><td>Optional frame. <code>&lt;</code> left, <code>&gt;</code> right, <code>^</code> center; an optional fill char (any single character) goes directly before the align char. Without an align, numbers default to right alignment.</td></tr>
+      <tr><td><code>+</code></td><td>Always show the sign (<code>+3.14</code>, <code>-3.14</code>).</td></tr>
+      <tr><td><code>0</code></td><td>Zero-pad to <code>width</code> instead of space-padding. Sign-aware (<code>-03.14</code>).</td></tr>
+      <tr><td><code>width</code></td><td>Minimum total field width.</td></tr>
+      <tr><td><code>.prec</code></td><td>Number of decimal digits (for <code>f</code>/<code>e</code>); significant digits for the default type and <code>g</code>.</td></tr>
+      <tr><td><code>.min-max</code></td><td>Range form: at least <code>min</code>, at most <code>max</code> decimals. Trailing zeros beyond <code>min</code> are stripped.</td></tr>
+      <tr><td><code>type</code></td><td>One letter choosing the representation (see the table below). Omit for the default output.</td></tr>
+    </table>
+    <p>The <code>type</code> letter picks how the number is rendered:</p>
+    <table class="optionsTable">
+      <tr><th>Type</th><th>Meaning</th><th>Example</th><th>Output</th></tr>
+      <tr><td><code>f</code></td><td>Fixed-point (decimal places)</td><td><code>.2f</code> of <code>3.14159</code></td><td><code>3.14</code></td></tr>
+      <tr><td><code>e</code></td><td>Scientific notation</td><td><code>.2e</code> of <code>31415.9</code></td><td><code>3.14e+04</code></td></tr>
+      <tr><td><code>g</code></td><td>Significant digits, scientific when large</td><td><code>.3g</code> of <code>123456</code></td><td><code>1.23e+05</code></td></tr>
+      <tr><td><code>x</code></td><td>Hexadecimal</td><td><code>x</code> of <code>255</code></td><td><code>ff</code></td></tr>
+      <tr><td><code>b</code></td><td>Binary</td><td><code>b</code> of <code>5</code></td><td><code>101</code></td></tr>
+      <tr><td><code>o</code></td><td>Octal</td><td><code>o</code> of <code>64</code></td><td><code>100</code></td></tr>
+      <tr><td><code>d</code></td><td>Integer (truncates toward zero)</td><td><code>d</code> of <code>3.7</code></td><td><code>3</code></td></tr>
+    </table>
+    <p>The three float types (<code>f</code>, <code>e</code>, <code>g</code>) accept precision; <code>f</code> defaults to 6 decimals when none is given (<code>f</code> of <code>3.14159</code> &rarr; <code>3.141590</code>). The four integer types (<code>x</code>, <code>b</code>, <code>o</code>, <code>d</code>) reject precision since there is no fractional part. Hex, binary, and octal also reject <code>+</code>: they format as unsigned bit patterns, so a negative number shows its 64-bit two's-complement form (<code>x</code> of <code>-1</code> &rarr; <code>ffffffffffffffff</code>). Signed base-10 (<code>d</code>) accepts <code>+</code> normally.</p>
+    <p><strong>Alignment and zero-pad are mutually exclusive.</strong> The <code>0</code> flag zero-fills sign-aware to <code>width</code>; an explicit align (<code>&lt;&gt;^</code>) space-fills (or fills with your fill char) around the finished number. Asking for both &mdash; e.g. <code>&gt;05d</code> &mdash; is a compile-time error; pick one. (<code>05d</code> zero-pads, <code>&gt;5d</code> right-aligns with spaces.)</p>
+    <table class="optionsTable">
+      <tr><th>Spec</th><th>Value</th><th>Output</th><th>Note</th></tr>
+      <tr><td><code>05.2f</code></td><td><code>3.14159</code></td><td><code>03.14</code></td><td>zero-pad to width 5</td></tr>
+      <tr><td><code>+8.2f</code></td><td><code>3.14</code></td><td><code>&nbsp;&nbsp;&nbsp;+3.14</code></td><td>forced sign, space-pad to 8</td></tr>
+      <tr><td><code>&lt;8.2f</code></td><td><code>3.14159</code></td><td><code>3.14&nbsp;&nbsp;&nbsp;&nbsp;</code></td><td>left-align (frame)</td></tr>
+      <tr><td><code>&gt;8.2f</code></td><td><code>3.14159</code></td><td><code>&nbsp;&nbsp;&nbsp;&nbsp;3.14</code></td><td>right-align (frame)</td></tr>
+      <tr><td><code>^8.2f</code></td><td><code>3.14159</code></td><td><code>&nbsp;&nbsp;3.14&nbsp;&nbsp;</code></td><td>center (frame)</td></tr>
+      <tr><td><code>*&gt;8.2f</code></td><td><code>3.14159</code></td><td><code>****3.14</code></td><td>fill <code>*</code>, right</td></tr>
+      <tr><td><code>.2-5f</code></td><td><code>3.1</code></td><td><code>3.10</code></td><td>range precision, min 2 decimals</td></tr>
+      <tr><td><code>.2-5f</code></td><td><code>3.14159</code></td><td><code>3.14159</code></td><td>range precision, up to 5</td></tr>
+      <tr><td><code>.2e</code></td><td><code>31415.9</code></td><td><code>3.14e+04</code></td><td>scientific notation</td></tr>
+      <tr><td><code>.3g</code></td><td><code>123456</code></td><td><code>1.23e+05</code></td><td>3 significant digits (<code>g</code>)</td></tr>
+      <tr><td><code>08x</code></td><td><code>255</code></td><td><code>000000ff</code></td><td>hex, zero-pad</td></tr>
+      <tr><td><code>8b</code></td><td><code>5</code></td><td><code>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;101</code></td><td>binary, space-pad</td></tr>
+      <tr><td><code>05o</code></td><td><code>64</code></td><td><code>00100</code></td><td>octal, zero-pad</td></tr>
+      <tr><td><code>+</code></td><td><code>3.14</code></td><td><code>+3.14</code></td><td>forced sign only</td></tr>
+      <tr><td><code>d</code></td><td><code>3.7</code></td><td><code>3</code></td><td>truncates toward zero</td></tr>
+      <tr><td><code>+05d</code></td><td><code>-42</code></td><td><code>-0042</code></td><td>sign-aware zero-pad</td></tr>
+      <tr><td><code>&gt;05d</code></td><td><code>42</code></td><td><em>error</em></td><td>align + zero-pad conflict</td></tr>
+    </table>
+    <p>The numeric output is locale-independent: the decimal separator is always <code>.</code>, regardless of the system locale. This keeps CSV pipelines reproducible across machines. The <code>d</code> type truncates fractional input toward zero (<code>3.7</code> &rarr; <code>3</code>, <code>-3.7</code> &rarr; <code>-3</code>); for rounding use <code>round(num(1)) ~ d</code>.</p>
+    <p>The optional <code>n:</code> marker makes "this is a number" explicit. It never changes the output, so the long and short forms are interchangeable:</p>
+    <table class="optionsTable">
+      <tr><th>Long (with <code>n:</code>)</th><th>Short (bare)</th><th>Value</th><th>Output</th></tr>
+      <tr><td><code>n:.2f</code></td><td><code>.2f</code></td><td><code>3.14159</code></td><td><code>3.14</code></td></tr>
+      <tr><td><code>&lt;8 n:.2f</code></td><td><code>&lt;8.2f</code></td><td><code>3.14159</code></td><td><code>3.14&nbsp;&nbsp;&nbsp;&nbsp;</code></td></tr>
+      <tr><td><code>n:+06.1f</code></td><td><code>+06.1f</code></td><td><code>42</code></td><td><code>+042.0</code></td></tr>
+    </table>
+
+    <h4>Default type with precision behaves like <code>g</code></h4>
+    <p>Without a type letter and without precision, the number renders like the default output (<code>3.14</code>, <code>42</code>, <code>37.8</code>). <strong>Add a precision and the default type behaves like <code>g</code></strong> &mdash; <code>.N</code> means <em>significant digits</em>, switching to scientific notation when the magnitude warrants it. This matches Python and Rust, where the no-type float format is defined as "the same as <code>g</code>".</p>
+    <table class="optionsTable">
+      <tr><th>Spec</th><th>Value</th><th>Output</th><th>Why</th></tr>
+      <tr><td><code>.3</code></td><td><code>3.14159</code></td><td><code>3.14</code></td><td>3 significant digits</td></tr>
+      <tr><td><code>.3</code></td><td><code>1234.5678</code></td><td><code>1.23e+03</code></td><td><code>g</code> switches to scientific</td></tr>
+      <tr><td><code>.3</code></td><td><code>3.0</code></td><td><code>3</code></td><td><code>g</code> trims trailing zeros</td></tr>
+    </table>
+    <p>For fixed decimal places regardless of magnitude, use <code>f</code> explicitly: <code>.3f</code> on <code>3.0</code> &rarr; <code>3.000</code>.</p>
+
+    <h3>Text</h3>
+    <p>Grammar: <code>[ [fill]align ] [t:] [width] [.maxlen]</code></p>
+    <p>The optional <code>t:</code> marker sits after the frame's fill/align and before the body. As with numbers, <code>width</code> is normally in the body; with a frame in front of a marker it may sit in the frame (<code>&gt;8 t:.3</code>), but never in both.</p>
+    <p>Pads, aligns, and optionally truncates a string-returning formula. Length semantics operate on <strong>UTF-8 codepoints</strong>, so multi-byte characters like <code>&auml;</code> count as one.</p>
+    <table class="optionsTable">
+      <tr><th>Part</th><th>Meaning</th></tr>
+      <tr><td><code>fill</code></td><td>Optional single padding character. Must be followed by an align char to disambiguate from width. Defaults to space.</td></tr>
+      <tr><td><code>align</code></td><td><code>&lt;</code> left, <code>&gt;</code> right, <code>^</code> center. Optional. Text defaults to <code>&lt;</code> (left).</td></tr>
+      <tr><td><code>width</code></td><td>Minimum codepoint length; pads with <code>fill</code> to reach this width.</td></tr>
+      <tr><td><code>.maxlen</code></td><td>Maximum codepoint length; truncates at a codepoint boundary if exceeded.</td></tr>
+    </table>
+    <p><strong>No marker is required.</strong> A bare frame spec on a string-returning formula (e.g. <code>txt(1)</code>, <code>num2rom(...)</code>, <code>'literal'</code>, or any ExprTk string concatenation) is treated as text &mdash; the value being a string is enough. The optional <code>t:</code> marker asserts "this is a string" but changes nothing about the output.</p>
+    <p>The <code>.maxlen</code> part is the truncation control: if the string is longer than <code>maxlen</code> codepoints, it is cut to that length (at a codepoint boundary) <strong>before</strong> any padding is applied. This is the same <code>.N</code> syntax the numeric specs use for precision &mdash; on a string it means "cut to N characters", on a number it means "N decimal/significant digits". The value's type decides which; that is why one spec like <code>&gt;8.3</code> does the right thing on either (see the contrast table below).</p>
+    <table class="optionsTable">
+      <tr><th>Spec</th><th>Input</th><th>Output</th><th>Note</th></tr>
+      <tr><td><code>&lt;15</code></td><td><code>"foo"</code></td><td><code>"foo&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"</code></td><td>left (text default)</td></tr>
+      <tr><td><code>&gt;15</code></td><td><code>"foo"</code></td><td><code>"&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;foo"</code></td><td>right</td></tr>
+      <tr><td><code>^15</code></td><td><code>"foo"</code></td><td><code>"&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;foo&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"</code></td><td>center</td></tr>
+      <tr><td><code>.5</code></td><td><code>"hello world"</code></td><td><code>"hello"</code></td><td>truncate to 5, no padding</td></tr>
+      <tr><td><code>&gt;8.3</code></td><td><code>"hello"</code></td><td><code>"&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hel"</code></td><td>truncate to 3, then right-pad to 8</td></tr>
+      <tr><td><code>*&lt;15</code></td><td><code>"foo"</code></td><td><code>"foo************"</code></td><td>fill <code>*</code>, left</td></tr>
+      <tr><td><code>.&lt;15</code></td><td><code>"Ch1"</code></td><td><code>"Ch1............"</code></td><td>fill <code>.</code>, left</td></tr>
+      <tr><td><code>0&gt;5</code></td><td><code>"42"</code></td><td><code>"00042"</code></td><td>fill <code>0</code>, right</td></tr>
+      <tr><td><code>&lt;10</code></td><td><code>"Gr&ouml;&szlig;e"</code></td><td><code>"Gr&ouml;&szlig;e&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"</code></td><td>5 codepoints</td></tr>
+      <tr><td><code>.3</code></td><td><code>"Gr&ouml;&szlig;e"</code></td><td><code>"Gr&ouml;"</code></td><td>cut at codepoint boundary</td></tr>
+    </table>
+    <p>If both fill and align use the same character (<code>&lt;&lt;10</code> &rarr; fill <code>&lt;</code>, align <code>&lt;</code>), the lookahead still resolves cleanly: a fill character is only consumed when an align char follows it.</p>
+    <p>The optional <code>t:</code> marker makes "this is text" explicit. Like <code>n:</code>, it never changes the output &mdash; long and short are interchangeable:</p>
+    <table class="optionsTable">
+      <tr><th>Long (with <code>t:</code>)</th><th>Short (bare)</th><th>Input</th><th>Output</th></tr>
+      <tr><td><code>t:.3</code></td><td><code>.3</code></td><td><code>"Bericht"</code></td><td><code>Ber</code></td></tr>
+      <tr><td><code>&gt;8 t:.3</code></td><td><code>&gt;8.3</code></td><td><code>"Bericht"</code></td><td><code>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Ber</code></td></tr>
+      <tr><td><code>t:10</code></td><td><code>10</code></td><td><code>"foo"</code></td><td><code>foo&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</code></td></tr>
+    </table>
+    <p><strong><code>.N</code> is the same syntax on numbers and strings &mdash; only its meaning follows the value type.</strong> This is what lets you write one spec and let the value decide, so a marker is usually unnecessary:</p>
+    <table class="optionsTable">
+      <tr><th>Spec</th><th>On a number (<code>3.14159</code>)</th><th>On a string (<code>"hello"</code>)</th></tr>
+      <tr><td><code>.3</code></td><td><code>3.14</code> &mdash; 3 significant digits</td><td><code>hel</code> &mdash; cut to 3 codepoints</td></tr>
+      <tr><td><code>&gt;8.3</code></td><td><code>&nbsp;&nbsp;&nbsp;&nbsp;3.14</code> &mdash; precision, then pad</td><td><code>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hel</code> &mdash; truncate, then pad</td></tr>
+    </table>
+    <p>The engine routes a number-returning formula through the numeric path and a string-returning formula through the text path automatically, so the same written spec adapts to whichever it gets.</p>
+
+    <h4>Type markers <code>n:</code> and <code>t:</code></h4>
+    <p>The <code>n:</code> and <code>t:</code> markers are shown alongside the bare forms above &mdash; they never change the output, so on the matching value type they are purely cosmetic. Their only job is to <strong>assert the expected type</strong>, so a mismatch fails loudly at compile time instead of being silently reinterpreted. Reach for them when you want a rule to reject the wrong input type, or for visual symmetry with the <code>d:</code> / <code>ts:</code> markers.</p>
+    <table class="optionsTable">
+      <tr><th>Block</th><th>Value</th><th>Result</th></tr>
+      <tr><td><code>(?= num(1) ~ &gt;5 t: )</code></td><td><code>42</code></td><td><em>error</em> &mdash; <code>t:</code> wants a string</td></tr>
+      <tr><td><code>(?= num(1) ~ n:5.2f )</code></td><td><code>42</code></td><td><code>42.00</code> &mdash; matches, formats</td></tr>
+      <tr><td><code>(?= txt(1) ~ n:5.2f )</code></td><td><code>"ab"</code></td><td><em>error</em> &mdash; <code>n:5.2f</code> wants a number</td></tr>
+    </table>
+    <p><strong>One asymmetry worth knowing.</strong> A <code>t:</code> spec is always a real text assertion. An <code>n:</code> spec only asserts "number" when the spec carries a trait that is <em>exclusively</em> numeric &mdash; a type letter (<code>f</code>/<code>e</code>/<code>g</code>/<code>x</code>/<code>b</code>/<code>o</code>/<code>d</code>), a sign (<code>+</code>), zero-pad (<code>0</code>), or a range precision (<code>.min-max</code>). If the spec after <code>n:</code> is only a frame (<code>&gt;6 n:</code>) or carries just a plain <code>.N</code> precision (<code>n:.3</code>) &mdash; which is polymorphic, not exclusively numeric &mdash; the marker is cosmetic and the spec stays type-neutral: on a string it still formats as text (<code>n:.3</code> on <code>"hello"</code> &rarr; <code>"hel"</code>, truncation). So <code>n:5.2f</code> on a string is an error, but <code>&gt;6 n:</code> and <code>n:.3</code> on a string are not. For a hard "numbers only" guarantee, give the spec an exclusively numeric trait, not just a frame or a plain <code>.N</code>.</p>
+
+    <h3>Duration</h3>
+    <p>Grammar: <code>[ [fill]align ] t&lt;unit&gt;:&lt;mode&gt;</code></p>
+    <p>Treats the value as a duration measured in <code>unit</code> and renders it as a clock-like string. An optional frame may precede the marker (see "Frame before a marker" below).</p>
+    <table class="optionsTable">
+      <tr><th>Unit</th><th>Meaning</th></tr>
+      <tr><td><code>ts</code></td><td>seconds</td></tr>
+      <tr><td><code>tm</code></td><td>minutes</td></tr>
+      <tr><td><code>th</code></td><td>hours</td></tr>
+      <tr><td><code>td</code></td><td>days</td></tr>
+    </table>
+    <table class="optionsTable">
+      <tr><th>Mode</th><th>Output shape</th><th>Example (for 3725 seconds)</th></tr>
+      <tr><td><code>ms</code></td><td><code>M:SS</code></td><td><code>62:05</code></td></tr>
+      <tr><td><code>hm</code></td><td><code>H:MM</code></td><td><code>1:02</code></td></tr>
+      <tr><td><code>hms</code></td><td><code>H:MM:SS</code></td><td><code>1:02:05</code></td></tr>
+      <tr><td><code>dh</code></td><td><code>D HH</code></td><td>(<code>th:dh</code> on 25h &rarr; <code>1 01</code>)</td></tr>
+      <tr><td><code>dhm</code></td><td><code>D HH:MM</code></td><td>(<code>td:dhm</code> on 1.5d &rarr; <code>1 12:00</code>)</td></tr>
+      <tr><td><code>dhms</code></td><td><code>D HH:MM:SS</code></td><td>(<code>td:dhms</code> on 1.5d &rarr; <code>1 12:00:00</code>)</td></tr>
+    </table>
+    <p>The mode is <strong>mandatory</strong> &mdash; <code>ts:</code> alone is not enough, you must pick a mode. Fractional input is truncated (toward zero) before splitting into components. Negative durations carry a leading <code>-</code>. The <code>t</code> marker is shared with <strong>text</strong> (<code>t:</code>): the parser looks at the second character &mdash; <code>:</code> takes the text path, a unit letter (<code>s</code>/<code>m</code>/<code>h</code>/<code>d</code>) takes the duration path, so <code>t:</code> (text) and <code>ts:hms</code> (duration) cannot be confused.</p>
+    <table class="optionsTable">
+      <tr><th>Spec</th><th>Value</th><th>Output</th></tr>
+      <tr><td><code>ts:hms</code></td><td><code>3725</code></td><td><code>1:02:05</code></td></tr>
+      <tr><td><code>&gt;12 ts:hms</code></td><td><code>3725</code></td><td><code>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1:02:05</code></td></tr>
+      <tr><td><code>^12 ts:hms</code></td><td><code>3725</code></td><td><code>&nbsp;&nbsp;1:02:05&nbsp;&nbsp;&nbsp;</code></td></tr>
+    </table>
+
+    <h3>Date</h3>
+    <p>Grammar:</p>
+    <ul>
+      <li><code>[ [fill]align ] d:strftime_pattern</code> &mdash; local time</li>
+      <li><code>[ [fill]align ] d:utc:strftime_pattern</code> &mdash; UTC (opt-in)</li>
+    </ul>
+    <p>Treats the value as a Unix timestamp (seconds since 1970-01-01 UTC) and formats it through <code>strftime</code>. A bare <code>d:</code> renders in local time; the optional <code>utc:</code> keyword switches the output to UTC. Only the exact prefix <code>utc:</code> is the marker, so a pattern that itself contains colons (e.g. <code>%H:%M:%S</code>) is read correctly. An optional frame may precede the marker (see "Frame before a marker" below).</p>
+    <p>The pattern takes the strftime specifiers of the Windows C runtime; any other is reported as an error. Literal text between specifiers is passed through verbatim. Common specifiers:</p>
+    <table class="optionsTable">
+      <tr><th>Specifier</th><th>Meaning</th></tr>
+      <tr><td><code>%Y</code> <code>%y</code></td><td>4-digit year / 2-digit year</td></tr>
+      <tr><td><code>%m</code> <code>%d</code></td><td>Month (01..12) / day of month (01..31)</td></tr>
+      <tr><td><code>%H</code> <code>%I</code></td><td>Hour 24h (00..23) / hour 12h (01..12)</td></tr>
+      <tr><td><code>%M</code> <code>%S</code></td><td>Minute (00..59) / second (00..60)</td></tr>
+      <tr><td><code>%A</code> <code>%a</code></td><td>Full weekday name / abbreviated (<code>Monday</code> / <code>Mon</code>)</td></tr>
+      <tr><td><code>%B</code> <code>%b</code></td><td>Full month name / abbreviated (<code>January</code> / <code>Jan</code>)</td></tr>
+      <tr><td><code>%j</code></td><td>Day of year (001..366)</td></tr>
+      <tr><td><code>%V</code></td><td>ISO 8601 week number (01..53)</td></tr>
+      <tr><td><code>%U</code> <code>%W</code></td><td>Week number, Sunday-start / Monday-start</td></tr>
+      <tr><td><code>%F</code></td><td>Shortcut for <code>%Y-%m-%d</code></td></tr>
+      <tr><td><code>%T</code></td><td>Shortcut for <code>%H:%M:%S</code></td></tr>
+      <tr><td><code>%R</code></td><td>Shortcut for <code>%H:%M</code></td></tr>
+      <tr><td><code>%D</code></td><td>Shortcut for <code>%m/%d/%y</code></td></tr>
+      <tr><td><code>%c</code> <code>%x</code> <code>%X</code></td><td>Locale-aware date+time / date / time</td></tr>
+      <tr><td><code>%p</code></td><td><code>AM</code> / <code>PM</code> (locale-dependent)</td></tr>
+      <tr><td><code>%z</code> <code>%Z</code></td><td>Timezone offset (<code>+0200</code>) / name (<code>CEST</code>)</td></tr>
+      <tr><td><code>%%</code></td><td>Literal <code>%</code></td></tr>
+    </table>
+    <p>Weekday and month names (<code>%A</code>, <code>%B</code>) follow the user's system locale and are emitted as proper Unicode, so localized names with accents (for example German &quot;M&auml;rz&quot;, &quot;Mittwoch&quot;) render correctly. The full list of <code>strftime</code> specifiers is platform-defined; literal non-ASCII text in the pattern passes through unchanged.</p>
+    <table class="optionsTable">
+      <tr><th>Spec</th><th>Timestamp</th><th>Output (UTC)</th></tr>
+      <tr><td><code>d:utc:%Y-%m-%d</code></td><td><code>1700000000</code></td><td><code>2023-11-14</code></td></tr>
+      <tr><td><code>&gt;15 d:utc:%Y-%m-%d</code></td><td><code>1700000000</code></td><td><code>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;2023-11-14</code></td></tr>
+      <tr><td><code>d:utc:%Y-%m-%dT%H:%M:%SZ</code></td><td><code>1700000000</code></td><td><code>2023-11-14T22:13:20Z</code></td></tr>
+      <tr><td><code>d:utc:%d.%m.%Y</code></td><td><code>1700000000</code></td><td><code>14.11.2023</code></td></tr>
+      <tr><td><code>d:utc:%A</code></td><td><code>0</code></td><td><code>Thursday</code> / <code>Donnerstag</code> (locale)</td></tr>
+      <tr><td><code>d:utc:Year %Y, week %V</code></td><td><code>1700000000</code></td><td><code>Year 2023, week 46</code></td></tr>
+    </table>
+    <p><strong>Range:</strong> timestamps must be &ge; 0 (years 1970 onwards). Negative values produce empty output. Subseconds are truncated (<code>1700000000.7</code> is treated as <code>1700000000</code>).</p>
+    <p><strong>Tilde in date patterns:</strong> <code>~</code> is the spec separator and therefore cannot appear inside the strftime pattern &mdash; use any other literal between specifiers (<code>-</code>, <code>/</code>, <code>:</code>, space, etc.). Standard date/time separators are unaffected.</p>
+
+    <h4>Frame before a marker</h4>
+    <p>The rule is uniform across every marker: the frame (fill/align/width) leads, then the marker (<code>n:</code>, <code>t:</code>, <code>d:</code>, <code>ts:</code>/<code>tm:</code>/<code>th:</code>/<code>td:</code>), then the body. One optional space is allowed between the frame and the marker, so <code>&gt;12 d:%Y</code> and <code>&gt;12d:%Y</code> are identical. A marker placed before the frame (<code>n:&lt;8.2f</code>, <code>t:&gt;8.3</code>) is rejected &mdash; the frame always comes first. A marker with no frame at all (<code>n:5.2f</code>, <code>d:%Y</code>) is fine; there is simply nothing to lead.</p>
+    <table class="optionsTable">
+      <tr><th>Spec</th><th>Value</th><th>Output</th></tr>
+      <tr><td><code>&gt;12 ts:hms</code></td><td><code>3725</code></td><td><code>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1:02:05</code></td></tr>
+      <tr><td><code>&gt;12ts:hms</code></td><td><code>3725</code></td><td><code>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1:02:05</code></td></tr>
+      <tr><td><code>^15 d:utc:%Y-%m-%d</code></td><td><code>1700000000</code></td><td><code>&nbsp;&nbsp;2023-11-14&nbsp;&nbsp;&nbsp;</code></td></tr>
+      <tr><td><code>&lt;8 n:.2f</code></td><td><code>3.14159</code></td><td><code>3.14&nbsp;&nbsp;&nbsp;&nbsp;</code></td></tr>
+      <tr><td><code>&gt;8 t:.3</code></td><td><code>"hello"</code></td><td><code>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;hel</code></td></tr>
+    </table>
+
+    <h3>Errors and edge cases</h3>
+    <ul>
+      <li><strong>Invalid spec at compile time</strong> &mdash; <code>(?=hit ~ 99q)</code> produces <code>Invalid format spec "99q": Unknown numeric type letter; expected f/e/g/x/b/o/d</code>. The rule fails to compile; no replacements run.</li>
+      <li><strong>Alignment + zero-pad</strong> &mdash; combining an explicit align with the <code>0</code> flag (e.g. <code>&gt;05d</code>, or <code>&gt;8 n:05</code> where the align comes from the frame) is rejected at compile time; the two fills conflict. Use one or the other.</li>
+      <li><strong>Marker before the frame</strong> &mdash; <code>n:&lt;8.2f</code> or <code>t:&gt;8.3</code> is rejected: the frame must lead, so write <code>&lt;8 n:.2f</code> / <code>&gt;8 t:.3</code>. A bare body marker with no frame (<code>n:5.2f</code>, <code>t:.5</code>) is fine.</li>
+      <li><strong>Width given twice</strong> &mdash; stating a width in both the frame and the body (<code>&gt;8 n:5.2f</code>) is rejected; put it in one place.</li>
+      <li><strong>Type assertion mismatch</strong> &mdash; a marker that contradicts the value type is rejected at compile time:
+        <ul>
+          <li><code>t:</code> on a numeric-returning formula &rarr; error (text spec wants a string).</li>
+          <li>A spec with an exclusively numeric trait (<code>5.2f</code>, <code>08x</code>, <code>d:</code>, <code>ts:</code>) on a string-returning formula &rarr; error.</li>
+          <li>A <strong>bare frame</strong> (<code>&gt;8</code>, <code>^10</code>, <code>.5</code>) carries no type assertion and applies to either type &mdash; never a mismatch.</li>
+        </ul>
+      </li>
+      <li><strong>NaN / Inf</strong> &mdash; when the formula produces <code>NaN</code> (e.g. parsing a non-numeric capture) or <code>Inf</code> (e.g. division by zero), the spec is not applied; the recoverable-error dialog appears, leaving the original match untouched if skipped.</li>
+      <li><strong><code>~</code> inside the formula</strong> &mdash; the splitter takes the <strong>last</strong> <code>~</code> outside string quotes. ExprTk string literals (<code>'a~b'</code>) are quote-aware, so a <code>~</code> inside them does not split:
+        <p><code>(?= 'note ~ check' + txt(1) ~ &gt;20 )</code></p>
+        The <code>~</code> inside the single-quoted literal is part of the formula; the final <code>~</code> is the spec separator.
+      </li>
+    </ul>
+  </section>
+
+  <br>
+
+  <section id="exprtk-date">
+    <h2>Date Handling</h2>
+    <p>ExprTk provides three date-related functions:</p>
+    <pre><code>now()              -&gt;  Unix timestamp (current time, with subsecond fraction)
+today()            -&gt;  Unix timestamp at local midnight today
+todate(text, fmt)  -&gt;  Unix timestamp (parses a date string)</code></pre>
+    <p>All three return seconds since 1970-01-01 UTC as <code>double</code>. They pair directly with <code>d:fmt</code> for output.</p>
+    <p><code>now()</code> reads the current system clock on every call (it's live, not cached per replace-all). To freeze it for a multi-step expression, assign it once: <code>var t := now(); ...</code>.</p>
+    <p><code>today()</code> is the timestamp of <strong>00:00:00 in the local time zone today</strong> &mdash; useful for "seconds since midnight" patterns or comparing dates without time-of-day.</p>
+    <p>Examples:</p>
+    <pre><code>(?= now() ~ d:%Y-%m-%d %H:%M:%S )      # current local timestamp
+(?= today() ~ d:%Y-%m-%d )             # today's date only
+(?= (now() - today()) / 3600 )          # hours since midnight (e.g. 14.67)
+(?= floor((now() - todate(txt(1), '%Y-%m-%d')) / 86400) )  # days since a date</code></pre>
+    <p>For <code>todate</code> specifically, the inverse of the <code>d:fmt</code> output spec:</p>
+    <p><code>todate(text, fmt)  -&gt;  Unix timestamp</code></p>
+    <p>Parses <code>text</code> against the strftime-style <code>fmt</code> pattern and returns the resulting time as seconds since 1970-01-01 UTC. As with <code>d:fmt</code>:</p>
+    <ul>
+      <li>without <code>utc:</code> keyword &rarr; input is interpreted as <strong>local time</strong></li>
+      <li>with <code>utc:</code> keyword &rarr; input is interpreted as <strong>UTC</strong></li>
+    </ul>
+    <p>A month or day missing from the format defaults to the first (<code>todate('05/2023', '%m/%Y')</code> is May 1), missing time fields to midnight. On parse failure (malformed input, out-of-range fields such as <code>2023-02-30</code>, format mismatch) the function returns <code>NaN</code>, which flows through the standard recoverable-error dialog &mdash; the match stays untouched on Skip.</p>
+
+    <h3>Format specifiers for parsing (todate)</h3>
+    <p><code>todate</code> accepts a deliberately small subset of strftime &mdash; everything you need for the common date formats, nothing locale-dependent:</p>
+    <table class="optionsTable">
+      <tr><th>Specifier</th><th>Meaning</th></tr>
+      <tr><td><code>%Y</code></td><td>4-digit year</td></tr>
+      <tr><td><code>%y</code></td><td>2-digit year (00..68 &rarr; 2000..2068, 69..99 &rarr; 1969..1999)</td></tr>
+      <tr><td><code>%m</code></td><td>Month (01..12)</td></tr>
+      <tr><td><code>%d</code></td><td>Day of month (01..31)</td></tr>
+      <tr><td><code>%H</code></td><td>Hour (00..23)</td></tr>
+      <tr><td><code>%I</code></td><td>Hour (01..12), needs <code>%p</code></td></tr>
+      <tr><td><code>%M</code></td><td>Minute (00..59)</td></tr>
+      <tr><td><code>%S</code></td><td>Second (00..60, leap second allowed)</td></tr>
+      <tr><td><code>%p</code></td><td><code>AM</code> or <code>PM</code> (case-insensitive)</td></tr>
+      <tr><td><code>%F</code></td><td>Shortcut for <code>%Y-%m-%d</code></td></tr>
+      <tr><td><code>%T</code></td><td>Shortcut for <code>%H:%M:%S</code></td></tr>
+      <tr><td><code>%%</code></td><td>Literal <code>%</code></td></tr>
+    </table>
+    <p>Whitespace in the format matches <strong>zero or more</strong> whitespace characters in the input. Literal characters must match exactly. Trailing characters in the input beyond what the format consumes are tolerated.</p>
+
+    <h3>Quoting the format string in ExprTk</h3>
+    <p><strong>Use single quotes</strong> for <code>todate</code>'s format string. ExprTk strings are always single-quoted; a double-quoted string is a token error:</p>
+    <table class="optionsTable">
+      <tr><th>Form</th><th>Status</th></tr>
+      <tr><td><code>todate(txt(0), '%Y-%m-%d')</code></td><td>&check; works</td></tr>
+      <tr><td><code>todate(txt(0), 'utc:%Y-%m-%d')</code></td><td>&check; works (UTC)</td></tr>
+      <tr><td><code>todate(txt(0), "%Y-%m-%d")</code></td><td>&times; token error</td></tr>
+    </table>
+    <p>The <code>d:fmt</code> output spec is not affected &mdash; the pattern follows after the <code>d:</code> marker and is consumed by the FormatSpec parser, not by the ExprTk lexer.</p>
+
+    <h3>Time-zone consistency in round-trips</h3>
+    <p>Mixing local and UTC across <code>todate</code> and <code>d:fmt</code> produces an offset of one time zone. For predictable round-trips, use the <strong>same</strong> UTC/local choice on both sides:</p>
+    <table class="optionsTable">
+      <tr><th>Form</th><th>Status</th></tr>
+      <tr><td><code>(?= todate(txt(0), 'utc:%Y-%m-%d') ~ d:utc:%Y-%m-%d )</code></td><td>&check; pure UTC</td></tr>
+      <tr><td><code>(?= todate(txt(0), '%Y-%m-%d') ~ d:%Y-%m-%d )</code></td><td>&check; pure local</td></tr>
+      <tr><td><code>(?= todate(txt(0), '%Y-%m-%d') ~ d:utc:%Y-%m-%d )</code></td><td>&#9888; offset by local TZ</td></tr>
+    </table>
+    <p>The third form is occasionally what you want (e.g. converting a wall-clock log time to a UTC timestamp for storage), but it should be a conscious choice.</p>
+
+    <h3>Date arithmetic</h3>
+    <p>Once a date is a Unix timestamp it's just a number, so all of ExprTk's math applies. A few patterns that come up often:</p>
+    <table class="optionsTable">
+      <tr><th>Goal</th><th>Snippet</th></tr>
+      <tr><td>Add one day</td><td><code>todate(txt(0), 'utc:%Y-%m-%d') + 86400</code></td></tr>
+      <tr><td>Add one week</td><td><code>todate(txt(0), 'utc:%Y-%m-%d') + 7 * 86400</code></td></tr>
+      <tr><td>Add one hour</td><td><code>todate(txt(0), 'utc:%Y-%m-%dT%H:%M:%S') + 3600</code></td></tr>
+      <tr><td>Difference (days)</td><td><code>(todate(txt(2), 'utc:%F') - todate(txt(1), 'utc:%F')) / 86400</code></td></tr>
+    </table>
+    <p>There is no built-in "add one month" &mdash; months have variable length, so adding <code>30 * 86400</code> is the usual approximation. For exact month arithmetic, switch to the Lua engine which exposes the full <code>os.date</code> / <code>os.time</code> table API.</p>
+  </section>
+
+  <br>
+
+  <section id="exprtk-examples">
+    <h2>More Examples</h2>
+    <p>The examples below are drawn from typical text-processing tasks. Each row in the table is a <strong>single rule</strong> &mdash; copy the Find and Replace columns straight into MultiReplace, set the engine to ExprTk, enable Formula Support and Regex.</p>
+
+    <h3>Numeric transformation</h3>
+    <table class="optionsTable">
+      <tr>
+        <th>Find</th>
+        <th>Replace</th>
+        <th>Description</th>
+      </tr>
+      <tr>
+        <td><code>(\d+\.?\d*)</code></td>
+        <td><code>(?=roundn(num(1), 2))</code></td>
+        <td>Round all numbers to 2 decimal places.</td>
+      </tr>
+      <tr>
+        <td><code>(-?\d+\.?\d*)</code></td>
+        <td><code>(?=clamp(0, num(1), 100))</code></td>
+        <td>Clamp every value to the range <code>[0..100]</code>.</td>
+      </tr>
+      <tr>
+        <td><code>(-?\d+\.?\d*)</code></td>
+        <td><code>(?=abs(num(1)))</code></td>
+        <td>Take the absolute value of every number.</td>
+      </tr>
+      <tr>
+        <td><code>(\d+\.?\d*)</code></td>
+        <td><code>(?=num(1) * 2.54)</code></td>
+        <td>Convert inches to centimeters (&times;2.54).</td>
+      </tr>
+      <tr>
+        <td><code>(\d+\.?\d*)</code></td>
+        <td><code>(?=(num(1) - 32) * 5/9)</code></td>
+        <td>Convert &deg;F to &deg;C.</td>
+      </tr>
+    </table>
+
+    <h3>Conditional / filtering</h3>
+    <table class="optionsTable">
+      <tr>
+        <th>Find</th>
+        <th>Replace</th>
+        <th>Description</th>
+      </tr>
+      <tr>
+        <td><code>(\d+)</code></td>
+        <td><code>(?=num(1) &lt; 100 ? skip() : num(1))</code></td>
+        <td>Keep only numbers &ge; 100; smaller ones stay untouched (skipped, not zeroed).</td>
+      </tr>
+      <tr>
+        <td><code>(\d+\.?\d*)</code></td>
+        <td><code>(?=inrange(0, num(1), 1) ? num(1) : skip())</code></td>
+        <td>Keep only values in <code>[0..1]</code>, skip the rest.</td>
+      </tr>
+      <tr>
+        <td><code>(\d+\.?\d*)</code></td>
+        <td><code>(?=num(1) &gt; avg(0, 100, 200) ? num(1) : skip())</code></td>
+        <td>Skip below-average values (here against a fixed reference average).</td>
+      </tr>
+      <tr>
+        <td><code>(\S+)</code></td>
+        <td><code>(?=isnum(txt(1)) ? num(1) * 2 : skip())</code></td>
+        <td>Double numeric captures, leave non-numeric ones untouched.</td>
+      </tr>
+    </table>
+
+    <h3>Mixed expressions in one rule</h3>
+    <table class="optionsTable">
+      <tr>
+        <th>Find</th>
+        <th>Replace</th>
+        <th>Description</th>
+      </tr>
+      <tr>
+        <td><code>(\d+),(\d+)</code></td>
+        <td><code>total=(?=num(1)+num(2)) avg=(?=avg(num(1),num(2)))</code></td>
+        <td>Two independent expressions in one replace, each in its own <code>(?=)</code>.</td>
+      </tr>
+      <tr>
+        <td><code>(\d+\.?\d*)</code></td>
+        <td><code>(?=num(1)) cm = (?=num(1)/2.54) inches</code></td>
+        <td>Output original and converted value side-by-side.</td>
+      </tr>
+      <tr>
+        <td><code>(\d+\.?\d*),(\d+\.?\d*)</code></td>
+        <td><code>distance=(?=hypot(num(1), num(2)))</code></td>
+        <td>Euclidean distance from two coordinate values.</td>
+      </tr>
+    </table>
+
+    <h3>Statistics</h3>
+    <table class="optionsTable">
+      <tr>
+        <th>Find</th>
+        <th>Replace</th>
+        <th>Description</th>
+      </tr>
+      <tr>
+        <td><code>(-?\d+\.?\d*)</code></td>
+        <td><code>(?=ncdf(num(1)))</code></td>
+        <td>Z-score to percentile via the standard normal CDF (e.g. <code>1.96</code> &rarr; <code>0.975</code>).</td>
+      </tr>
+      <tr>
+        <td><code>(-?\d+\.?\d*)</code></td>
+        <td><code>(?=erf(num(1)))</code></td>
+        <td>Error function &mdash; handy for diffusion / probability calculations.</td>
+      </tr>
+    </table>
+
+    <h3>String composition</h3>
+    <table class="optionsTable">
+      <tr>
+        <th>Find</th>
+        <th>Replace</th>
+        <th>Description</th>
+      </tr>
+      <tr>
+        <td><code>(\w+)</code></td>
+        <td><code>(?='&lt;' + txt(1) + '&gt;')</code></td>
+        <td>Wrap every match in angle brackets.</td>
+      </tr>
+      <tr>
+        <td><code>(\d+)</code></td>
+        <td><code>#(?=CNT): (?=txt(1))</code></td>
+        <td>Prefix each match with a running counter.</td>
+      </tr>
+      <tr>
+        <td><code>(\w+)</code></td>
+        <td><code>(?=fname + ': ' + txt(1))</code></td>
+        <td>Tag each match with the source filename.</td>
+      </tr>
+    </table>
+
+    <h3>Output formatting</h3>
+    <table class="optionsTable">
+      <tr>
+        <th>Find</th>
+        <th>Replace</th>
+        <th>Description</th>
+      </tr>
+      <tr><td><code>(\d+\.?\d*)</code></td><td><code>(?=num(1) ~ .2f)</code></td><td>Render with exactly 2 decimals (<code>3.1</code> &rarr; <code>3.10</code>).</td></tr>
+      <tr><td><code>(\d+\.?\d*)</code></td><td><code>(?=num(1) ~ 010.4f)</code></td><td>10-char wide, zero-padded, 4 decimals (<code>3.14</code> &rarr; <code>00003.1400</code>).</td></tr>
+      <tr><td><code>(-?\d+\.?\d*)</code></td><td><code>(?=num(1) ~ +.2f)</code></td><td>Always show sign (<code>3.14</code> &rarr; <code>+3.14</code>, <code>-3.14</code> &rarr; <code>-3.14</code>).</td></tr>
+      <tr><td><code>(\d+\.?\d*)</code></td><td><code>(?=num(1) ~ .2-6f)</code></td><td>Up to 6 decimals, at least 2, trailing zeros stripped.</td></tr>
+      <tr><td><code>(\d+)</code></td><td><code>0x(?=num(1) ~ 08x)</code></td><td>Decimal &rarr; 8-digit zero-padded hex (<code>255</code> &rarr; <code>0x000000ff</code>).</td></tr>
+      <tr><td><code>(\d+)</code></td><td><code>(?=num(1) ~ 8b)</code></td><td>Decimal &rarr; binary (<code>5</code> &rarr; <code>     101</code>).</td></tr>
+      <tr><td><code>(\d+)</code></td><td><code>(?=num(1) ~ ts:hms)</code></td><td>Seconds &rarr; <code>H:MM:SS</code> (<code>3725</code> &rarr; <code>1:02:05</code>).</td></tr>
+      <tr><td><code>(\d+)</code></td><td><code>(?=num(1) ~ tm:hm)</code></td><td>Minutes &rarr; <code>H:MM</code> workday format (<code>480</code> &rarr; <code>8:00</code>).</td></tr>
+    </table>
+
+    <h3>Date handling</h3>
+    <table class="optionsTable">
+      <tr>
+        <th>Find</th>
+        <th>Replace</th>
+        <th>Description</th>
+      </tr>
+      <tr><td><code>(\d+)</code></td><td><code>(?=num(1) ~ d:utc:%Y-%m-%d)</code></td><td>Unix timestamp &rarr; ISO date in UTC.</td></tr>
+      <tr><td><code>(\d+)</code></td><td><code>(?=num(1) ~ d:utc:%Y-%m-%dT%H:%M:%SZ)</code></td><td>Unix timestamp &rarr; ISO 8601 with Z suffix.</td></tr>
+      <tr><td><code>(\d{4})-(\d{2})-(\d{2})</code></td><td><code>(?=todate(txt(0), 'utc:%Y-%m-%d') ~ d:utc:%d.%m.%Y)</code></td><td>Reformat ISO date &rarr; DD.MM.YYYY.</td></tr>
+      <tr><td><code>(\d{2})\.(\d{2})\.(\d{4})</code></td><td><code>(?=todate(txt(0), 'utc:%d.%m.%Y') ~ d:utc:%Y-%m-%d)</code></td><td>Reformat DD.MM.YYYY &rarr; ISO date.</td></tr>
+      <tr><td><code>(\d{4})-(\d{2})-(\d{2})</code></td><td><code>(?=todate(txt(0), 'utc:%Y-%m-%d') + 86400 ~ d:utc:%Y-%m-%d)</code></td><td>Shift every ISO date by +1 day.</td></tr>
+      <tr><td><code>(\d{4})-(\d{2})-(\d{2})</code></td><td><code>(?=todate(txt(0), 'utc:%Y-%m-%d') ~ d:utc:%A)</code></td><td>Replace each ISO date with its weekday name.</td></tr>
+    </table>
+
+    <h3>Counters</h3>
+    <table class="optionsTable">
+      <tr>
+        <th>Find</th>
+        <th>Replace</th>
+        <th>Description</th>
+      </tr>
+      <tr>
+        <td><code>^</code></td>
+        <td><code>(?=CNT). </code></td>
+        <td>Number every line (insert at the start of each line).</td>
+      </tr>
+      <tr>
+        <td><code>;</code></td>
+        <td><code>(?=LCNT == 1 ? skip() : 0);</code></td>
+        <td>Put a <code>0</code> before every semicolon after the first one on each line.</td>
+      </tr>
+    </table>
+  </section>
+
+  <br>
+
+  <section id="exprtk-limitations">
+    <h2>Limitations</h2>
+    <p>ExprTk is deliberately scoped. Things it does <strong>not</strong> do:</p>
+    <ul>
+      <li><strong>String manipulation inside <code>(?=...)</code>.</strong> The String Pack covers the common cases codepoint-correctly: length (<code>len</code>), search (<code>find</code>), slicing (<code>slice</code>), splitting (<code>split</code>), trimming, replacement, repetition, and codepoint conversion (see <a href="#exprtk-stringpack">String Pack</a>). The low-level byte primitives <code>s[i:j]</code> and <code>s[]</code> remain for ASCII/byte work. For anything beyond the built-ins &mdash; formatted assembly, custom encodings, multi-step parsing &mdash; write helper functions in a <code>.elib</code> library (see <a href="#exprtk-loadlib">Library Loading via loadlib</a>).</li>
+      <li><strong>Byte-indexed slicing and wildcards in built-ins (<code>s[i:j]</code>, <code>like</code>, <code>ilike</code>).</strong> The built-in range slice and wildcard match work on raw bytes, not whole characters, so they can split or mismatch multi-byte sequences. For correct results use the <a href="#exprtk-stringpack">String Pack</a> &mdash; <code>slice()</code> for ranges, <code>find()</code> and <code>replace()</code> for substring search &mdash; and reserve the built-in operators for plain ASCII. String literals themselves (<code>'Gr&ouml;&szlig;e'</code>, <code>'caf&eacute;'</code>) compile and round-trip fine; the limit is only about those byte-indexed operators.</li>
+      <li><strong>No general user-defined state across matches.</strong> Each <code>(?=...)</code> evaluation starts fresh &mdash; you cannot create your own named variables that persist. The <a href="#exprtk-match-history">Match History</a> functions cover the common case (read earlier captures and block outputs), and <code>CNT</code> / <code>LCNT</code> are provided by the host. For arbitrary per-key state (a cumulative table keyed by string, a per-value tally), switch to the Lua engine and use <code>vars({...})</code>.</li>
+      <li><strong>No data file loading.</strong> ExprTk has no equivalent to Lua's <code>lvars</code> (preload variables from disk) or <code>lkp</code> (key lookup from disk). <code>loadlib</code> loads <strong>code</strong>, not data.</li>
+      <li><strong><code>todate</code> is intentionally minimal.</strong> It accepts the common strftime specifiers (<code>%Y %y %m %d %H %M %S %I %p %F %T %%</code>) &mdash; enough for ISO, European, US, and ISO 8601 dates with optional time-of-day. Locale-dependent fields like month names (<code>%B</code>), weekday names (<code>%A</code>), or week numbers (<code>%V</code>) are <strong>not</strong> accepted on the input side. For richer date input parsing, use Lua's date handling instead.</li>
+      <li><strong>Date timestamps must be &ge; 0.</strong> <code>d:fmt</code> and <code>todate</code> only handle years 1970 onwards. Negative timestamps produce empty output or NaN respectively.</li>
+    </ul>
+  </section>
+
+    </div>
+  </div>
+
+</article>
+
+</main>
+
+<footer id="footer">
+    <div id="foottext" class="linklist">
+        <a href="https://notepad-plus-plus.org/">Notepad++</a>  &bull; 
+        <a href="https://github.com/daddel80/notepadpp-multireplace">MultiReplace on GitHub</a>
+    </div>
+    <button type="button" id="fontdown" onclick="setFontDown();">Txt-</button>
+    <button type="button" id="fontup" onclick="setFontUp();">Txt+</button>
+</footer>
+
+</body>
+</html>

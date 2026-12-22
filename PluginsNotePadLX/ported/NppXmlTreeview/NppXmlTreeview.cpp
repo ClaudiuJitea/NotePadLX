@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 #include "PluginDockingQt.h"
 
 using nplx::host;
@@ -43,7 +44,6 @@ std::string pluginDir()
 	return p.substr(0, p.find_last_of('/'));
 }
 
-QString icon(const char* name) { return QString::fromStdString(pluginDir()) + QLatin1Char('/') + QLatin1String(name); }
 
 enum Role
 {
@@ -74,12 +74,12 @@ public:
 		auto* bar = new QHBoxLayout;
 		toggle = new QToolButton(this);
 		toggle->setObjectName(QStringLiteral("toggle"));
-		toggle->setIcon(QIcon(icon("toggle.png")));
+		toggle->setIcon(nplx::icon(QStringLiteral("tree_collapse")));
 		toggle->setToolTip(QStringLiteral("Collapse treeview"));
 		toggle->setAutoRaise(true);
 		mode = new QToolButton(this);
 		mode->setObjectName(QStringLiteral("nodeName"));
-		mode->setIcon(QIcon(icon("node-name.png")));
+		mode->setIcon(nplx::icon(QStringLiteral("name")));
 		mode->setToolTip(QStringLiteral("Node name"));
 		mode->setPopupMode(QToolButton::InstantPopup);
 		mode->setAutoRaise(true);
@@ -133,7 +133,7 @@ public:
 			tree->collapseAll();
 		if (tree->topLevelItemCount())
 			tree->scrollToItem(tree->topLevelItem(0));
-		toggle->setIcon(QIcon(icon(on ? "toggle.png" : "toggle-expand.png")));
+		toggle->setIcon(nplx::icon(on ? QStringLiteral("tree_collapse") : QStringLiteral("tree_expand")));
 		toggle->setToolTip(on ? QStringLiteral("Collapse treeview") : QStringLiteral("Expand treeview"));
 	}
 
@@ -259,7 +259,7 @@ void showPanel()
 	{
 		g_panel = new Panel;
 		static DockedWidgetData dock;
-		static const std::string tab = icon("blue-document-tree.png").toStdString();
+		static const std::string tab = nplx::iconFile(QStringLiteral("tree"));
 		dock.hClient = g_panel;
 		dock.pszName = "XML Treeview";
 		dock.dlgID = 0;
@@ -302,9 +302,7 @@ void onNotify(SCNotification* n)
 	{
 		case NPPN_TBMODIFICATION:
 		{
-			static const std::string png = icon("blue-document-tree.png").toStdString();
-			toolbarIconsWithDarkMode tb{ nullptr, png.c_str(), png.c_str() };
-			host().npp(NPPM_ADDTOOLBARICON_FORDARKMODE, static_cast<WPARAM>(g_funcs[0]._cmdID), reinterpret_cast<LPARAM>(&tb));
+			nplx::addToolbarIcon(g_funcs[0]._cmdID, QStringLiteral("tree"));
 			break;
 		}
 		case NPPN_FILEOPENED:

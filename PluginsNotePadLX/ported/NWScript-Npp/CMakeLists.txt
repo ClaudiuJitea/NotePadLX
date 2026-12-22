@@ -21,6 +21,4 @@ target_compile_definitions(NWScript-Npp PRIVATE NWSCRIPTNPP_VERSION="1.2.0" NWSC
 set_source_files_properties(${_nsclib} ${_native} ${_lexlib_sources} upstream/tinyxml2.cpp PROPERTIES COMPILE_OPTIONS "-w")
 nplx_port_files(NWScript-Npp NWScript-Npp.xml NWScript-Npp-EngineObjects.bin LICENSE
 	autoCompletion/nwscript.xml functionList/nwscript.xml functionList/overrideMap.xml
-	icons/CompilableFile.svg icons/CompileBatch.svg icons/NeverwinterApp.svg
-	icons/dark/CompilableFile.svg icons/dark/CompileBatch.svg icons/dark/NeverwinterApp.svg icons/attribution-notice.md
 	upstream/NscLib/License.txt upstream/NativeCompiler/gpl-3.0.txt)

@@ -27,6 +27,7 @@
 // NPLX: the ini is rewritten by the plugin kit when saved, so comments in it are not kept.
 
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -1105,12 +1106,8 @@ namespace
 				loadSettings();
 				if (!getBool("Global", "ShowTabBarIcons", true))
 					break;
-				static const std::string indent = pluginDir() + "/changeindent.png";
-				static const std::string search = pluginDir() + "/search.png";
-				toolbarIconsWithDarkMode a{nullptr, indent.c_str(), indent.c_str()};
-				host().npp(NPPM_ADDTOOLBARICON_FORDARKMODE, static_cast<WPARAM>(g_funcs[IndentationSettingsCmd]._cmdID), reinterpret_cast<LPARAM>(&a));
-				toolbarIconsWithDarkMode b{nullptr, search.c_str(), search.c_str()};
-				host().npp(NPPM_ADDTOOLBARICON_FORDARKMODE, static_cast<WPARAM>(g_funcs[FindAndReplaceCmd]._cmdID), reinterpret_cast<LPARAM>(&b));
+				nplx::addToolbarIcon(g_funcs[IndentationSettingsCmd]._cmdID, QStringLiteral("indent"));
+				nplx::addToolbarIcon(g_funcs[FindAndReplaceCmd]._cmdID, QStringLiteral("search"));
 				break;
 			}
 			case NPPN_SHUTDOWN:

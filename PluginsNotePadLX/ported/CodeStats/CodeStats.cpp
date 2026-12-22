@@ -26,6 +26,7 @@
 // NPLX: the proxy string (https://user:password@host:port or host:port) becomes a QNetworkProxy (HTTP).
 
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 
 #include <QCheckBox>
 #include <QCoreApplication>
@@ -902,9 +903,7 @@ namespace
 			case NPPN_TBMODIFICATION:
 				if (fromHost)
 				{
-					static const std::string png = pluginDir() + "/CodeStats.png";
-					toolbarIconsWithDarkMode tb{nullptr, png.c_str(), png.c_str()};
-					host().npp(NPPM_ADDTOOLBARICON_FORDARKMODE, static_cast<WPARAM>(g_funcs[0]._cmdID), reinterpret_cast<LPARAM>(&tb));
+					nplx::addToolbarIcon(g_funcs[0]._cmdID, QStringLiteral("chart_bars"));
 				}
 				break;
 			case NPPN_LANGCHANGED:

@@ -72,6 +72,9 @@
 #include "json.hpp"
 
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
+
+#include <QHash>
 #include "PluginDockingQt.h"
 #include "menuCmdID.h"
 
@@ -1373,7 +1376,11 @@ void rebuild(bool quiet)
 			action->setToolTip(item.title);
 			if (!item.icon.isEmpty())
 			{
-				const QIcon icon(resolve(iconFolder(), item.icon));
+				// the icons of the workspace template are drawn as line icons in the colors of the theme
+				static const QHash<QString, QString> samples = { { QStringLiteral("run.ico"), QStringLiteral("play") }, { QStringLiteral("stop.ico"), QStringLiteral("stop") },
+					{ QStringLiteral("config.ico"), QStringLiteral("gear") }, { QStringLiteral("calc.ico"), QStringLiteral("calculator") }, { QStringLiteral("hello.ico"), QStringLiteral("hand") } };
+				const QString sample = samples.value(item.icon);
+				const QIcon icon = sample.isEmpty() ? QIcon(resolve(iconFolder(), item.icon)) : nplx::icon(sample);
 				if (!icon.availableSizes().isEmpty() || !icon.pixmap(16, 16).isNull())
 					action->setIcon(icon);
 			}

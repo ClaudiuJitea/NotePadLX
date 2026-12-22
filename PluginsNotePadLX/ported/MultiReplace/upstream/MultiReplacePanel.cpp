@@ -1,0 +1,11131 @@
+// This file is part of the MultiReplace plugin for Notepad++.
+// Copyright (C) 2023 Thomas Knoefel
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+#define NOMINMAX
+
+// Own header
+#include "MultiReplacePanel.h"
+#include "MultiReplacePanelShared.h"
+
+// Project headers
+#include "AtomicFile.h"
+#include "BatchUIGuard.h"
+#include "InputBlock.h"
+#include "CSVLine.h"
+#include "ConfigManager.h"
+#include "CSVListFormat.h"
+#include "ListCodec.h"
+#include "DirectoryWalk.h"
+#include "DPIManager.h"
+#include "Encoding.h"
+#include "ExtendedEscapes.h"
+#include "FileDialogUtil.h"
+#include "FileLoad.h"
+#include "FileLoadPool.h"
+#include "HiddenSciGuard.h"
+#include "LanguageManager.h"
+#include "LanguageMapping.h"
+#include "LineOrder.h"
+#include "ListOrder.h"
+#include "LiteralPrefilter.h"
+#include "menuCmdID.h"
+#include "MultiReplaceConfigDialog.h"
+#include "Notepad_plus_msgs.h"
+#include "NppStyleKit.h"
+#include "NumericToken.h"
+#include "OnePassHits.h"
+#include "PluginDefinition.h"
+#include "ResultDock.h"
+#include "Scintilla.h"
+#include "StaticDialog/StaticDialog.h"
+#include "StringUtils.h"
+#include "UndoRedoManager.h"
+
+// Standard library
+#include <algorithm>
+#include <bitset>
+#include <cctype>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <map>
+#include <numeric>
+#include <regex>
+#include <system_error>
+#include <set>
+#include <sstream>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+// Windows
+#include <sdkddkver.h>
+#include <windows.h>
+#include <Commctrl.h>
+#include <uxtheme.h>
+#include <shlwapi.h>
+#include <dwmapi.h>
+
+extern MultiReplaceConfigDialog g_multiReplaceConfig;
+
+namespace {
+    // Field delimiter for the plain "CSV (Excel)" dialect on write. An
+    // explicit [List] PlainCsvDelimiter in the INI wins; otherwise the
+    // Windows list separator is used (DE -> ';', US -> ','), so the file
+    // matches what the local spreadsheet expects. Only ',' and ';' are
+    // honored; anything else falls back to comma.
+    wchar_t resolvePlainCSVDelimiter() {
+        // Explicit ',' or ';' in the INI wins. "auto" (or a missing/empty
+        // key) means follow the Windows list separator.
+        const std::wstring fromINI = CFG.readString(L"List", L"PlainCsvDelimiter", L"auto");
+        if (fromINI == L",") return L',';
+        if (fromINI == L";") return L';';
+        // Windows list separator (LOCALE_SLIST) can be up to four chars and
+        // is comma in US locales, semicolon in DE and many others. Treat the
+        // separator as semicolon if the locale value contains one.
+        wchar_t sep[8] = L",";
+        if (GetLocaleInfoW(LOCALE_USER_DEFAULT, LOCALE_SLIST, sep, 8) != 0) {
+            for (const wchar_t* p = sep; *p; ++p) {
+                if (*p == L';') return L';';
+            }
+        }
+        return L',';
+    }
+
+    // [v5-legacy] Peek the first line for the old "Use Variables" column.
+    // It marks a V5 internal-format file regardless of extension; the
+    // internal format is always comma-separated with bare column names.
+    bool firstLineHasLegacyUseVariablesHeader(const std::wstring& text) {
+        const std::wstring firstLine = text.substr(0, text.find_first_of(L"\r\n"));
+        std::vector<std::wstring> cells;
+        std::wstringstream stream(firstLine);
+        for (std::wstring cell; std::getline(stream, cell, L','); )
+            cells.push_back(cell);
+        return ListCodec::hasLegacyUseVariablesHeader(cells);
+    }
+}  // namespace
+
+// Declared in MultiReplacePanelShared.h: the tab commands use these as well
+
+// Lowercased file extension without the dot ("" if none).
+std::wstring lowerExtension(const std::wstring& path) {
+    const size_t dot = path.find_last_of(L'.');
+    if (dot == std::wstring::npos) return std::wstring();
+    std::wstring ext = path.substr(dot + 1);
+    for (wchar_t& c : ext) {
+        if (c >= L'A' && c <= L'Z') c = c + (L'a' - L'A');
+    }
+    return ext;
+}
+
+// Force the extension to match the picked save filter (1 = .mrl,
+// 2 = CSV Excel .csv, 3 = All Files), the way Word/Excel do it: the
+// chosen file type wins and rewrites a mismatched or missing extension.
+// "All Files" forces nothing - whatever the user typed stands.
+std::wstring applyExtensionForFilter(const std::wstring& path, int filterIndex) {
+    const std::wstring* wanted = nullptr;
+    static const std::wstring mrl = L"mrl";
+    static const std::wstring csv = L"csv";
+    if (filterIndex == 1) wanted = &mrl;
+    else if (filterIndex == 2) wanted = &csv;
+    if (!wanted) return path;  // All Files or unknown: leave as-is
+
+    if (lowerExtension(path) == *wanted) return path;
+    const size_t dot = path.find_last_of(L'.');
+    const size_t slash = path.find_last_of(L"\\/");
+    // Replace an existing extension only when the dot is part of the
+    // file name (after the last separator), else just append.
+    if (dot != std::wstring::npos && (slash == std::wstring::npos || dot > slash)) {
+        return path.substr(0, dot + 1) + *wanted;
+    }
+    return path + L"." + *wanted;
+}
+
+FileFormat resolveFormat(const std::wstring& path) {
+    const std::wstring ext = lowerExtension(path);
+    FileFormat fmt;
+    if (ext == L"mrl") {
+        return fmt;
+    }
+    if (ext == L"mrtab") {
+        fmt.hasSettingsBlock = false;
+        fmt.isInternalSnapshot = true;
+        return fmt;
+    }
+    fmt.dialect = CSVListFormat::Dialect::RFC4180;
+    fmt.hasSettingsBlock = false;
+    fmt.delimiter = resolvePlainCSVDelimiter();
+    return fmt;
+}
+
+
+// Pointer-sized BufferID
+using BufferID = UINT_PTR;
+
+// Async leave-clean state machine
+static BufferID g_prevBufID = 0;    // last active buffer (source)
+static BufferID g_returnBufID = 0;    // where we must end up
+static BufferID g_pendingCleanID = 0;    // buffer we still need to clean
+static bool     g_cleanInProgress = false;
+
+// Static member: thread-local message filter hook for Alt+Up/Down
+HHOOK MultiReplace::_hMsgFilterHook = nullptr;
+
+static constexpr UINT_PTR NPP_SUBCLASS_ID = 0x4D52;   // the Notepad++ window, for Save a Copy As
+HHOOK MultiReplace::_hGetMsgHook = nullptr;
+
+LRESULT CALLBACK MultiReplace::msgFilterHookProc(int nCode, WPARAM wParam, LPARAM lParam) {
+    if (nCode >= 0 && _instance && _instance->_hSelf) {
+        MSG* pMsg = reinterpret_cast<MSG*>(lParam);
+
+        // Track Ctrl+Shift for momentary bypass: while held, the list-vs-input
+        // mode is flipped (active list becomes input fields, dimmed/inactive
+        // list becomes momentarily active). Only fires when the list is
+        // visible; on a collapsed list it would be confusing to announce or
+        // act on a state the user cannot see.
+        const bool listVisible = _instance->_useListEnabled || _instance->_keepListVisible;
+        if (pMsg->wParam == VK_SHIFT) {
+            if (pMsg->message == WM_KEYDOWN && (GetKeyState(VK_CONTROL) & 0x8000)) {
+                if (!_instance->_altBypassActive && listVisible) {
+                    _instance->_altBypassActive = true;
+                    InvalidateRect(_instance->_replaceListView, nullptr, TRUE);
+                    _instance->showStatusMessage(
+                        _instance->_useListEnabled ? LM.get(L"status_disable_list")
+                        : _instance->buildListEnableStatus(),
+                        MessageStatus::Info);
+                }
+            }
+            else if (pMsg->message == WM_KEYUP) {
+                if (_instance->_altBypassActive) {
+                    _instance->_altBypassActive = false;
+                    InvalidateRect(_instance->_replaceListView, nullptr, TRUE);
+                    if (listVisible) {
+                        _instance->showStatusMessage(
+                            _instance->_useListEnabled ? _instance->buildListEnableStatus()
+                            : LM.get(L"status_disable_list"),
+                            MessageStatus::Info);
+                    }
+                }
+            }
+        }
+        if (pMsg->wParam == VK_CONTROL) {
+            if (pMsg->message == WM_KEYUP) {
+                if (_instance->_altBypassActive) {
+                    _instance->_altBypassActive = false;
+                    InvalidateRect(_instance->_replaceListView, nullptr, TRUE);
+                    if (listVisible) {
+                        _instance->showStatusMessage(
+                            _instance->_useListEnabled ? _instance->buildListEnableStatus()
+                            : LM.get(L"status_disable_list"),
+                            MessageStatus::Info);
+                    }
+                }
+            }
+        }
+
+        if (pMsg->message == WM_KEYDOWN && pMsg->wParam == 'H'
+            && (GetKeyState(VK_CONTROL) & 0x8000)
+            && (GetKeyState(VK_SHIFT) & 0x8000)) {
+            // Pickup only with its option on and the panel visible and not frozen; otherwise the key reaches N++
+            if (_pickupSelection && _instance->_hSelf && IsWindowVisible(_instance->_hSelf)
+                && IsWindowEnabled(GetDlgItem(_instance->_hSelf, IDC_FIND_EDIT))) {
+                _instance->pickupSelectionIntoFindEdit();
+                pMsg->message = WM_NULL;
+                return 1;
+            }
+        }
+
+        // Ctrl+L: Toggle list collapse/expand (focus-independent within panel, not while frozen)
+        if (pMsg->message == WM_KEYDOWN && pMsg->wParam == 'L' && (GetKeyState(VK_CONTROL) & 0x8000)) {
+            HWND hFocus = GetFocus();
+            if (hFocus && (hFocus == _instance->_hSelf || IsChild(_instance->_hSelf, hFocus))
+                && IsWindowEnabled(GetDlgItem(_instance->_hSelf, IDC_USE_LIST_BUTTON))) {
+                SendMessage(_instance->_hSelf, WM_COMMAND, MAKEWPARAM(IDC_USE_LIST_BUTTON, BN_CLICKED), 0);
+                pMsg->message = WM_NULL;
+                return 1;
+            }
+        }
+
+        // Enter and Esc in the list search bar, F3 in the panel; Shift turns the direction
+        if (pMsg->message == WM_KEYDOWN
+            && (pMsg->wParam == VK_RETURN || pMsg->wParam == VK_ESCAPE || pMsg->wParam == VK_F3)
+            && !(GetKeyState(VK_CONTROL) & 0x8000)
+            && _instance->handlePanelSearchKey(pMsg->wParam, (GetKeyState(VK_SHIFT) & 0x8000) != 0)) {
+            pMsg->message = WM_NULL;
+            return 1;
+        }
+
+        // History keys in a Find/Replace/Filter/Dir combo edit. Arrows remember unsaved
+        // typed text (never inserted into the list) so arrow-up past the top entry
+        // restores it; only the top edge is special.
+        if (pMsg->message == WM_KEYDOWN
+            && (pMsg->wParam == VK_DOWN || pMsg->wParam == VK_UP || pMsg->wParam == VK_DELETE)
+            && !(GetKeyState(VK_MENU) & 0x8000)
+            && !(GetKeyState(VK_CONTROL) & 0x8000)) {
+            HWND hFocus = GetFocus();
+            const int combos[] = { IDC_FIND_EDIT, IDC_REPLACE_EDIT, IDC_FILTER_EDIT, IDC_DIR_EDIT };
+            for (int id : combos) {
+                HWND hCombo = GetDlgItem(_instance->_hSelf, id);
+                COMBOBOXINFO cbi{}; cbi.cbSize = sizeof(cbi);
+                if (!hCombo || !GetComboBoxInfo(hCombo, &cbi) || cbi.hwndItem != hFocus)
+                    continue;
+
+                const LRESULT cursel = SendMessage(hCombo, CB_GETCURSEL, 0, 0);
+
+                if (pMsg->wParam == VK_DELETE) {
+                    // In the open list Delete removes the highlighted entry, as in Notepad++; otherwise it edits the text
+                    if (cursel == CB_ERR || !SendMessage(hCombo, CB_GETDROPPEDSTATE, 0, 0))
+                        break;
+                    const LRESULT remaining = SendMessage(hCombo, CB_DELETESTRING, static_cast<WPARAM>(cursel), 0);
+                    SendMessage(hCombo, CB_SHOWDROPDOWN, FALSE, 0);   // reopened, the list fits the entries left
+                    if (remaining > 0) {
+                        SendMessage(hCombo, CB_SETCURSEL, static_cast<WPARAM>(std::min(cursel, remaining - 1)), 0);
+                        SendMessage(hCombo, CB_SHOWDROPDOWN, TRUE, 0);
+                    }
+                    pMsg->message = WM_NULL;
+                    return 1;
+                }
+
+                if (pMsg->wParam == VK_DOWN && cursel == CB_ERR) {
+                    // Remember unsaved text before navigation overwrites it.
+                    const int len = static_cast<int>(SendMessage(hCombo, WM_GETTEXTLENGTH, 0, 0));
+                    std::vector<wchar_t> buf(static_cast<size_t>(len) + 1);
+                    SendMessage(hCombo, WM_GETTEXT, buf.size(), reinterpret_cast<LPARAM>(buf.data()));
+                    _instance->_rememberedComboText[hCombo] = std::wstring(buf.data());
+                    // do not consume: let Windows move to the first list entry
+                }
+                else if (pMsg->wParam == VK_UP && cursel == 0) {
+                    // Top edge: restore remembered text instead of clamping.
+                    auto it = _instance->_rememberedComboText.find(hCombo);
+                    const std::wstring restore = (it != _instance->_rememberedComboText.end()) ? it->second : L"";
+                    SendMessage(hCombo, CB_SETCURSEL, static_cast<WPARAM>(-1), 0);
+                    SetWindowTextW(hCombo, restore.c_str());
+                    SendMessage(hCombo, CB_SETEDITSEL, 0, MAKELPARAM(-1, -1));
+                    pMsg->message = WM_NULL;
+                    return 1;
+                }
+                else if (pMsg->wParam == VK_UP && cursel == CB_ERR) {
+                    // Already at the text: stop, do not let Windows re-enter the list.
+                    pMsg->message = WM_NULL;
+                    return 1;
+                }
+                break;
+            }
+        }
+
+        if (pMsg->message == WM_SYSKEYDOWN && (GetKeyState(VK_MENU) & 0x8000)) {
+            // Only intercept when focus is inside our panel and the list is not frozen
+            HWND hFocus = GetFocus();
+            if (hFocus && (hFocus == _instance->_hSelf || IsChild(_instance->_hSelf, hFocus))
+                && IsWindowEnabled(_instance->_replaceListView)) {
+                if (pMsg->wParam == VK_UP) {
+                    // Alt+Up: Transfer selected row -> input fields
+                    int iItem = ListView_GetNextItem(_instance->_replaceListView, -1, LVNI_SELECTED);
+                    if (iItem >= 0) {
+                        NMITEMACTIVATE nmia{};
+                        nmia.iItem = iItem;
+                        _instance->handleCopyBack(&nmia);
+                    }
+                    pMsg->message = WM_NULL;  // Consume the message
+                    return 1;                 // Prevent IsDialogMessage from processing it
+                }
+                if (pMsg->wParam == VK_DOWN) {
+                    // Alt+Down: Transfer input fields -> selected rows
+                    _instance->handleUpdateFromFields();
+                    pMsg->message = WM_NULL;
+                    return 1;
+                }
+            }
+        }
+    }
+    return CallNextHookEx(_hMsgFilterHook, nCode, wParam, lParam);
+}
+
+LRESULT CALLBACK MultiReplace::getMsgHookProc(int nCode, WPARAM wParam, LPARAM lParam) {
+    if (nCode >= 0 && wParam == PM_REMOVE && _instance && _instance->_hSelf && _instance->_isWindowOpen) {
+        const MSG* pMsg = reinterpret_cast<const MSG*>(lParam);
+        if (pMsg && pMsg->message == WM_KEYDOWN) {
+            const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+            const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+            const bool isUndo = ctrl && pMsg->wParam == 'Z' && !shift;
+            const bool isRedo = (ctrl && pMsg->wParam == 'Y') || (ctrl && shift && pMsg->wParam == 'Z');
+            if ((isUndo || isRedo) && !_instance->_flowTabsReplays.empty()) {
+                // Replay pending Flow Tabs markers before this key reaches
+                // Scintilla, so rapid undo/redo presses stay in order.
+                ::SendMessage(_instance->_hSelf, WM_FLOWTAB_UNDO, 0, 0);
+            }
+        }
+    }
+    return CallNextHookEx(_hGetMsgHook, nCode, wParam, lParam);
+}
+
+void MultiReplace::processContainerUndo(SCNotification* notifyCode) {
+    if (!notifyCode || !ColumnTabs::Aligner::isMarker(notifyCode->token))
+        return;
+    if (!_instance || !_instance->_hSelf)
+        return;
+
+    // Scintilla is inside the undo step: the padding can only change once it returned
+    const HWND view = static_cast<HWND>(notifyCode->nmhdr.hwndFrom);
+    const auto document = static_cast<std::intptr_t>(::SendMessage(view, SCI_GETDOCPOINTER, 0, 0));
+    const bool undo = (notifyCode->modificationType & SC_PERFORMED_UNDO) != 0;
+    // A document in both views reports the marker twice: it is replayed once
+    std::vector<FlowTabsReplay>& replays = _instance->_flowTabsReplays;
+    if (!replays.empty() && replays.back().document == document && replays.back().token == notifyCode->token
+        && replays.back().undo == undo)
+        return;
+    replays.push_back({ view, document, notifyCode->token, undo });
+    ::PostMessage(_instance->_hSelf, WM_FLOWTAB_UNDO, 0, 0);
+}
+
+// The same change reported by the second view of a document in both views
+bool MultiReplace::isRepeatedChange(const SCNotification* notifyCode)
+{
+    struct Change {
+        std::intptr_t document = 0;
+        int type = 0;
+        Sci_Position position = -1;
+        Sci_Position length = 0;
+        Sci_Position documentLength = -1;
+    };
+    static Change last;
+    const HWND view = static_cast<HWND>(notifyCode->nmhdr.hwndFrom);
+    const Change change{ static_cast<std::intptr_t>(::SendMessage(view, SCI_GETDOCPOINTER, 0, 0)),
+        notifyCode->modificationType & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT), notifyCode->position, notifyCode->length,
+        static_cast<Sci_Position>(::SendMessage(view, SCI_GETLENGTH, 0, 0)) };
+    const bool repeated = change.document == last.document && change.type == last.type && change.position == last.position
+        && change.length == last.length && change.documentLength == last.documentLength;
+    last = change;
+    return repeated;
+}
+
+#pragma region Initialization
+
+void MultiReplace::initializeWindowSize()
+{
+    loadUIConfigFromINI();
+
+    HMONITOR hMonitor = MonitorFromRect(&_windowRect, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO monitorInfo = { sizeof(monitorInfo) };
+
+    if (GetMonitorInfo(hMonitor, &monitorInfo))
+    {
+        int monitorLeft = monitorInfo.rcWork.left;
+        int monitorTop = monitorInfo.rcWork.top;
+        int monitorRight = monitorInfo.rcWork.right;
+        int monitorBottom = monitorInfo.rcWork.bottom;
+
+        int windowWidth = _windowRect.right - _windowRect.left;
+        int windowHeight = _windowRect.bottom - _windowRect.top;
+
+        const int visibilityMargin = 10;
+
+        bool isCompletelyOffScreen =
+            (_windowRect.right <= monitorLeft || _windowRect.left >= monitorRight ||
+                _windowRect.bottom <= monitorTop || _windowRect.top >= monitorBottom);
+
+        if (isCompletelyOffScreen)
+        {
+            _windowRect.left = monitorLeft + visibilityMargin;
+            _windowRect.top = monitorTop + visibilityMargin;
+        }
+        else
+        {
+            if (_windowRect.left < monitorLeft + visibilityMargin)
+                _windowRect.left = monitorLeft + visibilityMargin;
+            if (_windowRect.top < monitorTop + visibilityMargin)
+                _windowRect.top = monitorTop + visibilityMargin;
+            if (_windowRect.left + windowWidth > monitorRight - visibilityMargin)
+                _windowRect.left = monitorRight - windowWidth - visibilityMargin;
+            if (_windowRect.top + windowHeight > monitorBottom - visibilityMargin)
+                _windowRect.top = monitorBottom - windowHeight - visibilityMargin;
+        }
+
+        _windowRect.right = _windowRect.left + windowWidth;
+        _windowRect.bottom = _windowRect.top + windowHeight;
+    }
+
+    SetWindowPos(
+        _hSelf,
+        nullptr,
+        _windowRect.left,
+        _windowRect.top,
+        _windowRect.right - _windowRect.left,
+        _windowRect.bottom - _windowRect.top,
+        SWP_NOZORDER
+    );
+}
+
+void MultiReplace::createFonts() {
+    if (!_dpiMgr) return;
+    cleanupFonts(); // Clean up before recreation
+
+    // Helper lambda with fallback
+    auto create = [&](int height, int weight, const wchar_t* fontName) -> HFONT {
+        HFONT hf = ::CreateFont(
+            _dpiMgr->scaleY(height), 0, 0, 0, weight, FALSE, FALSE, FALSE,
+            DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+            DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, fontName
+        );
+        return hf ? hf : reinterpret_cast<HFONT>(::GetStockObject(DEFAULT_GUI_FONT));
+        };
+
+    // Populate Registry
+    using FR = FontRole;
+    _fontHandles[(size_t)FR::Standard] = create(13, FW_NORMAL, L"MS Shell Dlg 2");
+    _fontHandles[(size_t)FR::Normal1] = create(14, FW_NORMAL, L"MS Shell Dlg 2");
+    _fontHandles[(size_t)FR::Normal2] = create(12, FW_NORMAL, L"Courier New");
+    _fontHandles[(size_t)FR::Normal3] = create(14, FW_NORMAL, L"Courier New");
+    _fontHandles[(size_t)FR::Normal4] = create(16, FW_NORMAL, L"Courier New");
+    _fontHandles[(size_t)FR::Normal5] = create(18, FW_NORMAL, L"Courier New");
+    _fontHandles[(size_t)FR::Normal6] = create(22, FW_NORMAL, L"Courier New");
+    _fontHandles[(size_t)FR::Normal7] = create(26, FW_NORMAL, L"Courier New");
+    _fontHandles[(size_t)FR::Bold1] = create(22, FW_BOLD, L"Courier New");
+    _fontHandles[(size_t)FR::Bold2] = create(12, FW_BOLD, L"MS Shell Dlg 2");
+
+    // Calculate metrics (Using Screen DC to allow running before window creation)
+    HDC hdc = GetDC(NULL);
+    if (hdc) {
+        auto measure = [&](const wchar_t* text) -> int {
+            SIZE size;
+            HGDIOBJ oldFont = SelectObject(hdc, font(FontRole::Standard));
+            GetTextExtentPoint32W(hdc, text, 1, &size);
+            SelectObject(hdc, oldFont);
+            return size.cx;
+            };
+
+        // Measure full string width for timestamp column
+        auto measureString = [&](const wchar_t* text) -> int {
+            SIZE size;
+            HGDIOBJ oldFont = SelectObject(hdc, font(FontRole::Standard));
+            GetTextExtentPoint32W(hdc, text, static_cast<int>(wcslen(text)), &size);
+            SelectObject(hdc, oldFont);
+            return size.cx;
+            };
+
+        _checkMarkWidthScaled = measure(L"\u2714") + sx(15);
+        _crossWidthScaled = measure(L"\u2716") + sx(15);
+        _boxWidthScaled = measure(L"\u2610") + sx(15);
+        _timestampWidthScaled = measureString(L"2026-03-29 13:07:42") + sx(20); // Padding for header + sorting arrow
+
+        ReleaseDC(nullptr, hdc);
+    }
+    _deleteButtonColumnWidth = _crossWidthScaled;
+}
+
+void MultiReplace::cleanupFonts() {
+    for (auto& hFont : _fontHandles) {
+        if (hFont) {
+            DeleteObject(hFont);
+            hFont = nullptr;
+        }
+    }
+}
+
+void MultiReplace::applyFonts() {
+    for (const auto& pair : _ctrlMap) {
+        HWND hCtrl = GetDlgItem(_hSelf, pair.first);
+        if (hCtrl) {
+            FontRole role = pair.second.fontRole;
+            HFONT hFont = _fontHandles[static_cast<size_t>(role)];
+            if (hFont) {
+                SendMessage(hCtrl, WM_SETFONT, reinterpret_cast<WPARAM>(hFont), TRUE);
+            }
+        }
+    }
+    syncTabColorComboHeights();
+}
+
+RECT MultiReplace::calculateMinWindowFrame(HWND hwnd) {
+    // Use local variables to avoid modifying _windowRect
+    RECT tempWindowRect;
+    GetWindowRect(hwnd, &tempWindowRect);
+
+    // Measure the window's borders and title bar
+    RECT clientRect;
+    GetClientRect(hwnd, &clientRect);
+
+    int borderWidth = ((tempWindowRect.right - tempWindowRect.left) - (clientRect.right - clientRect.left)) / 2;
+    int titleBarHeight = (tempWindowRect.bottom - tempWindowRect.top) - (clientRect.bottom - clientRect.top) - borderWidth;
+
+    // Base minimum content height (list on/off)
+    int minContentHeight = (_useListEnabled || _keepListVisible) ? _minHeightScaled : _shrunkHeightScaled;
+
+    // Extra room when the Replace-in-Files panel is visible and not in Two-Buttons mode
+    bool twoButtonsMode = IsDlgButtonChecked(_hSelf, IDC_2_BUTTONS_MODE) == BST_CHECKED;
+    int panelExtra = (isFilesPanelNeeded() && !twoButtonsMode) ? sy(REPLACE_FILES_PANEL_HEIGHT) : 0;
+
+    int minHeight = minContentHeight + panelExtra;
+    int minWidth = _minWidthScaled;
+
+    // Adjust for window borders and title bar
+    minHeight += borderWidth + titleBarHeight;
+    minWidth += 2 * borderWidth;
+
+    RECT minSize = { 0, 0, minWidth, minHeight };
+
+    return minSize;
+}
+
+void MultiReplace::positionAndResizeControls(int windowWidth, int windowHeight)
+{
+    // sx()/sy() scale x/y values for DPI awareness.
+
+    // DPI Aware System Metrics for Checkboxes and Radio Buttons
+    UINT dpi = _dpiMgr->getDPIX(); // Get the DPI from DPIManager
+
+    // Calculate appropriate height for checkboxes and radiobuttons
+    int checkboxBaseHeight = _dpiMgr->getCustomMetricOrFallback(SM_CYMENUCHECK, dpi, 14);
+    int radioButtonBaseHeight = _dpiMgr->getCustomMetricOrFallback(SM_CYMENUCHECK, dpi, 14);
+
+    // Get the font height from the standard font
+    int fontHeight = getFontHeight(_hSelf, font(FontRole::Standard));
+    fontHeight = fontHeight + sy(8); // Padding Font
+
+    // Choose the larger value between the font height and the base height
+    int checkboxHeight = std::max(checkboxBaseHeight, fontHeight);
+    int radioButtonHeight = std::max(radioButtonBaseHeight, fontHeight);
+
+    // Calculate dimensions without scaling
+    BOOL twoButtonsMode = IsDlgButtonChecked(_hSelf, IDC_2_BUTTONS_MODE) == BST_CHECKED;
+    int filesOffsetY = (isFilesPanelNeeded() && !twoButtonsMode) ? sy(REPLACE_FILES_PANEL_HEIGHT) : 0;
+    int buttonX = windowWidth - sx(18 + 128);          // Right margin 18px
+    int swapButtonX = windowWidth - sx(18 + 128 + 26);
+    int comboWidth = windowWidth - sx(274);
+
+    // --- New layout: list uses full width, file/move buttons in status row ---
+    int listWidth = windowWidth - sx(32);              // Full width (left margin 14 + right margin 18)
+
+    // Bottom row geometry. Tab bar sits along the bottom with 4 px
+    // margin; the list view ends flush with the tab bar top. tabBarY
+    // marks the top of the tab control.
+    const int tabBarHeight = sy(22);
+    const int tabBarBottomMargin = sy(4);
+    int tabBarY = windowHeight - tabBarBottomMargin - tabBarHeight;
+
+    int searchBarHeight = sy(22);
+    int searchBarGap = sy(2);
+    int searchBarY = tabBarY - searchBarHeight - searchBarGap;
+    int statusRowY = sy(209) + filesOffsetY;           // 10px gap after Clear all marks (bottom=199)
+    int statusRowH = sy(24);                           // Taller than before (was 19) to fit buttons
+    int listStartY = statusRowY + statusRowH + sy(4);  // 4px gap between buttons and list
+
+    // List ends flush with the tab bar top - the native tab-on-list
+    // look (VS, Notepad++'s document tabs).
+    int listEndY = _listSearchBarVisible ? (searchBarY - sy(2)) : tabBarY;
+    int listHeight = std::max(listEndY - listStartY, sy(20));
+
+    // 2-Buttons-Mode checkbox: moved to the left of Replace All button
+    int checkbox2X = buttonX - sx(22);                 // Left of button column
+
+    // UseList toggle: next to the tab bar when expanded, below
+    // "Clear all marks" when collapsed. Centered in the bottom zone
+    // (tab bar + margin) to visually anchor to the panel, not the tabs.
+    int useListButtonX = buttonX + sx(106);            // Right-aligned within button column (128 - 22)
+    const int useListButtonHeight = sy(22);
+    const int bottomZoneHeight = tabBarHeight + tabBarBottomMargin;
+    int useListButtonY = (_useListEnabled || _keepListVisible)
+        ? (tabBarY + (bottomZoneHeight - useListButtonHeight) / 2)
+        : (sy(207) + filesOffsetY);                    // 8px gap below Clear all marks when list closed
+
+    // Apply scaling only when assigning to _ctrlMap
+   // --- STATIC CONTROLS ---
+
+    // Default Font (Standard)
+    _ctrlMap[IDC_STATIC_FIND] = { sx(7), sy(18), sx(84), sy(19), WC_STATIC, LM.getLPCW(L"panel_find_what"), SS_RIGHT, nullptr, true, FontRole::Standard };
+    _ctrlMap[IDC_STATIC_REPLACE] = { sx(7), sy(47), sx(84), sy(19), WC_STATIC, LM.getLPCW(L"panel_replace_with"), SS_RIGHT, nullptr, true, FontRole::Standard };
+
+    _ctrlMap[IDC_WHOLE_WORD_CHECKBOX] = { sx(16), sy(76), sx(162), checkboxHeight, WC_BUTTON, LM.getLPCW(L"panel_match_whole_word_only"), BS_AUTOCHECKBOX | WS_TABSTOP, nullptr, true, FontRole::Standard };
+    _ctrlMap[IDC_MATCH_CASE_CHECKBOX] = { sx(16), sy(101), sx(162), checkboxHeight, WC_BUTTON, LM.getLPCW(L"panel_match_case"), BS_AUTOCHECKBOX | WS_TABSTOP, nullptr, true, FontRole::Standard };
+    _ctrlMap[IDC_FORMULA_SUPPORT_CHECKBOX] = { sx(16), sy(126), sx(108), checkboxHeight, WC_BUTTON, LM.getLPCW(L"panel_formula_support"), BS_AUTOCHECKBOX | WS_TABSTOP, nullptr, true, FontRole::Standard };
+    // Formula-engine selector: small clickable static, owner-drawn so it can
+    // render link-blue. The "(L)"/"(E)" label and the tooltip (registered
+    // with a placeholder) are both refreshed by syncEngineSelectorLabel()
+    // whenever the tab's engine changes.
+    _ctrlMap[IDC_FORMULA_SUPPORT_ENGINE] = { sx(130), sy(126), sx(18), sy(20), WC_STATIC, L"(L)", SS_CENTER | SS_OWNERDRAW | SS_NOTIFY, L"...", true, FontRole::Standard };
+    _ctrlMap[IDC_FORMULA_SUPPORT_HELP] = { sx(152), sy(126), sx(20), sy(20), WC_BUTTON, LM.getLPCW(L"panel_help"), BS_PUSHBUTTON | WS_TABSTOP, nullptr, true, FontRole::Standard };
+    _ctrlMap[IDC_WRAP_AROUND_CHECKBOX] = { sx(16), sy(151), sx(162), checkboxHeight, WC_BUTTON, LM.getLPCW(L"panel_wrap_around"), BS_AUTOCHECKBOX | WS_TABSTOP, nullptr, true, FontRole::Standard };
+    _ctrlMap[IDC_REPLACE_AT_MATCHES_CHECKBOX] = { sx(16), sy(176), sx(110), checkboxHeight, WC_BUTTON, LM.getLPCW(L"panel_replace_at_matches"), BS_AUTOCHECKBOX | WS_TABSTOP, nullptr, true, FontRole::Standard };
+
+    // Note: Replace Hit Edit uses Standard Font implicitly
+    _ctrlMap[IDC_REPLACE_HIT_EDIT] = { sx(130), sy(176), sx(41), sy(16), WC_EDIT, nullptr, ES_LEFT | WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,  LM.getLPCW(L"tooltip_replace_at_matches"), true, FontRole::Standard };
+
+    _ctrlMap[IDC_SEARCH_MODE_GROUP] = { sx(180), sy(79), sx(173), sy(104), WC_BUTTON, LM.getLPCW(L"panel_search_mode"), BS_GROUPBOX, nullptr, true, FontRole::Standard };
+    _ctrlMap[IDC_NORMAL_RADIO] = { sx(188), sy(101), sx(162), radioButtonHeight, WC_BUTTON, LM.getLPCW(L"panel_normal"), BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, nullptr, true, FontRole::Standard };
+    _ctrlMap[IDC_EXTENDED_RADIO] = { sx(188), sy(126), sx(162), radioButtonHeight, WC_BUTTON, LM.getLPCW(L"panel_extended"), BS_AUTORADIOBUTTON | WS_TABSTOP, nullptr, true, FontRole::Standard };
+    _ctrlMap[IDC_REGEX_RADIO] = { sx(188), sy(150), sx(162), radioButtonHeight, WC_BUTTON, LM.getLPCW(L"panel_regular_expression"), BS_AUTORADIOBUTTON | WS_TABSTOP, nullptr, true, FontRole::Standard };
+
+    _ctrlMap[IDC_SCOPE_GROUP] = { sx(367), sy(79), sx(247), sy(125), WC_BUTTON, LM.getLPCW(L"panel_scope"), BS_GROUPBOX, nullptr, true, FontRole::Standard };
+    _ctrlMap[IDC_ALL_TEXT_RADIO] = { sx(375), sy(101), sx(189), radioButtonHeight, WC_BUTTON, LM.getLPCW(L"panel_all_text"), BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, nullptr, true, FontRole::Standard };
+    _ctrlMap[IDC_SELECTION_RADIO] = { sx(375), sy(126), sx(189), radioButtonHeight, WC_BUTTON, LM.getLPCW(L"panel_selection"), BS_AUTORADIOBUTTON | WS_TABSTOP, nullptr, true, FontRole::Standard };
+    _ctrlMap[IDC_COLUMN_MODE_RADIO] = { sx(375), sy(150), sx(45), radioButtonHeight, WC_BUTTON, LM.getLPCW(L"panel_csv"), BS_AUTORADIOBUTTON | WS_TABSTOP, nullptr, true, FontRole::Standard };
+
+    _ctrlMap[IDC_COLUMN_NUM_STATIC] = { sx(412), sy(151), sx(30), sy(20), WC_STATIC, LM.getLPCW(L"panel_cols"), SS_RIGHT, nullptr, true, FontRole::Standard };
+    _ctrlMap[IDC_COLUMN_NUM_EDIT] = { sx(443), sy(151), sx(41), sy(16), WC_EDIT, nullptr, ES_LEFT | WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, LM.getLPCW(L"tooltip_columns"), true, FontRole::Standard };
+    _ctrlMap[IDC_DELIMITER_STATIC] = { sx(485), sy(151), sx(38), sy(20), WC_STATIC, LM.getLPCW(L"panel_delim"), SS_RIGHT, nullptr, true, FontRole::Standard };
+    _ctrlMap[IDC_DELIMITER_EDIT] = { sx(524), sy(151), sx(25), sy(16), WC_EDIT, nullptr, ES_LEFT | WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, LM.getLPCW(L"tooltip_delimiter"), true, FontRole::Standard };
+    _ctrlMap[IDC_QUOTECHAR_STATIC] = { sx(549), sy(151), sx(37), sy(20), WC_STATIC, LM.getLPCW(L"panel_quote"), SS_RIGHT, nullptr, true, FontRole::Standard };
+    _ctrlMap[IDC_QUOTECHAR_EDIT] = { sx(587), sy(151), sx(15), sy(16), WC_EDIT, nullptr, ES_CENTER | WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, LM.getLPCW(L"tooltip_quote"), true, FontRole::Standard };
+
+    // CSV Tool Buttons - grouped visually: SORT | EDIT | VIEW | ANALYZE
+    // Group 1: SORT (tight spacing)
+    _ctrlMap[IDC_COLUMN_SORT_ASC_BUTTON] = { sx(373), sy(176), sx(30), sy(20), WC_BUTTON, SYMBOL_SORT_ASC, BS_PUSHBUTTON | WS_TABSTOP, LM.getLPCW(L"tooltip_sort_ascending"), true, FontRole::Standard };
+    _ctrlMap[IDC_COLUMN_SORT_DESC_BUTTON] = { sx(404), sy(176), sx(30), sy(20), WC_BUTTON, SYMBOL_SORT_DESC, BS_PUSHBUTTON | WS_TABSTOP, LM.getLPCW(L"tooltip_sort_descending"), true, FontRole::Standard };
+    // Group 2: EDIT (gap before, tight spacing)
+    _ctrlMap[IDC_COLUMN_DROP_BUTTON] = { sx(441), sy(176), sx(30), sy(20), WC_BUTTON, L"✖", BS_PUSHBUTTON | WS_TABSTOP, LM.getLPCW(L"tooltip_drop_columns"), true, FontRole::Normal2 };
+    _ctrlMap[IDC_COLUMN_COPY_BUTTON] = { sx(472), sy(176), sx(30), sy(20), WC_BUTTON, L"⧉", BS_PUSHBUTTON | WS_TABSTOP, LM.getLPCW(L"tooltip_copy_columns"), true, FontRole::Normal3 };
+    // Group 3: VIEW (gap before, tight spacing)
+    _ctrlMap[IDC_COLUMN_HIGHLIGHT_BUTTON] = { sx(509), sy(176), sx(30), sy(20), WC_BUTTON, L"🖍", BS_PUSHBUTTON | WS_TABSTOP, LM.getLPCW(L"tooltip_column_highlight"), true, FontRole::Normal2 };
+    _ctrlMap[IDC_COLUMN_GRIDTABS_BUTTON] = { sx(540), sy(176), sx(30), sy(20), WC_BUTTON, L"⇥", BS_PUSHBUTTON | WS_TABSTOP, LM.getLPCW(L"tooltip_column_tabs"), true, FontRole::Normal7 };
+    // Group 4: ANALYZE (gap before)
+    _ctrlMap[IDC_COLUMN_DUPLICATES_BUTTON] = { sx(577), sy(176), sx(30), sy(20), WC_BUTTON, L"☰", BS_PUSHBUTTON | WS_TABSTOP, LM.getLPCW(L"tooltip_find_duplicates"), true, FontRole::Standard };
+
+    // --- DYNAMIC CONTROLS ---
+
+    // Edit Controls -> Normal1
+    _ctrlMap[IDC_FIND_EDIT] = { sx(96), sy(14), comboWidth, sy(160), WC_COMBOBOX, nullptr, CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP, nullptr, false, FontRole::Normal1 };
+    _ctrlMap[IDC_REPLACE_EDIT] = { sx(96), sy(44), comboWidth, sy(160), WC_COMBOBOX, nullptr, CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP, nullptr, false, FontRole::Normal1 };
+
+    // Swap Button -> Bold1
+    _ctrlMap[IDC_SWAP_BUTTON] = { swapButtonX, sy(26), sx(22), sy(27), WC_BUTTON, L"⇅", BS_PUSHBUTTON | WS_TABSTOP, nullptr, false, FontRole::Bold1 };
+
+    _ctrlMap[IDC_COPY_TO_LIST_BUTTON] = { buttonX, sy(14), sx(128), sy(52), WC_BUTTON, LM.getLPCW(L"panel_add_into_list"), BS_PUSHBUTTON | WS_TABSTOP, nullptr, false, FontRole::Standard };
+    _ctrlMap[IDC_REPLACE_ALL_BUTTON] = { buttonX, sy(91), sx(128), sy(24), WC_BUTTON, LM.getLPCW(L"panel_replace_all"), BS_SPLITBUTTON | WS_TABSTOP, nullptr, false, FontRole::Standard };
+    _ctrlMap[IDC_REPLACE_BUTTON] = { buttonX, sy(91), sx(96), sy(24), WC_BUTTON, LM.getLPCW(L"panel_replace"), BS_PUSHBUTTON | WS_TABSTOP, nullptr, false, FontRole::Standard };
+
+    // Replace All Small -> Normal6
+    _ctrlMap[IDC_REPLACE_ALL_SMALL_BUTTON] = { buttonX + sx(100), sy(91), sx(28), sy(24), WC_BUTTON, L"\u2200", BS_PUSHBUTTON | WS_TABSTOP, LM.getLPCW(L"tooltip_replace_all"), false, FontRole::Normal6 };
+
+    _ctrlMap[IDC_2_BUTTONS_MODE] = { checkbox2X, sy(91), sx(20), sy(20), WC_BUTTON, L"", BS_AUTOCHECKBOX | WS_TABSTOP, LM.getLPCW(L"tooltip_2_buttons_mode"), false, FontRole::Standard };
+
+    _ctrlMap[IDC_FIND_ALL_BUTTON] = { buttonX, sy(119), sx(128), sy(24), WC_BUTTON, LM.getLPCW(L"panel_find_all"), BS_SPLITBUTTON | WS_TABSTOP, nullptr, false, FontRole::Standard };
+
+    _findNextButtonText = L"▼ " + LM.get(L"panel_find_next");
+    _ctrlMap[IDC_FIND_NEXT_BUTTON] = ControlInfo{ buttonX + sx(32), sy(119), sx(96), sy(24), WC_BUTTON, _findNextButtonText.c_str(), BS_PUSHBUTTON | WS_TABSTOP, nullptr, false, FontRole::Standard };
+
+    _ctrlMap[IDC_FIND_PREV_BUTTON] = { buttonX, sy(119), sx(28), sy(24), WC_BUTTON, L"▲", BS_PUSHBUTTON | WS_TABSTOP, nullptr, false, FontRole::Standard };
+    _ctrlMap[IDC_MARK_BUTTON] = { buttonX, sy(147), sx(128), sy(24), WC_BUTTON, LM.getLPCW(L"panel_mark_matches"), BS_PUSHBUTTON | WS_TABSTOP, nullptr, false, FontRole::Standard };
+    _ctrlMap[IDC_MARK_MATCHES_BUTTON] = { buttonX, sy(147), sx(96), sy(24), WC_BUTTON, LM.getLPCW(L"panel_mark_matches_small"), BS_PUSHBUTTON | WS_TABSTOP, nullptr, false, FontRole::Standard };
+
+    // "+ Bookmarks" checkbox: when ticked, Mark Matches additionally
+    // adds a bookmark on every match line (handled inside markString).
+    _ctrlMap[IDC_BOOKMARK_MATCHES_CHECKBOX] = { checkbox2X, sy(149), sx(20), sy(20), WC_BUTTON, L"", BS_AUTOCHECKBOX | WS_TABSTOP, LM.getLPCW(L"tooltip_bookmark_matches"), false, FontRole::Standard };
+
+    // Copy Marked -> Normal4
+    _ctrlMap[IDC_COPY_MARKED_TEXT_BUTTON] = { buttonX + sx(100), sy(147), sx(28), sy(24), WC_BUTTON, L"⧉", BS_PUSHBUTTON | WS_TABSTOP, LM.getLPCW(L"tooltip_copy_marked_text"), false, FontRole::Normal4 };
+
+    _ctrlMap[IDC_CLEAR_MARKS_BUTTON] = { buttonX, sy(175), sx(128), sy(24), WC_BUTTON, LM.getLPCW(L"panel_clear_all_marks"), BS_PUSHBUTTON | WS_TABSTOP, nullptr, false, FontRole::Standard };
+
+    // Status Message -> Normal1 (anchored right so SS_ENDELLIPSIS truncates cleanly)
+    const int statusStartX = sx(19);
+    const int rightLimit = (_useListEnabled || _keepListVisible) ? buttonX : checkbox2X;
+    int statusWidth = rightLimit - statusStartX - sx(8);
+    _ctrlMap[IDC_STATUS_MESSAGE] = { statusStartX, statusRowY + sy(2), statusWidth, sy(19), WC_STATIC, L"", WS_VISIBLE | SS_LEFT | SS_ENDELLIPSIS | SS_NOPREFIX | SS_OWNERDRAW, nullptr, false, FontRole::Normal1 };
+
+    // --- Toolbar buttons in status row: [➕][📂][💾▾]  [▲][▼] ---
+    // File-ops on the left, item-ops on the right, visual gap in between.
+    // The New-List button lives in the tab bar (Excel/Browser convention)
+    // and is positioned in the tab-bar block below.
+    _ctrlMap[IDC_LOAD_FROM_CSV_BUTTON] = { buttonX, statusRowY, sx(32), sy(24), WC_BUTTON, L"📂", BS_PUSHBUTTON | WS_TABSTOP, LM.getLPCW(L"panel_load_list"), false, FontRole::Standard };
+    _ctrlMap[IDC_SAVE_TO_CSV_BUTTON] = { buttonX + sx(36), statusRowY, sx(40), sy(24), WC_BUTTON, L"💾", BS_SPLITBUTTON | WS_TABSTOP, LM.getLPCW(L"tooltip_save"), false, FontRole::Normal3 };
+    _ctrlMap[IDC_UP_BUTTON] = { buttonX + sx(86), statusRowY, sx(20), sy(24), WC_BUTTON, L"▲", BS_PUSHBUTTON | WS_TABSTOP | BS_CENTER, LM.getLPCW(L"tooltip_move_up"), false, FontRole::Standard };
+    _ctrlMap[IDC_DOWN_BUTTON] = { buttonX + sx(108), statusRowY, sx(20), sy(24), WC_BUTTON, L"▼", BS_PUSHBUTTON | WS_TABSTOP | BS_CENTER, LM.getLPCW(L"tooltip_move_down"), false, FontRole::Standard };
+
+    // Legacy buttons: repositioned but hidden (kept for handler compatibility)
+    _ctrlMap[IDC_LOAD_LIST_BUTTON] = { buttonX + sx(26), statusRowY, sx(24), sy(24), WC_BUTTON, L"📂", BS_PUSHBUTTON | WS_TABSTOP, LM.getLPCW(L"panel_load_list"), false, FontRole::Standard };
+    _ctrlMap[IDC_SAVE_BUTTON] = { buttonX + sx(52), statusRowY, sx(24), sy(24), WC_BUTTON, L"💾", BS_PUSHBUTTON | WS_TABSTOP, LM.getLPCW(L"tooltip_save"), false, FontRole::Normal3 };
+    _ctrlMap[IDC_SAVE_AS_BUTTON] = { buttonX + sx(52), statusRowY, sx(24), sy(24), WC_BUTTON, LM.getLPCW(L"panel_save_as"), BS_PUSHBUTTON | WS_TABSTOP, nullptr, false, FontRole::Standard };
+
+    // List (full width); WS_CLIPCHILDREN keeps its row painting (hot rows) off the cell editor
+    _ctrlMap[IDC_REPLACE_LIST] = { sx(14), listStartY, listWidth, listHeight, WC_LISTVIEW, nullptr, LVS_REPORT | LVS_OWNERDATA | WS_BORDER | WS_TABSTOP | WS_VSCROLL | WS_CLIPCHILDREN | LVS_SHOWSELALWAYS, nullptr, false, FontRole::Standard };
+
+    // List Search Bar (between list and path display)
+    int searchComboWidth = listWidth - sx(24 + 24 + 4);  // 2 buttons + spacing
+    _ctrlMap[IDC_LIST_SEARCH_COMBO] = { sx(14), searchBarY, searchComboWidth, sy(100), WC_COMBOBOX, nullptr, CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP, nullptr, false, FontRole::Normal1 };
+    _ctrlMap[IDC_LIST_SEARCH_BUTTON] = { sx(14) + searchComboWidth + sx(2), searchBarY, sx(24), sy(22), WC_BUTTON, L"▶", BS_PUSHBUTTON | WS_TABSTOP, nullptr, false, FontRole::Standard };
+    _ctrlMap[IDC_LIST_SEARCH_CLOSE] = { sx(14) + searchComboWidth + sx(28), searchBarY, sx(24), sy(22), WC_BUTTON, L"×", BS_PUSHBUTTON | WS_TABSTOP, nullptr, false, FontRole::Standard };
+
+    // Tab bar for multi-tab lists, below the list view. X is offset -2 px
+    // to compensate Windows' internal offset before the first tab lug, so
+    // the first tab's visible edge lines up with the list border. Width
+    // reserves right-edge slots for the New-List "+" (closest to the tabs,
+    // so it reads as "add a tab") and the Use-List toggle.
+    int pathWidth = (_useListEnabled || _keepListVisible) ? (listWidth - sx(52)) : listWidth;
+    _ctrlMap[IDC_LIST_TABS] = { sx(14) - sx(2), tabBarY, pathWidth, tabBarHeight, WC_TABCONTROL, L"",
+        TCS_BOTTOM | TCS_SINGLELINE | TCS_FOCUSNEVER | WS_TABSTOP, nullptr, false, FontRole::Normal1 };
+
+    // New-List "+" button, in the tab-bar row right of the tab control.
+    // A STATIC with SS_OWNERDRAW + SS_NOTIFY instead of a real button so
+    // it renders flat and borderless against the tab bar. Clicks arrive
+    // as STN_CLICKED and are routed to addNewTab() in WM_COMMAND.
+    int newListBtnX = sx(14) + pathWidth + sx(2);
+    int newListBtnY = (_useListEnabled || _keepListVisible)
+        ? (tabBarY + (bottomZoneHeight - sy(22)) / 2)
+        : statusRowY;  // fallback: irrelevant when the row is hidden
+    _ctrlMap[IDC_NEW_LIST_BUTTON] = { newListBtnX, newListBtnY, sx(22), sy(22), WC_STATIC, L"+", SS_CENTER | SS_OWNERDRAW | SS_NOTIFY, nullptr, false, FontRole::Standard };
+
+    // Overflow dropdown for the tab strip. Sits right of "+" and is
+    // shown only when tabs do not fit. Glyph U+25BE is a small "down"
+    // triangle; final position and visibility are driven by
+    // layoutTabStrip.
+    _ctrlMap[IDC_TAB_LIST_DROPDOWN] = { newListBtnX + sx(24), newListBtnY, sx(22), sy(22), WC_STATIC, L"\u25BE", SS_CENTER | SS_OWNERDRAW | SS_NOTIFY, nullptr, false, FontRole::Standard };
+
+    // Excel-style horizontal scroll indicators. They sit left/right
+    // of the tab strip (inside the tab band) and only appear when
+    // tabs are clipped on that side. Final position and visibility
+    // are driven by layoutTabStrip. U+2026 = "..."
+    _ctrlMap[IDC_TAB_SCROLL_LEFT] = { newListBtnX, newListBtnY, sx(18), sy(22), WC_STATIC, L"\u2026", SS_CENTER | SS_OWNERDRAW | SS_NOTIFY, nullptr, false, FontRole::Standard };
+    _ctrlMap[IDC_TAB_SCROLL_RIGHT] = { newListBtnX, newListBtnY, sx(18), sy(22), WC_STATIC, L"\u2026", SS_CENTER | SS_OWNERDRAW | SS_NOTIFY, nullptr, false, FontRole::Standard };
+
+    // Use List toggle -> Normal5
+    LPCWSTR useListBtnText = _keepListVisible
+        ? (_useListEnabled ? L"\u2630" : L"\u2500")
+        : (_useListEnabled ? L"\u02C4" : L"\u02C5");
+    _ctrlMap[IDC_USE_LIST_BUTTON] = { useListButtonX, useListButtonY, sx(22), sy(22), WC_BUTTON, useListBtnText, BS_PUSHBUTTON | WS_TABSTOP, nullptr, false, FontRole::Normal5 };
+
+    _ctrlMap[IDC_CANCEL_REPLACE_BUTTON] = { buttonX, sy(260), sx(128), sy(24), WC_BUTTON, LM.getLPCW(L"panel_cancel_replace"), BS_PUSHBUTTON | WS_TABSTOP, nullptr, false, FontRole::Standard };
+    _ctrlMap[IDC_FILE_OPS_GROUP] = { sx(14), sy(210), windowWidth - sx(199), sy(80), WC_BUTTON,LM.getLPCW(L"panel_replace_in_files"), BS_GROUPBOX, nullptr, false, FontRole::Standard };
+    _ctrlMap[IDC_FILTER_STATIC] = { sx(15),  sy(230), sx(75),  sy(19), WC_STATIC, LM.getLPCW(L"panel_filter"), SS_RIGHT, nullptr, false, FontRole::Standard };
+
+    // Filter/Dir Edits -> Normal1; the help/browse button and the checkbox column follow them
+    const int fileFieldWidth = comboWidth - sx(183);
+    _ctrlMap[IDC_FILTER_EDIT] = { sx(96),  sy(230), fileFieldWidth,  sy(160), WC_COMBOBOX, nullptr, CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP, nullptr, false, FontRole::Normal1 };
+    _ctrlMap[IDC_FILTER_HELP] = { sx(96) + fileFieldWidth + sx(5), sy(228), sx(20), sy(20), WC_STATIC, L"(?)", SS_CENTER | SS_OWNERDRAW | SS_NOTIFY, LM.getLPCW(L"tooltip_filter_help"), false, FontRole::Standard };
+    _ctrlMap[IDC_DIR_STATIC] = { sx(15),  sy(257), sx(75),  sy(19), WC_STATIC, LM.getLPCW(L"panel_directory"), SS_RIGHT, nullptr, false, FontRole::Standard };
+    _ctrlMap[IDC_DIR_EDIT] = { sx(96),  sy(257), fileFieldWidth,  sy(160), WC_COMBOBOX, nullptr, CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP, nullptr, false, FontRole::Normal1 };
+
+    _ctrlMap[IDC_BROWSE_DIR_BUTTON] = { sx(96) + fileFieldWidth + sx(4), sy(257), sx(20),  sy(20), WC_BUTTON, L"...", BS_PUSHBUTTON | WS_TABSTOP, nullptr, false, FontRole::Standard };
+    _ctrlMap[IDC_SUBFOLDERS_CHECKBOX] = { sx(96) + fileFieldWidth + sx(32), sy(230), sx(136), sy(13), WC_BUTTON, LM.getLPCW(L"panel_in_subfolders"), BS_AUTOCHECKBOX | WS_TABSTOP, nullptr, false, FontRole::Standard };
+    _ctrlMap[IDC_HIDDENFILES_CHECKBOX] = { sx(96) + fileFieldWidth + sx(32), sy(257), sx(136), sy(13), WC_BUTTON, LM.getLPCW(L"panel_in_hidden_folders"),BS_AUTOCHECKBOX | WS_TABSTOP, nullptr, false, FontRole::Standard };
+    _ctrlMap[IDC_ALL_DOCS_CHECKBOX] = { sx(96) + fileFieldWidth + sx(32), sy(230), sx(136), sy(13), WC_BUTTON, LM.getLPCW(L"panel_all_documents"), BS_AUTOCHECKBOX | WS_TABSTOP, nullptr, false, FontRole::Standard };
+
+    // Docs mode uses the Directory row for the tab color; a pure choice list, so only as wide as its entries.
+    // The chosen color is a control of its own beside it: in dark mode Notepad++ paints the closed field itself.
+    const int tabColorWidth = std::min(fileFieldWidth, tabColorComboWidth());
+    _ctrlMap[IDC_TAB_COLOR_STATIC] = { sx(15),  sy(257), sx(75),  sy(19), WC_STATIC, LM.getLPCW(L"panel_tab_color"), SS_RIGHT, nullptr, false, FontRole::Standard };
+    _ctrlMap[IDC_TAB_COLOR_COMBO] = { sx(96),  sy(257), tabColorWidth,  sy(160), WC_COMBOBOX, nullptr, CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, LM.getLPCW(L"tooltip_tab_color"), false, FontRole::Normal1 };
+    _ctrlMap[IDC_TAB_COLOR_SWATCH] = { sx(96) + tabColorWidth + sx(4), sy(257), sx(20), sy(20), WC_STATIC, nullptr, SS_OWNERDRAW, nullptr, false, FontRole::Standard };
+}
+
+HFONT MultiReplace::font(FontRole role) const {
+    return _fontHandles[static_cast<size_t>(role)];
+}
+
+void MultiReplace::initializeCtrlMap() {
+
+    _hSharedDlg = _hSelf;
+
+    // Get the client rectangle
+    RECT rcClient;
+    GetClientRect(_hSelf, &rcClient);
+    // Extract width and height from the RECT
+    int windowWidth = rcClient.right - rcClient.left;
+    int windowHeight = rcClient.bottom - rcClient.top;
+
+    // Define Position for all Elements
+    positionAndResizeControls(windowWidth, windowHeight);
+
+    // Now iterate over the controls and create each one.
+    if (!createAndShowWindows()) {
+        return;
+    }
+
+    // Legacy buttons: always hidden (replaced by icon buttons in status row)
+    ShowWindow(GetDlgItem(_hSelf, IDC_LOAD_LIST_BUTTON), SW_HIDE);
+    ShowWindow(GetDlgItem(_hSelf, IDC_SAVE_BUTTON), SW_HIDE);
+    ShowWindow(GetDlgItem(_hSelf, IDC_SAVE_AS_BUTTON), SW_HIDE);
+
+    // immediately hide or show the files sub-panel
+    updateFilesPanel();
+
+    // Initialize the tooltip for the "Use List" button with dynamic text
+    updateUseListState(false);
+
+    // Hide list controls when the list is off (unless Library Mode keeps them visible)
+    if (!_useListEnabled && !_keepListVisible) {
+        setBottomRowVisible(false);
+        ShowWindow(GetDlgItem(_hSelf, IDC_LOAD_FROM_CSV_BUTTON), SW_HIDE);
+        ShowWindow(GetDlgItem(_hSelf, IDC_SAVE_TO_CSV_BUTTON), SW_HIDE);
+        ShowWindow(GetDlgItem(_hSelf, IDC_UP_BUTTON), SW_HIDE);
+        ShowWindow(GetDlgItem(_hSelf, IDC_DOWN_BUTTON), SW_HIDE);
+    }
+
+    // Limit the input for IDC_QUOTECHAR_EDIT to one character
+    SendMessage(GetDlgItem(_hSelf, IDC_QUOTECHAR_EDIT), EM_SETLIMITTEXT, static_cast<WPARAM>(1), 0);
+
+    _isWindowOpen = true;
+}
+
+namespace {
+    // Controls of the Files/Docs panel and the mode that shows them
+    enum class FilesPanelMode { Both, Files, Docs };
+    struct FilesPanelCtrl { int id; FilesPanelMode mode; };
+    constexpr FilesPanelCtrl FILES_PANEL_CTRLS[] = {
+        { IDC_FILE_OPS_GROUP,        FilesPanelMode::Both  },
+        { IDC_FILTER_STATIC,         FilesPanelMode::Both  },
+        { IDC_FILTER_EDIT,           FilesPanelMode::Both  },
+        { IDC_FILTER_HELP,           FilesPanelMode::Both  },
+        { IDC_DIR_STATIC,            FilesPanelMode::Files },
+        { IDC_DIR_EDIT,              FilesPanelMode::Files },
+        { IDC_BROWSE_DIR_BUTTON,     FilesPanelMode::Files },
+        { IDC_SUBFOLDERS_CHECKBOX,   FilesPanelMode::Files },
+        { IDC_HIDDENFILES_CHECKBOX,  FilesPanelMode::Files },
+        { IDC_CANCEL_REPLACE_BUTTON, FilesPanelMode::Files },
+        { IDC_ALL_DOCS_CHECKBOX,     FilesPanelMode::Docs  },
+        { IDC_TAB_COLOR_STATIC,      FilesPanelMode::Docs  },
+        { IDC_TAB_COLOR_COMBO,       FilesPanelMode::Docs  },
+        { IDC_TAB_COLOR_SWATCH,      FilesPanelMode::Docs  },
+    };
+
+    // Name of a tab color: "Color 1" to "Color 5" as each language has them, a color Notepad++ adds by the pattern
+    std::wstring tabColorName(int colorID)
+    {
+        const std::wstring number = std::to_wstring(colorID + 1);
+        const std::wstring key = L"panel_tab_color_" + number;
+        return LM.has(key) ? LM.get(key) : LM.get(L"panel_tab_color_n", { number });
+    }
+
+    // Tab color dropdown entries in DocScope's choice order: Any, Marked, then the colors of Notepad++
+    std::vector<std::wstring> tabColorChoiceTexts(int colorCount)
+    {
+        std::vector<std::wstring> texts = { LM.get(L"panel_tab_color_any"), LM.get(L"panel_tab_color_marked") };
+        for (int colorID = 0; colorID < DocScope::clampColorCount(colorCount); ++colorID)
+            texts.push_back(tabColorName(colorID));
+        return texts;
+    }
+
+    // The colors the dropdown lists: its entries after Any and Marked
+    int tabColorsInCombo(HWND hCombo)
+    {
+        const LRESULT entries = hCombo ? SendMessage(hCombo, CB_GETCOUNT, 0, 0) : 0;
+        return entries > DocScope::FIRST_COLOR_CHOICE ? static_cast<int>(entries) - DocScope::FIRST_COLOR_CHOICE : 0;
+    }
+
+    // What an entry shows as its sample: its color, every color for Marked, nothing for Any
+    std::vector<COLORREF> tabColorSample(int choice, int colorCount)
+    {
+        const int colorID = DocScope::colorFromChoice(choice, colorCount);
+        if (colorID < 0 && choice != DocScope::CHOICE_MARKED) return {};
+        std::vector<COLORREF> colors = NppStyleKit::ColorTools::nppTabColors(g_nppData._nppHandle);
+        if (colorID < 0) return colors;
+        if (colorID >= static_cast<int>(colors.size())) return {};
+        return { colors[static_cast<size_t>(colorID)] };
+    }
+
+    // A sample as on Notepad++'s menu: black frame, the color inside, several colors side by side.
+    // dimTo blends frame and colors into that color, CLR_INVALID leaves them as they are.
+    void drawTabColorSample(HDC hdc, RECT box, std::vector<COLORREF> colors, COLORREF dimTo)
+    {
+        colors.erase(std::remove(colors.begin(), colors.end(), CLR_INVALID), colors.end());
+        if (colors.empty() || box.right - box.left < 3 || box.bottom - box.top < 3) return;
+
+        auto dim = [dimTo](COLORREF color) {
+            if (dimTo == CLR_INVALID) return color;
+            return RGB((GetRValue(color) + GetRValue(dimTo)) / 2, (GetGValue(color) + GetGValue(dimTo)) / 2,
+                (GetBValue(color) + GetBValue(dimTo)) / 2);
+        };
+        const HBRUSH brush = static_cast<HBRUSH>(GetStockObject(DC_BRUSH));
+        SetDCBrushColor(hdc, dimTo == CLR_INVALID ? RGB(0, 0, 0) : dimTo);
+        FillRect(hdc, &box, brush);
+        InflateRect(&box, -1, -1);
+        const int width = box.right - box.left;
+        const int count = static_cast<int>(colors.size());
+        for (int i = 0; i < count; ++i) {
+            const RECT stripe = { box.left + width * i / count, box.top, box.left + width * (i + 1) / count, box.bottom };
+            SetDCBrushColor(hdc, dim(colors[static_cast<size_t>(i)]));
+            FillRect(hdc, &stripe, brush);
+        }
+    }
+}
+
+bool MultiReplace::createAndShowWindows() {
+    // IDs of List Search Bar controls (initially hidden)
+    static const std::vector<int> listSearchBarIDs = {
+        IDC_LIST_SEARCH_COMBO, IDC_LIST_SEARCH_BUTTON, IDC_LIST_SEARCH_CLOSE
+    };
+
+    auto isRepInFilesID = [](int id) {
+        return std::any_of(std::begin(FILES_PANEL_CTRLS), std::end(FILES_PANEL_CTRLS),
+            [id](const FilesPanelCtrl& ctrl) { return ctrl.id == id; });
+        };
+
+    auto isListSearchBarID = [&](int id) {
+        return std::find(listSearchBarIDs.begin(), listSearchBarIDs.end(), id) != listSearchBarIDs.end();
+        };
+
+    const bool twoButtonsMode = (IsDlgButtonChecked(_hSelf, IDC_2_BUTTONS_MODE) == BST_CHECKED);
+    const bool initialShow = isFilesPanelNeeded() && !twoButtonsMode;
+
+    // Defensive reset: if createAndShowWindows ever runs more than once
+    // in a process lifetime, drop stale handles before populating again.
+    _ctrlTooltips.clear();
+
+    for (auto& pair : _ctrlMap)
+    {
+        const bool isFilesCtrl = isRepInFilesID(pair.first);
+        const bool isSearchBarCtrl = isListSearchBarID(pair.first);
+        const bool isTabsCtrl = (pair.first == IDC_LIST_TABS);
+
+        // Create all controls as children, but only set WS_VISIBLE if needed
+        DWORD style = pair.second.style | WS_CHILD;
+
+        // Determine visibility:
+        // - Files panel controls: visible only if initialShow is true
+        // - Search bar controls: always start hidden
+        // - Tab control: always start hidden (managed explicitly later)
+        // - All other controls: always visible
+        if (isSearchBarCtrl || isTabsCtrl) {
+            // start hidden (no WS_VISIBLE)
+        }
+        else if (isFilesCtrl) {
+            // Files panel: visible only if initialShow
+            if (initialShow) {
+                style |= WS_VISIBLE;
+            }
+        }
+        else {
+            // All other controls: always visible
+            style |= WS_VISIBLE;
+        }
+
+        HWND hwndControl = CreateWindowEx(
+            0,
+            pair.second.className,
+            pair.second.windowName,
+            style,
+            pair.second.x, pair.second.y, pair.second.cx, pair.second.cy,
+            _hSelf,
+            reinterpret_cast<HMENU>(static_cast<INT_PTR>(pair.first)),
+            _hInst,
+            NULL
+        );
+        if (!hwndControl) {
+            return false; // Handle creation error
+        }
+
+        // Only create tooltips if enabled and tooltip text is available.
+        // IDC_FILTER_HELP and IDC_FORMULA_SUPPORT_ENGINE bypass the
+        // tooltipsEnabled gate because their tooltips are essential
+        // affordances - the (?) help marker and the (L)/(E) engine
+        // marker rely on a tooltip to be self-explanatory.
+        if ((_tooltipsEnabled
+            || pair.first == IDC_FILTER_HELP
+            || pair.first == IDC_FORMULA_SUPPORT_ENGINE)
+            && pair.second.tooltipText != nullptr
+            && pair.second.tooltipText[0] != L'\0')
+        {
+            // Create a tooltip window for this control
+            HWND hwndTooltip = CreateWindowEx(
+                0,                                   // no extended styles
+                TOOLTIPS_CLASS,                      // tooltip class
+                nullptr,
+                WS_POPUP | TTS_ALWAYSTIP | TTS_BALLOON | TTS_NOPREFIX,
+                CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
+                _hSelf,                              // parent = our panel/dialog
+                nullptr,
+                _hInst,
+                nullptr
+            );
+
+            if (hwndTooltip)
+            {
+                // Apply dark mode theme to tooltip
+                if (NppStyleKit::ThemeUtils::isDarkMode(g_nppData._nppHandle)) {
+                    SetWindowTheme(hwndTooltip, L"DarkMode_Explorer", nullptr);
+                }
+
+                // Limit width only for the "?" help tooltip; 0 = unlimited
+                DWORD maxWidth = (pair.first == IDC_FILTER_HELP) ? 200 : 0;
+                SendMessage(hwndTooltip, TTM_SETMAXTIPWIDTH, 0, maxWidth);
+
+                // Bind the tooltip to the specific child control (by HWND)
+                TOOLINFO ti = {};
+                ti.cbSize = sizeof(ti);
+                ti.hwnd = _hSelf;                         // parent window
+                ti.uFlags = TTF_IDISHWND | TTF_SUBCLASS;  // subclass the control to show tips
+                ti.uId = (UINT_PTR)hwndControl;           // identify by child HWND
+                ti.lpszText = const_cast<LPWSTR>(pair.second.tooltipText);
+                SendMessage(hwndTooltip, TTM_ADDTOOL, 0, reinterpret_cast<LPARAM>(&ti));
+
+                // Track the handle so applyThemePalette() can re-theme
+                // the tooltip when Notepad++ switches dark/light mode.
+                _ctrlTooltips.push_back(hwndTooltip);
+
+                // Stash the handle for the engine selector so its tip
+                // text can be refreshed when the active engine changes.
+                if (pair.first == IDC_FORMULA_SUPPORT_ENGINE) {
+                    _hEngineSelectorTooltip = hwndTooltip;
+                }
+            }
+        }
+    }
+    return true;
+}
+
+// The indicator of a kind: Notepad++ hands it out on its first use, then it gets its style in both views; -1 when none
+// was left. The units keep theirs, the Result Dock reads the one of Flow Tabs from the pool
+int MultiReplace::indicatorFor(EditorIndicators::Kind kind)
+{
+    using EditorIndicators::Kind;
+    EditorIndicators::Pool& pool = EditorIndicators::shared();
+    const bool first = pool.peek(kind) < 0;
+    const int id = pool.id(kind);
+    if (id < 0) return -1;
+    switch (kind) {
+    case Kind::ScopeFrame:
+        if (_scopeFrame.indicator() == id) break;
+        _scopeFrame.setIndicator(id);
+        applyScopeFrameStyle();
+        break;
+    case Kind::ReplaceMarks:
+        if (_replaceMarks.indicator() == id) break;
+        _replaceMarks.setIndicators(id, pool.id(Kind::ReplaceDeletions));
+        applyReplaceMarksStyle();
+        break;
+    case Kind::FlowTabs:
+        if (_flowTabs.indicator() == id) break;
+        _flowTabs.setIndicator(id);
+        for (HWND hSci : { g_nppData._scintillaMainHandle, g_nppData._scintillaSecondHandle }) {   // the padding marks stay invisible
+            if (hSci) ::SendMessage(hSci, SCI_INDICSETSTYLE, id, INDIC_HIDDEN);
+        }
+        break;
+    case Kind::MarkMatches:
+        if (first) applyMatchMarksStyle();
+        break;
+    case Kind::Duplicates:
+        if (first) applyDuplicateStyle();
+        break;
+    case Kind::ReplaceDeletions:
+    case Kind::Count:
+        break;
+    }
+    return id;
+}
+
+// Long runs of Flow Tabs report how far they are, the status line repaints at once; once done it shows what it showed
+// before
+void MultiReplace::initFlowTabsProgress()
+{
+    _flowTabs.setProgress([this](bool padding, int percent) {
+        if (percent >= 100) {
+            if (_flowTabsProgress) showStatusMessage(_flowTabsStatusText, _flowTabsStatusType, false, true);
+            _flowTabsProgress = false;
+            return;
+        }
+        if (!_flowTabsProgress) {
+            const HWND status = ::GetDlgItem(_hSelf, IDC_STATUS_MESSAGE);
+            std::vector<wchar_t> text(static_cast<size_t>(::GetWindowTextLength(status)) + 1, L'\0');
+            ::GetWindowText(status, text.data(), static_cast<int>(text.size()));
+            _flowTabsStatusText = text.data();
+            _flowTabsStatusType = _lastMessageStatus;
+            _flowTabsProgress = true;
+        }
+        showStatusMessage(LM.get(padding ? L"status_tabs_aligning" : L"status_tabs_removing") + L" " + std::to_wstring(percent) + L"%",
+            MessageStatus::Info, false, true);
+    });
+}
+
+void MultiReplace::initializeListView() {
+    _replaceListView = GetDlgItem(_hSelf, IDC_REPLACE_LIST);
+    SetWindowSubclass(_replaceListView, &MultiReplace::listViewSubclassProc, 0, reinterpret_cast<DWORD_PTR>(this));
+    createListViewColumns();
+    ListView_SetItemCountEx(_replaceListView, _replaceListData.size(), LVSICF_NOINVALIDATEALL);
+
+    // Set tooltips based on _isHoverTextEnabled
+    DWORD extendedStyle = LVS_EX_FULLROWSELECT | LVS_EX_HEADERDRAGDROP;
+    if (_isHoverTextEnabled) {
+        extendedStyle |= LVS_EX_INFOTIP; // Enable tooltips
+    }
+    ListView_SetExtendedListViewStyle(_replaceListView, extendedStyle);
+
+    // Initialize _columnSortOrder with Unsorted state for all sortable columns
+    _columnSortOrder[ColumnID::FindCount] = SortDirection::Unsorted;
+    _columnSortOrder[ColumnID::ReplaceCount] = SortDirection::Unsorted;
+    _columnSortOrder[ColumnID::Find] = SortDirection::Unsorted;
+    _columnSortOrder[ColumnID::Replace] = SortDirection::Unsorted;
+    _columnSortOrder[ColumnID::Comments] = SortDirection::Unsorted;
+
+}
+
+void MultiReplace::initializeDragAndDrop() {
+    _dropTarget = new DropTarget(this, _replaceListView);   // NPLX: owned by the widgets
+    if (HWND hTab = GetDlgItem(_hSelf, IDC_LIST_TABS))
+        _tabBarDropTarget = new DropTarget(this, hTab);
+}
+
+namespace {
+    // A combo box selects its whole text when it is resized or restyled. Across
+    // such a pass the focused field keeps its selection, the others show none.
+    class ComboSelectionGuard {
+    public:
+        ComboSelectionGuard(HWND hDlg, const std::map<int, ControlInfo>& controls)
+        {
+            for (const auto& [id, info] : controls) {
+                if (!info.className || wcscmp(info.className, WC_COMBOBOX) != 0) continue;
+                COMBOBOXINFO cbi = { sizeof(COMBOBOXINFO) };
+                const HWND hCombo = GetDlgItem(hDlg, id);
+                if (!hCombo || !GetComboBoxInfo(hCombo, &cbi) || !cbi.hwndItem) continue;
+                Selection sel{ cbi.hwndItem, 0, 0 };
+                SendMessage(sel.hEdit, EM_GETSEL, reinterpret_cast<WPARAM>(&sel.start), reinterpret_cast<LPARAM>(&sel.end));
+                _selections.push_back(sel);
+            }
+        }
+
+        ~ComboSelectionGuard()
+        {
+            const HWND hFocus = GetFocus();
+            for (const Selection& sel : _selections) {
+                if (sel.hEdit == hFocus)
+                    SendMessage(sel.hEdit, EM_SETSEL, static_cast<WPARAM>(sel.start), static_cast<LPARAM>(sel.end));
+                else
+                    SendMessage(sel.hEdit, EM_SETSEL, static_cast<WPARAM>(-1), 0);
+            }
+        }
+
+        ComboSelectionGuard(const ComboSelectionGuard&) = delete;
+        ComboSelectionGuard& operator=(const ComboSelectionGuard&) = delete;
+
+    private:
+        struct Selection { HWND hEdit; DWORD start; DWORD end; };
+        std::vector<Selection> _selections;
+    };
+}
+
+void MultiReplace::moveAndResizeControls(bool moveStatic) {
+    int moveCount = 0;
+    for (const auto& pair : _ctrlMap) {
+        if (GetDlgItem(_hSelf, pair.first)) moveCount++;
+    }
+    if (moveCount == 0) return;
+
+    HDWP hdwp = BeginDeferWindowPos(moveCount);
+    if (!hdwp) return;
+
+    // Restores on return, after EndDeferWindowPos has run the moves
+    const ComboSelectionGuard comboSelections(_hSelf, _ctrlMap);
+
+    for (const auto& pair : _ctrlMap) {
+        int ctrlID = pair.first;
+        const ControlInfo& ctrlInfo = pair.second;
+
+        HWND resizeHwnd = GetDlgItem(_hSelf, ctrlID);
+        if (!resizeHwnd) continue;
+
+        // Skip static controls during resize operations to preserve layout stability
+        if (!moveStatic && ctrlInfo.isStatic) {
+            continue;
+        }
+
+        // 1. Target Geometry
+        int targetX = ctrlInfo.x;
+        int targetY = ctrlInfo.y;
+        int targetW = ctrlInfo.cx;
+        int targetH = ctrlInfo.cy;
+
+        // Special height for ComboBoxes
+        bool isDynamicHeightCombo = (ctrlID == IDC_FIND_EDIT || ctrlID == IDC_REPLACE_EDIT ||
+            ctrlID == IDC_DIR_EDIT || ctrlID == IDC_FILTER_EDIT);
+
+        if (isDynamicHeightCombo) {
+            COMBOBOXINFO cbi = { sizeof(COMBOBOXINFO) };
+            if (GetComboBoxInfo(resizeHwnd, &cbi)) {
+                targetH = cbi.rcItem.bottom - cbi.rcItem.top;
+            }
+        }
+
+        // Queue Move
+        hdwp = DeferWindowPos(hdwp, resizeHwnd, nullptr, targetX, targetY, targetW, targetH,
+            SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
+    }
+
+    EndDeferWindowPos(hdwp);
+
+    // The tab row follows its tabs, not the control map. Running this at the end
+    // of every layout pass keeps it right whichever caller triggered the pass
+    // (resize, visibility toggle, search bar show/hide, scale change).
+    layoutTabStrip();
+}
+
+void MultiReplace::applyNppDarkModeTheme(ULONG flags) {
+    const ComboSelectionGuard comboSelections(_hSelf, _ctrlMap);
+    ::SendMessage(g_nppData._nppHandle, NPPM_DARKMODESUBCLASSANDTHEME, static_cast<WPARAM>(flags), reinterpret_cast<LPARAM>(_hSelf));
+}
+
+void MultiReplace::updateTwoButtonsVisibility() {
+    BOOL twoButtonsMode = IsDlgButtonChecked(_hSelf, IDC_2_BUTTONS_MODE) == BST_CHECKED;
+
+    auto setVisibility = [this](const std::vector<int>& elements, bool condition) {
+        for (int id : elements) {
+            ShowWindow(GetDlgItem(_hSelf, id), condition ? SW_SHOW : SW_HIDE);
+        }
+        };
+
+    // Replace-Buttons
+    setVisibility({ IDC_REPLACE_ALL_SMALL_BUTTON, IDC_REPLACE_BUTTON }, twoButtonsMode);
+    setVisibility({ IDC_REPLACE_ALL_BUTTON }, !twoButtonsMode);
+
+    // Find-Buttons
+    setVisibility({ IDC_FIND_NEXT_BUTTON, IDC_FIND_PREV_BUTTON }, twoButtonsMode);
+    setVisibility({ IDC_FIND_ALL_BUTTON }, !twoButtonsMode);
+
+    // Mark-Buttons
+    setVisibility({ IDC_MARK_MATCHES_BUTTON, IDC_COPY_MARKED_TEXT_BUTTON }, twoButtonsMode);
+    setVisibility({ IDC_MARK_BUTTON }, !twoButtonsMode);
+
+    // Legacy buttons: always hidden (Load/Save are now icon buttons in status row)
+    setVisibility({ IDC_LOAD_LIST_BUTTON, IDC_SAVE_BUTTON, IDC_SAVE_AS_BUTTON }, false);
+
+    updateFilesPanel();
+}
+
+void MultiReplace::updateListViewFrame()
+{
+    HWND lv = GetDlgItem(_hSelf, IDC_REPLACE_LIST);
+    if (!lv) return;
+
+    const ControlInfo& ci = _ctrlMap[IDC_REPLACE_LIST];
+    MoveWindow(lv, ci.x, ci.y, ci.cx, ci.cy, TRUE);
+}
+
+void MultiReplace::repaintPanelContents(HWND hGrp, const std::wstring& title)
+{
+    // Keep the caption in sync
+    SetDlgItemText(_hSelf, IDC_FILE_OPS_GROUP, title.c_str());
+
+    // Never repaint the frame if the group is hidden. This avoids "ghost frames".
+    if (!IsWindowVisible(hGrp)) {
+        return; // Title updated for next show; no drawing while hidden.
+    }
+
+    // Map group rect to parent coordinates
+    RECT rcGrp;
+    GetWindowRect(hGrp, &rcGrp);
+    MapWindowPoints(HWND_DESKTOP, _hSelf, reinterpret_cast<LPPOINT>(&rcGrp), 2);
+
+    // Clean the parent background in the group area
+    RedrawWindow(_hSelf, &rcGrp, nullptr,
+        RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW | RDW_NOCHILDREN);
+
+    // Redraw the groupbox (including non-client frame)
+    RedrawWindow(hGrp, nullptr, nullptr,
+        RDW_INVALIDATE | RDW_UPDATENOW | RDW_NOERASE | RDW_NOCHILDREN | RDW_FRAME);
+
+    // Redraw visible children (no erase to prevent flicker)
+    for (const FilesPanelCtrl& ctrl : FILES_PANEL_CTRLS) {
+        if (ctrl.id == IDC_FILE_OPS_GROUP) continue;
+        HWND hChild = GetDlgItem(_hSelf, ctrl.id);
+        if (IsWindow(hChild) && IsWindowVisible(hChild)) {
+            RedrawWindow(hChild, nullptr, nullptr,
+                RDW_INVALIDATE | RDW_UPDATENOW | RDW_NOERASE);
+        }
+    }
+}
+
+// Single source of truth for whether the files panel area is allocated.
+bool MultiReplace::isFilesPanelNeeded() const
+{
+    return _isReplaceInFiles || _isFindAllInFiles || _isReplaceAllInDocs || _isFindAllInDocs;
+}
+
+// Check a filename against a semicolon-separated wildcard filter.
+// Supports positive (*.log) and exclusion (!*.bak) patterns, same syntax
+// as the "Filter" field in the Replace-in-Files panel.
+bool MultiReplace::matchesDocFilter(const std::wstring& fileName, const std::wstring& filter) const
+{
+    if (filter.empty() || filter == L"*.*" || filter == L"*")
+        return true;
+
+    bool hasPositivePattern = false;
+    bool matchedPositive = false;
+
+    for (const std::wstring& pattern : StringUtils::splitFilterPatterns(filter)) {
+        if (pattern[0] == L'!') {
+            std::wstring excl = pattern.substr(1);
+            if (!excl.empty() && PathMatchSpecW(fileName.c_str(), excl.c_str()))
+                return false;   // exclusion hit -> reject
+        }
+        else {
+            hasPositivePattern = true;
+            if (PathMatchSpecW(fileName.c_str(), pattern.c_str()))
+                matchedPositive = true;
+        }
+    }
+    // No positive patterns (only exclusions) -> include everything not excluded.
+    // Positive patterns present but none matched -> reject.
+    return hasPositivePattern ? matchedPositive : true;
+}
+
+// Filter and Tab color follow "All documents" in Docs mode; Files mode always uses the filter.
+void MultiReplace::updateFilterControlsState()
+{
+    const bool inDocsMode = (_isReplaceAllInDocs || _isFindAllInDocs);
+    const bool filtered = !inDocsMode || (IsDlgButtonChecked(_hSelf, IDC_ALL_DOCS_CHECKBOX) != BST_CHECKED);
+    EnableWindow(GetDlgItem(_hSelf, IDC_FILTER_EDIT), filtered);
+    EnableWindow(GetDlgItem(_hSelf, IDC_FILTER_STATIC), filtered);
+    // IDC_FILTER_HELP (?) stays always enabled so its tooltip remains accessible
+
+    const bool byColor = inDocsMode && filtered && tabColorsSupported();
+    EnableWindow(GetDlgItem(_hSelf, IDC_TAB_COLOR_STATIC), byColor);
+    EnableWindow(GetDlgItem(_hSelf, IDC_TAB_COLOR_COMBO), byColor);
+    EnableWindow(GetDlgItem(_hSelf, IDC_TAB_COLOR_SWATCH), byColor);
+    redrawTabColorSwatch();
+}
+
+// The filter field keeps one text per mode: the outgoing mode keeps what was typed.
+void MultiReplace::swapFilterText(bool toDocsMode)
+{
+    std::wstring& outgoing = toDocsMode ? _filesFilter : _docsFilter;
+    outgoing = getTextFromDialogItem(_hSelf, IDC_FILTER_EDIT);
+    setTextInDialogItem(_hSelf, IDC_FILTER_EDIT, toDocsMode ? _docsFilter : _filesFilter);
+}
+
+// Shows the controls of the active mode beside the shared ones.
+void MultiReplace::showFilesPanelMode(bool inDocsMode, bool inFilesMode)
+{
+    for (const FilesPanelCtrl& ctrl : FILES_PANEL_CTRLS) {
+        if (ctrl.mode == FilesPanelMode::Both) continue;
+        const bool visible = (ctrl.mode == FilesPanelMode::Docs) ? inDocsMode : inFilesMode;
+        ShowWindow(GetDlgItem(_hSelf, ctrl.id), visible ? SW_SHOW : SW_HIDE);
+    }
+    updateFilterControlsState();
+}
+
+// The Tab color entries in DocScope's choice order, one per color of Notepad++'s Apply Color menu;
+// selects the stored mask, which falls back to Any without an entry.
+void MultiReplace::fillTabColorCombo()
+{
+    HWND hCombo = GetDlgItem(_hSelf, IDC_TAB_COLOR_COMBO);
+    if (!hCombo) return;
+
+    const int colorCount = static_cast<int>(NppStyleKit::ColorTools::nppTabColors(g_nppData._nppHandle).size());
+    SendMessage(hCombo, CB_RESETCONTENT, 0, 0);
+    for (const std::wstring& text : tabColorChoiceTexts(colorCount))
+        SendMessage(hCombo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(text.c_str()));
+    const int choice = DocScope::choiceFromMask(_docsTabColorMask, colorCount);
+    _docsTabColorMask = DocScope::maskFromChoice(choice, colorCount);
+    SendMessage(hCombo, CB_SETCURSEL, static_cast<WPARAM>(choice), 0);
+    redrawTabColorSwatch();
+}
+
+// Tab color entry for the font's text height: swatch square, then the text
+MultiReplace::TabColorItemLayout MultiReplace::tabColorItemLayout(int textHeight)
+{
+    const int swatchLeft = sx(3);
+    const int swatchSide = std::max(6, textHeight * 3 / 4);
+    return { swatchLeft, swatchSide, swatchLeft + swatchSide + sx(5) };
+}
+
+// Widest entry of the current language behind its swatch, plus frame and arrow button
+int MultiReplace::tabColorComboWidth()
+{
+    HDC hdc = GetDC(nullptr);
+    if (!hdc) return 0;
+    const HGDIOBJ oldFont = SelectObject(hdc, font(FontRole::Normal1));
+
+    TEXTMETRICW tm{};
+    GetTextMetricsW(hdc, &tm);
+    int textWidth = 0;
+    const int colorCount = static_cast<int>(NppStyleKit::ColorTools::nppTabColors(g_nppData._nppHandle).size());
+    for (const std::wstring& text : tabColorChoiceTexts(colorCount)) {
+        SIZE size{};
+        GetTextExtentPoint32W(hdc, text.c_str(), static_cast<int>(text.size()), &size);
+        textWidth = std::max(textWidth, static_cast<int>(size.cx));
+    }
+    SelectObject(hdc, oldFont);
+    ReleaseDC(nullptr, hdc);
+
+    const int arrowWidth = _dpiMgr->getCustomMetricOrFallback(SM_CXVSCROLL, static_cast<UINT>(_dpiMgr->getDPIX()), sx(17));
+    return tabColorItemLayout(tm.tmHeight).textLeft + textWidth + sx(8) + arrowWidth;
+}
+
+// Owner-drawn rows ignore WM_SETFONT: take field and row height from the Filter field
+void MultiReplace::syncTabColorComboHeights()
+{
+    HWND hFilter = GetDlgItem(_hSelf, IDC_FILTER_EDIT);
+    HWND hCombo = GetDlgItem(_hSelf, IDC_TAB_COLOR_COMBO);
+    if (!hFilter || !hCombo) return;
+
+    for (const WPARAM part : { static_cast<WPARAM>(-1), WPARAM{ 0 } }) {  // selection field, list rows
+        const LRESULT height = SendMessage(hFilter, CB_GETITEMHEIGHT, part, 0);
+        if (height > 0) SendMessage(hCombo, CB_SETITEMHEIGHT, part, height);
+    }
+}
+
+// The list shows Notepad++'s sample before each color as on its Apply Color menu, every color before Marked.
+// The closed field shows the name only: in dark mode Notepad++ paints that field itself, the swatch beside it the color.
+void MultiReplace::drawTabColorItem(const DRAWITEMSTRUCT& dis)
+{
+    const int choice = static_cast<int>(dis.itemID);  // -1 while the list is empty
+    if (choice < 0) return;
+    const LRESULT length = SendMessage(dis.hwndItem, CB_GETLBTEXTLEN, dis.itemID, 0);
+    if (length == CB_ERR) return;
+
+    std::wstring text(static_cast<size_t>(length) + 1, L'\0');
+    SendMessage(dis.hwndItem, CB_GETLBTEXT, dis.itemID, reinterpret_cast<LPARAM>(text.data()));
+    text.resize(static_cast<size_t>(length));
+
+    // The list draws every row into the same DC: keep its colors (WM_CTLCOLORLISTBOX) for the next row
+    const int savedDC = SaveDC(dis.hDC);
+    const bool isDark = NppStyleKit::ThemeUtils::isDarkMode(g_nppData._nppHandle);
+    const bool inField = (dis.itemState & ODS_COMBOBOXEDIT) != 0;
+    // A focused field is highlighted in light mode; in dark mode Notepad++ gives it a focus frame
+    const bool highlight = (dis.itemState & ODS_SELECTED) != 0 && !(inField && isDark);
+    COLORREF textColor = GetTextColor(dis.hDC);
+    if (highlight) {
+        FillRect(dis.hDC, &dis.rcItem, GetSysColorBrush(COLOR_HIGHLIGHT));
+        textColor = GetSysColor(COLOR_HIGHLIGHTTEXT);
+    }
+    else if (!inField) {
+        SetDCBrushColor(dis.hDC, GetBkColor(dis.hDC));
+        FillRect(dis.hDC, &dis.rcItem, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+    }
+    if (dis.itemState & ODS_DISABLED) textColor = _disabledColor;
+
+    RECT textRect = dis.rcItem;
+    if (inField) {
+        textRect.left += sx(2);
+    }
+    else {
+        TEXTMETRICW tm{};
+        GetTextMetricsW(dis.hDC, &tm);
+        const TabColorItemLayout layout = tabColorItemLayout(tm.tmHeight);
+        const int left = dis.rcItem.left + layout.swatchLeft;
+        const int top = dis.rcItem.top + (dis.rcItem.bottom - dis.rcItem.top - layout.swatchSide) / 2;
+        drawTabColorSample(dis.hDC, { left, top, left + layout.swatchSide, top + layout.swatchSide },
+            tabColorSample(choice, tabColorsInCombo(dis.hwndItem)), CLR_INVALID);
+        textRect.left += layout.textLeft;
+    }
+
+    SetBkMode(dis.hDC, TRANSPARENT);
+    SetTextColor(dis.hDC, textColor);
+    DrawTextW(dis.hDC, text.c_str(), static_cast<int>(text.size()), &textRect,
+        DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+    if (inField && isDark && (dis.itemState & ODS_FOCUS))
+        DrawFocusRect(dis.hDC, &dis.rcItem);
+    RestoreDC(dis.hDC, savedDC);
+}
+
+// The chosen tab color beside the dropdown, drawn by MR alike in light and dark mode: its sample,
+// every color for Marked, nothing for Any; dimmed while the color does not limit the run.
+void MultiReplace::drawTabColorSwatch(const DRAWITEMSTRUCT& dis, bool disabled)
+{
+    HWND hCombo = GetDlgItem(_hSelf, IDC_TAB_COLOR_COMBO);
+    const int choice = hCombo ? static_cast<int>(SendMessage(hCombo, CB_GETCURSEL, 0, 0)) : CB_ERR;
+    const int width = dis.rcItem.right - dis.rcItem.left;
+    const int height = dis.rcItem.bottom - dis.rcItem.top;
+    const int side = std::min(width, height) - 2 * sx(2);
+    const int left = dis.rcItem.left + (width - side) / 2;
+    const int top = dis.rcItem.top + (height - side) / 2;
+
+    const int savedDC = SaveDC(dis.hDC);
+    drawTabColorSample(dis.hDC, { left, top, left + side, top + side },
+        tabColorSample(choice, tabColorsInCombo(hCombo)), disabled ? _disabledColor : CLR_INVALID);
+    RestoreDC(dis.hDC, savedDC);
+}
+
+// The swatch paints no background: the panel repaints behind it first, as for the status message
+void MultiReplace::redrawTabColorSwatch()
+{
+    HWND hSwatch = GetDlgItem(_hSelf, IDC_TAB_COLOR_SWATCH);
+    if (!hSwatch) return;
+    RECT rect;
+    GetWindowRect(hSwatch, &rect);
+    MapWindowPoints(HWND_DESKTOP, _hSelf, reinterpret_cast<LPPOINT>(&rect), 2);
+    InvalidateRect(_hSelf, &rect, TRUE);
+    InvalidateRect(hSwatch, nullptr, FALSE);
+}
+
+// Notepad++ at least major.minor (NPPM_GETNPPVERSION with zero padding: 8.5.6 is 8 and 560); asked once
+static bool nppAtLeast(int major, int paddedMinor)
+{
+    static const LRESULT version = ::SendMessage(g_nppData._nppHandle, NPPM_GETNPPVERSION, TRUE, 0);
+    return HIWORD(version) > major || (HIWORD(version) == major && LOWORD(version) >= paddedMinor);
+}
+
+// Notepad++ 8.5.6 and later hands out the indicators MR draws with, older versions leave MR to pick them
+void MultiReplace::initEditorIndicators()
+{
+    EditorIndicators::shared().setAllocate([] {
+        if (!nppAtLeast(8, 560)) return EditorIndicators::NOT_HANDED_OUT;
+        int first = -1;
+        const bool given = ::SendMessage(g_nppData._nppHandle, NPPM_ALLOCATEINDICATOR, 1, reinterpret_cast<LPARAM>(&first)) != 0;
+        return given && first >= 0 ? first : EditorIndicators::NONE_LEFT;
+    });
+}
+
+// Notepad++ reports tab colors to plugins from 8.6.8 on; asked once.
+bool MultiReplace::tabColorsSupported()
+{
+    static const bool supported = [] {
+        const LRESULT version = ::SendMessage(g_nppData._nppHandle, NPPM_GETNPPVERSION, TRUE, 0);
+        return DocScope::tabColorsAvailable(HIWORD(version), LOWORD(version));
+    }();
+    return supported;
+}
+
+// Discard stale mouse/command messages after a synchronous UI-blocking
+// operation, preventing double-execution from queued clicks.
+void MultiReplace::drainMessageQueue()
+{
+    // PeekMessage hands out WM_QUIT whatever the filter: put it back for Notepad++'s loop
+    MSG msg;
+    while (::PeekMessage(&msg, nullptr, WM_MOUSEFIRST, WM_MOUSELAST, PM_REMOVE)) {
+        if (msg.message == WM_QUIT) { ::PostQuitMessage(static_cast<int>(msg.wParam)); return; }
+    }
+    while (::PeekMessage(&msg, _hSelf, WM_COMMAND, WM_COMMAND, PM_REMOVE)) {
+        if (msg.message == WM_QUIT) { ::PostQuitMessage(static_cast<int>(msg.wParam)); return; }
+    }
+}
+
+void MultiReplace::updateFilesPanel()
+{
+    // Persisted UI state to avoid unnecessary work
+    static bool lastShow = false;
+    static bool lastInDocsMode = false;
+    static std::wstring lastTitleKey;
+
+    const bool twoButtonsMode = (IsDlgButtonChecked(_hSelf, IDC_2_BUTTONS_MODE) == BST_CHECKED);
+    const bool inDocsMode = (_isReplaceAllInDocs || _isFindAllInDocs);
+    const bool inFilesMode = (_isReplaceInFiles || _isFindAllInFiles);
+    const bool show = (inFilesMode || inDocsMode) && !twoButtonsMode;
+
+    // Determine title - unified logic for both Files and Docs panels.
+    // The panel GroupBox always has the same size; only title and
+    // which inner controls are visible changes between modes.
+    std::wstring titleKey;
+    if (inDocsMode && !inFilesMode) {
+        bool both = _isReplaceAllInDocs && _isFindAllInDocs;
+        titleKey = both ? L"panel_find_replace_in_docs"
+            : _isFindAllInDocs ? L"panel_find_in_docs"
+            : L"panel_replace_in_docs";
+    }
+    else {
+        bool both = _isReplaceInFiles && _isFindAllInFiles;
+        titleKey = both ? L"panel_find_replace_in_files"
+            : _isFindAllInFiles ? L"panel_find_in_files"
+            : L"panel_replace_in_files";
+    }
+    std::wstring titleText = LM.get(titleKey);
+
+    HWND hGrp = GetDlgItem(_hSelf, IDC_FILE_OPS_GROUP);
+    HWND hStatus = GetDlgItem(_hSelf, IDC_STATUS_MESSAGE);
+
+    // Capture geometry BEFORE layout changes (used to clean freed area when hiding)
+    RECT rcGrpBefore{};
+    if (IsWindow(hGrp)) {
+        GetWindowRect(hGrp, &rcGrpBefore);
+        MapWindowPoints(HWND_DESKTOP, _hSelf, reinterpret_cast<LPPOINT>(&rcGrpBefore), 2);
+    }
+    RECT rcStatusBefore{};
+    if (IsWindow(hStatus)) {
+        GetWindowRect(hStatus, &rcStatusBefore);
+        MapWindowPoints(HWND_DESKTOP, _hSelf, reinterpret_cast<LPPOINT>(&rcStatusBefore), 2);
+    }
+
+    // Case A) Visibility toggles: full show/hide + relayout + localized repaint
+    if (show != lastShow)
+    {
+
+        // Toggle visibility of all panel controls
+        for (const FilesPanelCtrl& ctrl : FILES_PANEL_CTRLS) {
+            ShowWindow(GetDlgItem(_hSelf, ctrl.id), show ? SW_SHOW : SW_HIDE);
+        }
+
+        // Layout after visibility change
+        RECT rcClient; GetClientRect(_hSelf, &rcClient);
+        positionAndResizeControls(rcClient.right - rcClient.left, rcClient.bottom - rcClient.top);
+        updateListViewFrame();
+        moveAndResizeControls(false);
+        adjustWindowSize();
+        onSelectionChanged();
+
+        // Thaw parent painting
+        SendMessage(_hSelf, WM_SETREDRAW, TRUE, 0);
+
+        // Compute "after" rect for status (for union repaint when hiding)
+        RECT rcStatusAfter{};
+        if (IsWindow(hStatus)) {
+            GetWindowRect(hStatus, &rcStatusAfter);
+            MapWindowPoints(HWND_DESKTOP, _hSelf, reinterpret_cast<LPPOINT>(&rcStatusAfter), 2);
+        }
+
+        if (show) {
+            EnableWindow(GetDlgItem(_hSelf, IDC_CANCEL_REPLACE_BUTTON), FALSE);
+
+            if (inDocsMode != lastInDocsMode)
+                swapFilterText(inDocsMode);
+            showFilesPanelMode(inDocsMode, inFilesMode);
+
+            // Showing: repaint panel (title + frame + children) safely
+            repaintPanelContents(hGrp, titleText);
+        }
+        else {
+
+            // Force controls that moved up to repaint (no erase to avoid flicker)
+            const int idsShiftedUp[] = {
+                IDC_REPLACE_LIST, IDC_STATUS_MESSAGE, IDC_LIST_TABS,
+                IDC_LOAD_FROM_CSV_BUTTON, IDC_LOAD_LIST_BUTTON, IDC_NEW_LIST_BUTTON,
+                IDC_TAB_LIST_DROPDOWN, IDC_TAB_SCROLL_LEFT, IDC_TAB_SCROLL_RIGHT,
+                IDC_SAVE_TO_CSV_BUTTON,  IDC_SAVE_BUTTON, IDC_SAVE_AS_BUTTON,
+                IDC_UP_BUTTON, IDC_DOWN_BUTTON
+            };
+            for (int id : idsShiftedUp) {
+                HWND hCtrl = GetDlgItem(_hSelf, id);
+                if (IsWindow(hCtrl) && IsWindowVisible(hCtrl)) {
+                    RedrawWindow(hCtrl, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_NOERASE);
+                }
+            }
+
+            // IMPORTANT: Do NOT change the group title while hidden.
+            // No SetDlgItemText() here - prevents any accidental frame repaint.
+            lastTitleKey.clear();
+
+        }
+        RedrawWindow(_hSelf, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME | RDW_UPDATENOW);
+
+        lastShow = show;
+        if (show) {
+            lastTitleKey = titleKey;
+            lastInDocsMode = inDocsMode;
+        }
+        return;
+    }
+
+    // Case B) Still hidden: nothing to do (keep state clean)
+    if (!show) {
+        lastShow = false;
+        lastInDocsMode = false;
+        lastTitleKey.clear();
+        return;
+    }
+
+    // Case C) Visible - mode changed (Files↔Docs) or only the title changed
+    const bool modeChanged = (inDocsMode != lastInDocsMode);
+
+    if (modeChanged)
+    {
+        swapFilterText(inDocsMode);
+        showFilesPanelMode(inDocsMode, inFilesMode);
+        onSelectionChanged();
+        lastInDocsMode = inDocsMode;
+    }
+
+    if (titleKey != lastTitleKey)
+    {
+        // Repaint panel contents/title without relayout
+        repaintPanelContents(hGrp, titleText);
+        lastTitleKey = titleKey;
+    }
+}
+
+void MultiReplace::setUIElementVisibility() {
+    // Determine the state of mode radio buttons
+    bool regexChecked = SendMessage(GetDlgItem(_hSelf, IDC_REGEX_RADIO), BM_GETCHECK, 0, 0) == BST_CHECKED;
+    bool columnModeChecked = SendMessage(GetDlgItem(_hSelf, IDC_COLUMN_MODE_RADIO), BM_GETCHECK, 0, 0) == BST_CHECKED;
+
+    // Whole Word must be disabled in regex mode (and unchecked to avoid stale state)
+    HWND hWholeWord = GetDlgItem(_hSelf, IDC_WHOLE_WORD_CHECKBOX);
+    if (regexChecked) {
+        EnableWindow(hWholeWord, FALSE);
+        SendMessageW(hWholeWord, BM_SETCHECK, BST_UNCHECKED, 0);
+    }
+    else {
+        EnableWindow(hWholeWord, TRUE);
+    }
+
+    // Column-mode dependent controls
+    const std::vector<int> columnRadioDependentElements = {
+        IDC_COLUMN_SORT_ASC_BUTTON, IDC_COLUMN_SORT_DESC_BUTTON, IDC_COLUMN_DROP_BUTTON,
+        IDC_COLUMN_COPY_BUTTON, IDC_COLUMN_HIGHLIGHT_BUTTON, IDC_COLUMN_GRIDTABS_BUTTON,
+        IDC_COLUMN_DUPLICATES_BUTTON
+    };
+    for (int id : columnRadioDependentElements) {
+        EnableWindow(GetDlgItem(_hSelf, id), columnModeChecked);
+    }
+
+    // Update the FIND_PREV_BUTTON state based on Regex and Selection mode
+    // EnableWindow(GetDlgItem(_hSelf, IDC_FIND_PREV_BUTTON), !regexChecked);
+
+    // Refresh the (L)/(E) marker: text follows the active tab's engine,
+    // and the marker is greyed out while "Formula Support" is unchecked.
+    syncEngineSelectorLabel();
+}
+
+void MultiReplace::drawGripper() {
+    PAINTSTRUCT ps;
+    HDC hdc = BeginPaint(_hSelf, &ps);
+
+    RECT rect;
+    GetClientRect(_hSelf, &rect);
+
+    constexpr int GRIPPER_BASE_SIZE = 11;
+    int gripperSize = sx(GRIPPER_BASE_SIZE);
+    POINT startPoint = { rect.right - gripperSize, rect.bottom - gripperSize };
+
+    int dotSize = sx(2);
+    int gap = std::max(sx(1), 1);
+
+    // Dark Mode aware color. Matches Notepad++'s own gripper (light
+    // dots on dark background, dark dots on light background).
+    bool isDark = NppStyleKit::ThemeUtils::isDarkMode(g_nppData._nppHandle);
+    COLORREF dotColor = isDark ? RGB(200, 200, 200) : RGB(80, 80, 80);
+    HBRUSH hBrush = CreateSolidBrush(dotColor);
+
+    // Triangle pattern: 6 dots
+    static constexpr int POSITIONS[3][3] = {
+        {0, 0, 1},
+        {0, 1, 1},
+        {1, 1, 1}
+    };
+
+    for (int row = 0; row < 3; ++row)
+    {
+        for (int col = 0; col < 3; ++col)
+        {
+            if (POSITIONS[row][col] == 0) continue;
+
+            int x = startPoint.x + col * (dotSize + gap);
+            int y = startPoint.y + row * (dotSize + gap);
+            RECT dotRect = { x, y, x + dotSize, y + dotSize };
+            FillRect(hdc, &dotRect, hBrush);
+        }
+    }
+
+    DeleteObject(hBrush);
+    EndPaint(_hSelf, &ps);
+}
+
+void MultiReplace::setWindowTransparency(HWND hwnd, BYTE alpha) {
+    LONG style = GetWindowLong(hwnd, GWL_EXSTYLE);
+    SetWindowLong(hwnd, GWL_EXSTYLE, style | WS_EX_LAYERED);
+    SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA);
+}
+
+void MultiReplace::adjustWindowSize() {
+
+    // Get the minimum allowed window size
+    RECT minSize = calculateMinWindowFrame(_hSelf);
+    int minHeight = minSize.bottom; // minSize.bottom is minHeight
+
+    // Get the current window position and size
+    RECT currentRect;
+    GetWindowRect(_hSelf, &currentRect);
+    int currentWidth = currentRect.right - currentRect.left;
+    int currentX = currentRect.left;
+    int currentY = currentRect.top;
+
+    int newHeight = (_useListEnabled || _keepListVisible) ? std::max(_useListOnHeight, minHeight) : _shrunkHeightScaled;
+
+    // Adjust the window size while keeping the current position and width
+    SetWindowPos(_hSelf, nullptr, currentX, currentY, currentWidth, newHeight, SWP_NOZORDER);
+}
+
+void MultiReplace::updateUseListState(bool isUpdate)
+{   // isUpdate - specifies whether to update the existing tooltip (true) or create a new one (false)
+
+    // Set the button text based on the current state and mode
+    if (_keepListVisible) {
+        SetDlgItemText(_hSelf, IDC_USE_LIST_BUTTON, _useListEnabled ? L"\u2630" : L"\u2500");
+    }
+    else {
+        SetDlgItemText(_hSelf, IDC_USE_LIST_BUTTON, _useListEnabled ? L"\u02C4" : L"\u02C5");
+    }
+
+    // No status messaging here on purpose: this UI-state refresher runs
+    // from many paths (init, add-to-list, settings reload, theme change)
+    // where a "List mode enabled" toast would be wrong or would step on a
+    // fresher message. Toasts live at the toggle sites (IDC_USE_LIST_BUTTON).
+
+    // Return early if tooltips are disabled
+    if (!_tooltipsEnabled) {
+        return;
+    }
+
+    // Create the tooltip window if it doesn't exist yet
+    if (!isUpdate && !_hUseListButtonTooltip)
+    {
+        _hUseListButtonTooltip = CreateWindowEx(
+            0, TOOLTIPS_CLASS, nullptr,
+            WS_POPUP | TTS_ALWAYSTIP | TTS_BALLOON,  // Use the same styles as in createAndShowWindows
+            CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
+            _hSelf, nullptr, _hInst, nullptr);
+
+        if (!_hUseListButtonTooltip)
+        {
+            // Handle error if tooltip creation fails
+            return;
+        }
+
+        // Activate the tooltip
+        SendMessage(_hUseListButtonTooltip, TTM_ACTIVATE, TRUE, 0);
+
+        // Apply dark mode theme to tooltip
+        if (NppStyleKit::ThemeUtils::isDarkMode(g_nppData._nppHandle)) {
+            SetWindowTheme(_hUseListButtonTooltip, L"DarkMode_Explorer", nullptr);
+        }
+    }
+
+    // Prepare the TOOLINFO structure
+    TOOLINFO ti = {};
+    ti.cbSize = sizeof(TOOLINFO);
+    ti.hwnd = _hSelf;  // Parent window handle
+    ti.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
+    ti.uId = (UINT_PTR)GetDlgItem(_hSelf, IDC_USE_LIST_BUTTON);  // Associate with the specific control
+
+    // Get tooltip text based on the list state
+    LPCWSTR tooltipText = _useListEnabled ? LM.getLPCW(L"tooltip_disable_list") : LM.getLPCW(L"tooltip_enable_list");
+    ti.lpszText = const_cast<LPWSTR>(tooltipText);  // Assign the tooltip text
+
+    // If it's an update, delete the old tooltip first
+    if (isUpdate)
+    {
+        SendMessage(_hUseListButtonTooltip, TTM_DELTOOL, 0, reinterpret_cast<LPARAM>(&ti));
+    }
+
+    // Add or update the tooltip
+    SendMessage(_hUseListButtonTooltip, TTM_ADDTOOL, 0, reinterpret_cast<LPARAM>(&ti));
+}
+
+// Classic Mode: list mode goes on and the collapsed list shows with its buttons and tab row
+void MultiReplace::expandReplaceList()
+{
+    _useListEnabled = true;
+    updateUseListState(true);
+    adjustWindowSize();
+    ShowWindow(_replaceListView, SW_SHOW);
+    for (int id : { IDC_LOAD_FROM_CSV_BUTTON, IDC_SAVE_TO_CSV_BUTTON, IDC_UP_BUTTON, IDC_DOWN_BUTTON })
+        ShowWindow(GetDlgItem(_hSelf, id), SW_SHOW);
+    setBottomRowVisible(true);
+}
+
+// Library Mode switch. Only the collapsed states need layout work: with
+// the list active it stays visible either way and just the glyph changes.
+// The flag is written straight through because the settings dialog reads
+// it from the cache when it opens, so both entry points stay in step.
+void MultiReplace::setKeepListVisible(bool enable)
+{
+    if (_keepListVisible == enable) {
+        return;
+    }
+    _keepListVisible = enable;
+    CFG.writeBool(optSec(L"KeepListVisible"), L"KeepListVisible", _keepListVisible);
+
+    if (!_useListEnabled) {
+        const std::vector<int> listToolbarButtons = {
+            IDC_LOAD_FROM_CSV_BUTTON, IDC_SAVE_TO_CSV_BUTTON,
+            IDC_UP_BUTTON, IDC_DOWN_BUTTON
+        };
+
+        if (_keepListVisible) {
+            // Collapsed -> show the list as inactive (dimmed)
+            adjustWindowSize();
+            ShowWindow(_replaceListView, SW_SHOW);
+            for (int id : listToolbarButtons)
+                ShowWindow(GetDlgItem(_hSelf, id), SW_SHOW);
+            setBottomRowVisible(true);
+            InvalidateRect(_replaceListView, nullptr, TRUE);
+        }
+        else {
+            // Inactive list without Library Mode -> collapse it
+            if (_listSearchBarVisible) {
+                hideListSearchBar();
+            }
+            ShowWindow(_replaceListView, SW_HIDE);
+            for (int id : listToolbarButtons)
+                ShowWindow(GetDlgItem(_hSelf, id), SW_HIDE);
+            setBottomRowVisible(false);
+            adjustWindowSize();
+        }
+    }
+
+    updateUseListState(true);
+}
+
+// Context menu of the Use-List button, carrying the Library Mode switch.
+// Same option and wording as in the settings dialog, both write the one
+// flag, so the two entry points can never drift apart.
+void MultiReplace::showUseListButtonMenu(int screenX, int screenY)
+{
+    HMENU hMenu = CreatePopupMenu();
+    if (!hMenu) {
+        return;
+    }
+
+    AppendMenu(hMenu, MF_STRING | (_keepListVisible ? MF_CHECKED : MF_UNCHECKED),
+        IDM_KEEP_LIST_VISIBLE, LM.getLPCW(L"ctxmenu_keep_list_visible"));
+
+    TrackPopupMenu(hMenu, TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RIGHTBUTTON,
+        screenX, screenY, 0, _hSelf, nullptr);
+
+    DestroyMenu(hMenu);
+}
+
+void MultiReplace::loadLanguageGlobal() {
+    if (!g_nppData._nppHandle) return;
+
+    wchar_t pluginDir[MAX_PATH] = {};
+    ::SendMessage(g_nppData._nppHandle, NPPM_GETPLUGINHOMEPATH, MAX_PATH, reinterpret_cast<LPARAM>(pluginDir));
+
+    wchar_t langXML[MAX_PATH] = {};
+    ::SendMessage(g_nppData._nppHandle, NPPM_GETPLUGINSCONFIGDIR, MAX_PATH, reinterpret_cast<LPARAM>(langXML));
+    wcscat_s(langXML, L"/../../nativeLang.xml");
+
+    LanguageManager::instance().load(pluginDir, langXML);
+}
+
+void MultiReplace::refreshUILanguage()
+{
+    // Reload language strings
+    loadLanguageGlobal();
+
+    if (!g_multiReplace._hSelf || !IsWindow(g_multiReplace._hSelf))
+        return;
+
+    // Rebuild _ctrlMap with new language strings
+    RECT rc;
+    GetClientRect(g_multiReplace._hSelf, &rc);
+    g_multiReplace.positionAndResizeControls(rc.right, rc.bottom);
+
+    // Update all controls - SetWindowPos forces Windows to recalculate text extent
+    {
+        const ComboSelectionGuard comboSelections(g_multiReplace._hSelf, g_multiReplace._ctrlMap);
+        for (auto& pair : g_multiReplace._ctrlMap) {
+            HWND hCtrl = GetDlgItem(g_multiReplace._hSelf, pair.first);
+            if (!hCtrl) continue;
+
+            // Only controls with a windowName (skip edit fields/comboboxes)
+            if (pair.second.windowName && pair.second.windowName[0] != L'\0') {
+                SetWindowTextW(hCtrl, pair.second.windowName);
+            }
+
+            SetWindowPos(hCtrl, nullptr,
+                pair.second.x, pair.second.y,
+                pair.second.cx, pair.second.cy,
+                SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+
+    // The tab color entries are list items, not window texts
+    g_multiReplace.fillTabColorCombo();
+
+    // The _ctrlMap loop above resets split-button labels to their defaults
+    // ("Find All" / "Replace All").  Re-apply the correct texts for the
+    // currently active mode so the buttons stay in sync with the panel.
+    if (g_multiReplace._isFindAllInDocs)
+        SetDlgItemText(g_multiReplace._hSelf, IDC_FIND_ALL_BUTTON,
+            LM.getW(L"split_button_find_in_docs"));
+    else if (g_multiReplace._isFindAllInFiles)
+        SetDlgItemText(g_multiReplace._hSelf, IDC_FIND_ALL_BUTTON,
+            LM.getW(L"split_button_find_all_in_files"));
+
+    if (g_multiReplace._isReplaceAllInDocs)
+        SetDlgItemText(g_multiReplace._hSelf, IDC_REPLACE_ALL_BUTTON,
+            LM.getW(L"split_button_replace_in_docs"));
+    else if (g_multiReplace._isReplaceInFiles)
+        SetDlgItemText(g_multiReplace._hSelf, IDC_REPLACE_ALL_BUTTON,
+            LM.getW(L"split_button_replace_all_in_files"));
+
+    // Refresh the Files/Docs panel title in the new language.
+    // updateFilesPanel skips repaint when the title key is unchanged,
+    // so repaint the GroupBox directly with the freshly translated text.
+    {
+        HWND hGrp = GetDlgItem(g_multiReplace._hSelf, IDC_FILE_OPS_GROUP);
+        if (hGrp && IsWindowVisible(hGrp)) {
+            const bool inDocsMode = (g_multiReplace._isReplaceAllInDocs || g_multiReplace._isFindAllInDocs);
+            const bool inFilesMode = (g_multiReplace._isReplaceInFiles || g_multiReplace._isFindAllInFiles);
+
+            std::wstring titleKey;
+            if (inDocsMode && !inFilesMode) {
+                bool both = g_multiReplace._isReplaceAllInDocs && g_multiReplace._isFindAllInDocs;
+                titleKey = both ? L"panel_find_replace_in_docs"
+                    : g_multiReplace._isFindAllInDocs ? L"panel_find_in_docs"
+                    : L"panel_replace_in_docs";
+            }
+            else if (inFilesMode) {
+                bool both = g_multiReplace._isReplaceInFiles && g_multiReplace._isFindAllInFiles;
+                titleKey = both ? L"panel_find_replace_in_files"
+                    : g_multiReplace._isFindAllInFiles ? L"panel_find_in_files"
+                    : L"panel_replace_in_files";
+            }
+
+            if (!titleKey.empty())
+                g_multiReplace.repaintPanelContents(hGrp, LM.get(titleKey));
+        }
+    }
+
+    // Update ListView headers
+    if (g_multiReplace._replaceListView) {
+        auto& colIndices = g_multiReplace._columnIndices;
+        LVCOLUMN lvc = {};
+        lvc.mask = LVCF_TEXT;
+
+        for (size_t i = 0; i < HEADER_TEXT_MAPPINGS_COUNT; ++i) {
+            ColumnID colID = HEADER_TEXT_MAPPINGS[i].columnID;
+            auto it = colIndices.find(colID);
+            if (it != colIndices.end() && it->second >= 0) {
+                lvc.pszText = LM.getW(HEADER_TEXT_MAPPINGS[i].langKey);
+                ListView_SetColumn(g_multiReplace._replaceListView, it->second, &lvc);
+            }
+        }
+
+        // Update header tooltips
+        if (g_multiReplace._hHeaderTooltip) {
+            HWND hwndHeader = ListView_GetHeader(g_multiReplace._replaceListView);
+            if (hwndHeader) {
+                for (size_t i = 0; i < HEADER_TOOLTIP_MAPPINGS_COUNT; ++i) {
+                    ColumnID colID = HEADER_TOOLTIP_MAPPINGS[i].columnID;
+                    auto it = colIndices.find(colID);
+                    if (it != colIndices.end() && it->second >= 0) {
+                        TOOLINFO ti = { sizeof(TOOLINFO) };
+                        ti.hwnd = hwndHeader;
+                        ti.uId = static_cast<UINT_PTR>(it->second);
+                        ti.lpszText = LM.getW(HEADER_TOOLTIP_MAPPINGS[i].langKey);
+                        SendMessage(g_multiReplace._hHeaderTooltip, TTM_UPDATETIPTEXT, 0, reinterpret_cast<LPARAM>(&ti));
+                    }
+                }
+            }
+        }
+    }
+
+    // Update ConfigDialog
+    g_multiReplaceConfig.refreshUILanguage();
+
+    // Update Debug Window
+    if (_hDebugWnd && IsWindow(_hDebugWnd)) {
+        SetWindowTextW(_hDebugWnd, LM.getLPCW(L"debug_title"));
+
+        // Update buttons (IDs: 2=Next, 3=Stop, 4=Copy, 5=Run to End)
+        HWND hBtn = GetDlgItem(_hDebugWnd, 2);
+        if (hBtn) SetWindowTextW(hBtn, LM.getLPCW(L"debug_btn_next"));
+        hBtn = GetDlgItem(_hDebugWnd, 3);
+        if (hBtn) SetWindowTextW(hBtn, LM.getLPCW(L"debug_btn_stop"));
+        hBtn = GetDlgItem(_hDebugWnd, 4);
+        if (hBtn) SetWindowTextW(hBtn, LM.getLPCW(L"debug_btn_copy"));
+        hBtn = GetDlgItem(_hDebugWnd, 5);
+        if (hBtn) SetWindowTextW(hBtn, LM.getLPCW(L"debug_btn_run_to_end"));
+
+        // Update ListView columns
+        if (_hDebugListView && IsWindow(_hDebugListView)) {
+            LVCOLUMN lvc = {};
+            lvc.mask = LVCF_TEXT;
+            lvc.pszText = LM.getW(L"debug_col_variable");
+            ListView_SetColumn(_hDebugListView, 0, &lvc);
+            lvc.pszText = LM.getW(L"debug_col_type");
+            ListView_SetColumn(_hDebugListView, 1, &lvc);
+            lvc.pszText = LM.getW(L"debug_col_value");
+            ListView_SetColumn(_hDebugListView, 2, &lvc);
+        }
+    }
+    RedrawWindow(g_multiReplace._hSelf, nullptr, nullptr, RDW_ERASE | RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+}
+
+#pragma endregion
+
+// The list functions live in MultiReplacePanel_List.cpp.
+
+#pragma region UI Settings
+
+void MultiReplace::onTooltipsToggled(bool enable)
+{
+    if (!_instance) return;
+
+    if (!enable)
+    {
+        destroyAllTooltipWindows();
+        return;
+    }
+
+    rebuildAllTooltips();
+}
+
+void MultiReplace::destroyAllTooltipWindows()
+{
+    if (!_hSelf) return;
+
+    // destroy known singletons
+    if (_hHeaderTooltip) { DestroyWindow(_hHeaderTooltip);        _hHeaderTooltip = nullptr; }
+    if (_hUseListButtonTooltip) { DestroyWindow(_hUseListButtonTooltip); _hUseListButtonTooltip = nullptr; }
+
+    // The per-control tooltips themselves are destroyed by the
+    // EnumThreadWindows pass below. Drop our tracked handles so we
+    // never re-theme stale pointers in applyThemePalette.
+    _ctrlTooltips.clear();
+    _hEngineSelectorTooltip = nullptr;
+
+    const DWORD tid = GetCurrentThreadId();
+    EnumThreadWindows(tid,
+        [](HWND hwnd, LPARAM lParam)->BOOL
+        {
+            auto pThis = reinterpret_cast<MultiReplace*>(lParam);
+            if (!pThis || !pThis->_hSelf) return TRUE;
+
+            wchar_t cls[64]{};
+            GetClassNameW(hwnd, cls, 64);
+            if (_wcsicmp(cls, TOOLTIPS_CLASS) != 0)
+                return TRUE;
+
+            // only tooltips owned by this panel (or its children)
+            HWND hOwner = GetWindow(hwnd, GW_OWNER);
+            if (hOwner != pThis->_hSelf && !IsChild(pThis->_hSelf, hOwner))
+                return TRUE;
+
+            // Keep the tab-bar tooltip: it shows file paths for named
+            // tabs, which is informational (not explanatory) and so
+            // must survive the tooltipsEnabled=false toggle - same
+            // rationale as the "(?)" filter help tooltip below.
+            if (hwnd == pThis->_hTabTooltip)
+                return TRUE;
+
+            // keep the "(?)" filter help tooltip if present among tools
+            HWND hFilterHelp = GetDlgItem(pThis->_hSelf, IDC_FILTER_HELP);
+            if (hFilterHelp) {
+                TOOLINFO ti{}; ti.cbSize = sizeof(ti);
+                for (int i = 0; SendMessage(hwnd, TTM_ENUMTOOLS, static_cast<WPARAM>(i), reinterpret_cast<LPARAM>(&ti)); ++i) {
+                    if ((ti.uFlags & TTF_IDISHWND) && (HWND)ti.uId == hFilterHelp) {
+                        return TRUE; // keep this tooltip window
+                    }
+                }
+            }
+
+            DestroyWindow(hwnd);
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(this));
+}
+
+void MultiReplace::rebuildAllTooltips()
+{
+    if (!_hSelf) return;
+
+    // always remove leftovers first
+    destroyAllTooltipWindows();
+
+    if (!_tooltipsEnabled)
+        return;
+
+    // Rebuild control tooltips from _ctrlMap
+    for (const auto& pair : _ctrlMap)
+    {
+        const int ctrlID = pair.first;
+        const auto& info = pair.second;
+        if (!info.tooltipText || !info.tooltipText[0]) continue;
+
+        HWND hCtrl = GetDlgItem(_hSelf, ctrlID);
+        if (!hCtrl) continue;
+
+        HWND hwndTooltip = CreateWindowEx(
+            0,
+            TOOLTIPS_CLASS,
+            nullptr,
+            WS_POPUP | TTS_ALWAYSTIP | TTS_BALLOON | TTS_NOPREFIX,
+            CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
+            _hSelf,
+            nullptr,
+            _hInst,
+            nullptr
+        );
+        if (!hwndTooltip) continue;
+
+        // Apply dark mode theme to tooltip
+        if (NppStyleKit::ThemeUtils::isDarkMode(g_nppData._nppHandle)) {
+            SetWindowTheme(hwndTooltip, L"DarkMode_Explorer", nullptr);
+        }
+
+        DWORD maxWidth = (ctrlID == IDC_FILTER_HELP) ? 200 : 0;
+        SendMessage(hwndTooltip, TTM_SETMAXTIPWIDTH, 0, maxWidth);
+
+        TOOLINFO ti{};
+        ti.cbSize = sizeof(TOOLINFO);
+        ti.hwnd = _hSelf;
+        ti.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
+        ti.uId = (UINT_PTR)hCtrl;
+        ti.lpszText = const_cast<LPWSTR>(info.tooltipText);
+
+        SendMessage(hwndTooltip, TTM_ADDTOOL, 0, reinterpret_cast<LPARAM>(&ti));
+        SendMessage(hwndTooltip, TTM_ACTIVATE, TRUE, 0);
+
+        // Track for theme refresh in applyThemePalette.
+        _ctrlTooltips.push_back(hwndTooltip);
+
+        // Stash the engine-selector tooltip so its text can be
+        // refreshed by syncEngineSelectorLabel when the engine
+        // changes (mirrors the path in createAndShowWindows).
+        if (ctrlID == IDC_FORMULA_SUPPORT_ENGINE) {
+            _hEngineSelectorTooltip = hwndTooltip;
+        }
+    }
+
+    // Update special tooltips
+    updateUseListState(false);
+    updateListViewTooltips();
+}
+
+bool MultiReplace::isUseListEnabled() const {
+    return _useListEnabled;
+}
+
+bool MultiReplace::isTwoButtonsModeEnabled() const {
+    // Check if window handle is valid
+    if (!_hSelf || !::IsWindow(_hSelf)) return false;
+    return (::IsDlgButtonChecked(_hSelf, IDC_2_BUTTONS_MODE) == BST_CHECKED);
+}
+
+#pragma endregion
+
+#pragma region Dialog
+
+INT_PTR CALLBACK MultiReplace::run_dlgProc(UINT message, WPARAM wParam, LPARAM lParam)
+{
+    switch (message)
+    {
+    case WM_INITDIALOG:
+        return onInitDialog();
+
+    case WM_POST_INIT:
+    {
+        checkForFileChangesAtStartup();
+
+        // The panel has its final bounds now
+        ensureTabVisible(_activeTabIndex);
+
+        // Auto-restore tandem mode from INI. Deferred to WM_POST_INIT
+        // so the panel has its final bounds by the time the solver
+        // runs. Only sync the menu checkmark when state actually changed.
+        if (tandemRestoreFromINIIfEnabled()) {
+            syncTandemMenuCheckmark();
+        }
+        return TRUE;
+    }
+
+    case WM_TAB_RENAME_COMMIT:
+    {
+        commitInlineTabRename();
+        return TRUE;
+    }
+
+    case WM_TAB_RENAME_CANCEL:
+    {
+        cancelInlineTabRename();
+        return TRUE;
+    }
+
+    case WM_FLOWTAB_UNDO:
+    {
+        // The hook may have replayed already before a further Ctrl+Z/Y; then nothing is pending
+        flushFlowTabsReplays();
+        return TRUE;
+    }
+
+    case WM_REPLACE_MARKS_STROKE:
+        applyReplaceMarksStroke();
+        return TRUE;
+
+    case WM_CLIPBOARDUPDATE:
+    {
+        onClipboardUpdate();
+        return TRUE;
+    }
+
+    case WM_TIMER:
+    {
+        // Tandem-mode ticker. Skip while MR is being dragged so
+        // WM_MOVING can run unopposed.
+        if (_tandemEnabled && !_tandemUserDragging
+            && wParam == _tandemTimerID) {
+            if (_tandemDocked) {
+                onTandemTick();       // docked: follow N++
+            }
+            else {
+                onTandemFreeTick();   // free: re-engage when N++ approaches
+            }
+            return TRUE;
+        }
+        return FALSE;
+    }
+
+    case WM_SYSCOMMAND:
+    {
+        // Tandem: maximize/minimize shortcuts address the pair, not the
+        // panel. Replay the exact stimulus on the host.
+        if (_tandemEnabled && _tandemDocked) {
+            const WPARAM sc = wParam & 0xFFF0;
+            if (sc == SC_MAXIMIZE || sc == SC_MINIMIZE) {
+                PostMessage(g_nppData._nppHandle, WM_SYSCOMMAND, wParam, lParam);
+                return TRUE;
+            }
+        }
+        return FALSE;
+    }
+
+    case WM_TANDEM_SNAP:
+    {
+        // Snap the pair to the requested work-area half of the host's
+        // monitor; the layout call glues MR back under the host.
+        if (_tandemEnabled && _tandemDocked) {
+            HMONITOR mon = MonitorFromWindow(g_nppData._nppHandle, MONITOR_DEFAULTTONEAREST);
+            MONITORINFO mi{ sizeof(MONITORINFO) };
+            if (GetMonitorInfo(mon, &mi)) {
+                const RECT& wa = mi.rcWork;
+                const int halfW = (wa.right - wa.left) / 2;
+                RECT snap = wa;
+                if (wParam == 0) snap.right = wa.left + halfW;
+                else             snap.left = wa.right - halfW;
+                SetWindowPos(g_nppData._nppHandle, nullptr,
+                    snap.left, snap.top,
+                    snap.right - snap.left, snap.bottom - snap.top,
+                    SWP_NOZORDER | SWP_NOACTIVATE);
+                applyTandemLayout(snap);
+            }
+        }
+        return TRUE;
+    }
+
+    case WM_ENTERSIZEMOVE:
+    {
+        // Capture the drag context: start rect (axis lock, seam math)
+        // plus the cursor-to-rect offset so tandemHandleMoving can
+        // reconstruct the free rect while the magnet is engaged.
+        if (_tandemEnabled) {
+            _tandemUserDragging = true;
+            _tandemMagnetEngaged = _tandemDocked;
+            _tandemDragStartEdge = _tandemDockEdge;
+            _tandemHasMovingRect = false;
+            GetWindowRect(_hSelf, &_tandemDragStartMRRect);
+            if (_tandemMagnetEngaged) {
+                POINT cursor{};
+                GetCursorPos(&cursor);
+                _tandemMagnetOriginalCursorOffset.x = cursor.x - _tandemDragStartMRRect.left;
+                _tandemMagnetOriginalCursorOffset.y = cursor.y - _tandemDragStartMRRect.top;
+            }
+        }
+        return 0;
+    }
+
+    case WM_SIZING:
+    {
+        // Tandem: the secondary axis is slaved to the host. Pin it so
+        // the border cannot be dragged at all (also covers keyboard
+        // sizing, which bypasses WM_NCHITTEST). Then let the host
+        // follow the seam live.
+        if (_tandemEnabled && _tandemDocked && _tandemUserDragging) {
+            RECT* r = reinterpret_cast<RECT*>(lParam);
+            if (_tandemDockEdge == TandemDockEdge::Bottom) {
+                r->left = _tandemDragStartMRRect.left;
+                r->right = _tandemDragStartMRRect.right;
+            }
+            else {
+                r->top = _tandemDragStartMRRect.top;
+                r->bottom = _tandemDragStartMRRect.bottom;
+            }
+            tandemLiveSeamFollow(r);
+            return TRUE;
+        }
+        return FALSE;
+    }
+
+    case WM_MOVING:
+    {
+        // Pull MR magnetically toward the nearest host edge while
+        // the user drags. Returning TRUE applies our rect edits.
+        if (_tandemEnabled) {
+            tandemHandleMoving(reinterpret_cast<RECT*>(lParam));
+            return TRUE;
+        }
+        return 0;
+    }
+
+    case WM_EXITSIZEMOVE:
+    {
+        // Finalize dock state on mouse release.
+        if (_tandemEnabled) {
+            tandemHandleExitSizeMove();
+        }
+        return 0;
+    }
+
+    case WM_GETMINMAXINFO:
+    {
+        MINMAXINFO* pMMI = reinterpret_cast<MINMAXINFO*>(lParam);
+        RECT adjustedSize = calculateMinWindowFrame(_hSelf);
+
+        // Set minimum window width
+        pMMI->ptMinTrackSize.x = adjustedSize.right;
+        // Allow horizontal resizing up to a maximum value
+        pMMI->ptMaxTrackSize.x = MAXLONG;
+
+        if (_useListEnabled || _keepListVisible) {
+            // Set minimum window height
+            pMMI->ptMinTrackSize.y = adjustedSize.bottom;
+            // Allow vertical resizing up to a maximum value
+            pMMI->ptMaxTrackSize.y = MAXLONG;
+        }
+        else {
+            // Set fixed window height when list is collapsed
+            pMMI->ptMinTrackSize.y = adjustedSize.bottom;
+            pMMI->ptMaxTrackSize.y = adjustedSize.bottom;
+        }
+
+        return 0;
+    }
+
+    case WM_ACTIVATE:
+    {
+        // The LL snap hook is system-wide; keep it alive only while
+        // the panel is foreground so MR never adds latency (or risks
+        // the OS timeout-unhook) while busy in the background.
+        if (LOWORD(wParam) != WA_INACTIVE) {
+            if (_tandemEnabled && !_hTandemSnapKeyHook) {
+                _hTandemSnapKeyHook = SetWindowsHookEx(WH_KEYBOARD_LL, tandemSnapKeyHookProc, GetModuleHandle(nullptr), 0);
+            }
+        }
+        else if (_hTandemSnapKeyHook) {
+            UnhookWindowsHookEx(_hTandemSnapKeyHook);
+            _hTandemSnapKeyHook = nullptr;
+        }
+
+        if (_keepOnTopDuringBatch) {
+            // Force foreground alpha during batch
+            setWindowTransparency(_hSelf, _foregroundTransparency);
+            return 0;
+        }
+
+        if (LOWORD(wParam) == WA_INACTIVE) {
+            // The window loses focus
+            setWindowTransparency(_hSelf, _backgroundTransparency); // Use the loaded value
+        }
+        else {
+            // The window gains focus
+            setWindowTransparency(_hSelf, _foregroundTransparency); // Use the loaded value
+        }
+        return 0;
+    }
+
+    case WM_CTLCOLORSTATIC:
+    {
+        HDC hdcStatic = reinterpret_cast<HDC>(wParam);
+        HWND hwndStatic = reinterpret_cast<HWND>(lParam);
+
+        if (hwndStatic == GetDlgItem(_hSelf, IDC_STATUS_MESSAGE)) {
+            SetTextColor(hdcStatic, _statusMessageColor);
+            SetBkMode(hdcStatic, TRANSPARENT);
+            return reinterpret_cast<LRESULT>(GetStockObject(NULL_BRUSH)); // Return a brush handle
+        }
+
+        return FALSE;
+    }
+
+    case WM_DESTROY:
+        return onDestroy();
+
+    case WM_DPICHANGED:
+    {
+        if (_dpiMgr) {
+            _dpiMgr->updateDPI(_hSelf);
+        }
+        return 0;
+    }
+
+    case WM_SIZE:
+        return onSize(lParam);
+
+    case WM_NOTIFY:
+        return onNotify(lParam);
+
+    case WM_CONTEXTMENU:
+    {
+        // Check if the right-click is on the ListView (not the header)
+        if ((HWND)wParam == _replaceListView) {
+            // The click says what the menu acts on and where it opens. From the keyboard
+            // lParam is -1 and there is no click: the focused row stands in for it.
+            POINT ptClick = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+            POINT ptMenu = ptClick;
+            if (lParam == static_cast<LPARAM>(-1)) {
+                contextMenuPointsFromKeyboard(ptClick, ptMenu);
+            }
+
+            _contextMenuClickPoint = ptClick; // Store initial click point for later action determination
+            ScreenToClient(_replaceListView, &_contextMenuClickPoint); // Convert to client coordinates for hit testing
+            MenuState state = checkMenuConditions(ptClick);
+            createContextMenu(_hSelf, ptMenu, state); // Show context menu
+            return TRUE;
+        }
+
+        // Use-List button: the Library Mode switch sits on the control it
+        // affects. lParam is -1 when the menu came from the keyboard, in
+        // which case the button itself is the anchor.
+        if ((HWND)wParam == GetDlgItem(_hSelf, IDC_USE_LIST_BUTTON)) {
+            POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+            if (lParam == static_cast<LPARAM>(-1)) {
+                RECT rc{};
+                GetWindowRect((HWND)wParam, &rc);
+                pt = { rc.left, rc.bottom };
+            }
+            showUseListButtonMenu(pt.x, pt.y);
+            return TRUE;
+        }
+        return FALSE;
+    }
+
+    case WM_SHOWWINDOW:
+    {
+        // Notepad++ minimized or restored (lParam is set then): the panel only follows its owner, nothing was
+        // opened or closed. Windows sends this once more without lParam while it hides or shows the panel
+        if (lParam != 0) {
+            _followsOwner = true;
+            ::DefWindowProc(_hSelf, WM_SHOWWINDOW, wParam, lParam);
+            _followsOwner = false;
+            _hiddenWithOwner = (wParam == FALSE);
+            return TRUE;
+        }
+        if (_followsOwner) return 0;
+        _hiddenWithOwner = false;
+
+        if (wParam == TRUE) {
+            pickupSelectionIntoFindEdit();
+
+            // The CSV view the active document kept while the panel was hidden
+            if (_csvBuffer == 0) {
+                resumeCSVView(static_cast<UINT_PTR>(::SendMessage(g_nppData._nppHandle, NPPM_GETCURRENTBUFFERID, 0, 0)));
+            }
+
+            // Re-engage tandem only if hide parked it; a user-chosen
+            // free state stays free across hide/show. Direct layout
+            // keeps the desired sizes from before the hide.
+            if (_tandemEnabled && _tandemSuspendedByHide) {
+                _tandemSuspendedByHide = false;
+                _tandemDocked = true;
+                _tandemLastNppRect = {};
+                RECT r{};
+                if (IsWindow(g_nppData._nppHandle) &&
+                    GetWindowRect(g_nppData._nppHandle, &r)) {
+                    applyTandemLayout(r);
+                    _tandemLastNppRect = r;
+                }
+            }
+        }
+        else {
+            // The marks of Mark Matches stay until they are cleared; what belongs to the open panel ends
+            if (!_isShuttingDown) handleClearDelimiterState();
+            parkCSVView();
+            releaseAllSelectionScopes();
+
+            // Park tandem while MR is hidden and give the host its
+            // strip back. Skipped on shutdown: N++ is persisting its
+            // geometry and must not be resized mid-exit.
+            if (_tandemDocked && !_isShuttingDown) {
+                _tandemSuspendedByHide = true;
+                tandemReleaseHostStrip(_tandemDockEdge);
+            }
+            _tandemDocked = false;
+        }
+        return 0;
+    }
+
+    case WM_PAINT:
+    {
+        drawGripper();
+        return 0;
+    }
+
+    case WM_NCHITTEST:
+    {
+        // Enable resize via gripper area
+        POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+        ScreenToClient(_hSelf, &pt);
+        RECT rc;
+        GetClientRect(_hSelf, &rc);
+        int gripperSize = sx(11);
+        if (pt.x >= rc.right - gripperSize && pt.y >= rc.bottom - gripperSize)
+        {
+            LRESULT hit = HTBOTTOMRIGHT;
+            if (_tandemEnabled && _tandemDocked) hit = tandemFilterHitTest(hit);
+            SetWindowLongPtr(_hSelf, DWLP_MSGRESULT, hit);
+            return TRUE;
+        }
+        // Tandem: remap frame hits so the host-slaved axis shows no
+        // resize handles; corners keep their free-axis half.
+        if (_tandemEnabled && _tandemDocked) {
+            const LRESULT hit = tandemFilterHitTest(
+                DefWindowProc(_hSelf, WM_NCHITTEST, wParam, lParam));
+            SetWindowLongPtr(_hSelf, DWLP_MSGRESULT, hit);
+            return TRUE;
+        }
+        return FALSE;
+    }
+
+    case WM_DRAWITEM:
+        return onDrawItem(lParam);
+
+    case WM_COMMAND:
+        return onCommand(wParam);
+
+    default:
+        return FALSE;
+    }
+}
+
+INT_PTR MultiReplace::onInitDialog()
+{
+    ResultDock::setStatusCallback([this](const std::wstring& msg, bool isError) {
+        showStatusMessage(msg, isError ? MessageStatus::Error : MessageStatus::Info);
+        });
+
+    _dpiMgr = new DPIManager(_hSelf);
+    initializeWindowSize();
+
+    pointerToScintilla();
+    if (_hScintilla) {
+        g_prevBufID = static_cast<BufferID>(::SendMessage(g_nppData._nppHandle, NPPM_GETCURRENTBUFFERID, 0, 0));
+    }
+
+    initFlowTabsProgress();
+    createFonts();
+    initializeCtrlMap();
+    applyFonts();
+    applyThemePalette();
+    loadSettings();
+    updateTwoButtonsVisibility();
+    initializeListView();
+    initializeDragAndDrop();
+    adjustWindowSize();
+    rebuildTabControl();
+
+    // Activate Dark Mode
+    applyNppDarkModeTheme(NppDarkMode::dmfInit);
+
+    // Post-init tasks, deferred until after the dialog is shown
+    PostMessage(_hSelf, WM_POST_INIT, 0, 0);
+
+    // Install thread-local message filter hook so Alt+Up/Down reach the
+    // plugin even when IsDialogMessage would normally consume them.
+    if (!_hMsgFilterHook) {
+        _hMsgFilterHook = SetWindowsHookEx(WH_MSGFILTER, msgFilterHookProc, nullptr, GetCurrentThreadId());
+    }
+
+    // Install thread-local WH_GETMESSAGE hook to serialize FlowTab undo:
+    // it flushes a pending toggle before a rapid second Ctrl+Z/Y reaches
+    // Scintilla. Enable SC_MOD_CONTAINER so our undo markers notify back.
+    if (!_hGetMsgHook) {
+        _hGetMsgHook = SetWindowsHookEx(WH_GETMESSAGE, getMsgHookProc, nullptr, GetCurrentThreadId());
+    }
+
+    // Flow Tabs: text copied or cut from an aligned document and saved copies leave without the padding
+    ::AddClipboardFormatListener(_hSelf);
+    nplxHookHost(true);   // NPLX
+
+    ensureModEventMask();
+
+    return TRUE;
+}
+
+INT_PTR MultiReplace::onDestroy()
+{
+    // Remove Alt+Up/Down message filter hook
+    if (_hMsgFilterHook) {
+        UnhookWindowsHookEx(_hMsgFilterHook);
+        if (_hTandemSnapKeyHook) { UnhookWindowsHookEx(_hTandemSnapKeyHook); _hTandemSnapKeyHook = nullptr; }
+        _hMsgFilterHook = nullptr;
+    }
+
+    // Remove FlowTab undo serialization hook
+    if (_hGetMsgHook) {
+        UnhookWindowsHookEx(_hGetMsgHook);
+        _hGetMsgHook = nullptr;
+    }
+    ::RemoveClipboardFormatListener(_hSelf);
+    nplxHookHost(false);
+
+    // Shut down the tandem ticker. INI flags decide auto-restore
+    // on the next panel open; we only clear runtime state here.
+    if (_tandemTimerID) {
+        KillTimer(_hSelf, _tandemTimerID);
+        _tandemTimerID = 0;
+    }
+    _tandemEnabled = false;
+    _tandemDocked = false;
+    _tandemSuspendedByHide = false;
+    _tandemMagnetEngaged = false;
+
+    // Commit any pending edits so the user's last change is not
+    // lost when the panel closes. Tab rename edit first (so it
+    // cannot outlive the panel), then the list cell edit (so the
+    // current value lands in the active tab's data before save).
+    if (_hTabRenameEdit) {
+        commitInlineTabRename();
+    }
+    if (_hTabRenameMouseHook) {
+        UnhookWindowsHookEx(_hTabRenameMouseHook);
+        _hTabRenameMouseHook = nullptr;
+        _tabRenameHookOwner = nullptr;
+    }
+    if (_hwndEdit) {
+        closeEditField(true);
+    }
+
+    saveSettings(); // Save any settings before destroying
+
+    _dropTarget = nullptr;
+    _tabBarDropTarget = nullptr;
+
+    if (_hTabTooltip) {
+        DestroyWindow(_hTabTooltip);
+        _hTabTooltip = nullptr;
+    }
+
+    if (_hwndEdit) {
+        DestroyWindow(_hwndEdit);
+    }
+
+    cleanupFonts();
+
+    // Close the debug window if open
+    if (_hDebugWnd != nullptr) {
+        RECT rect;
+        if (GetWindowRect(_hDebugWnd, &rect)) {
+            _debugWindowPosition.x = rect.left;
+            _debugWindowPosition.y = rect.top;
+            _debugWindowPositionSet = true;
+            _debugWindowSize.cx = rect.right - rect.left;
+            _debugWindowSize.cy = rect.bottom - rect.top;
+            _debugWindowSizeSet = true;
+        }
+        PostMessage(_hDebugWnd, WM_CLOSE, 0, 0);
+        _hDebugWnd = nullptr; // Reset the handle after closing
+    }
+
+    // Clean up DPIManager
+    if (_dpiMgr) {
+        delete _dpiMgr;
+        _dpiMgr = nullptr;
+    }
+
+    DestroyWindow(_hSelf); // Destroy the main window
+
+    // Post a quit message to ensure the application terminates cleanly
+    PostQuitMessage(0);
+
+    return 0;
+}
+
+INT_PTR MultiReplace::onSize(LPARAM lParam)
+{
+    if (_isWindowOpen) {
+        // Commit any inline tab rename before the tab control
+        // geometry changes -- otherwise the edit keeps its old
+        // absolute position over stale tab coordinates.
+        if (_hTabRenameEdit) {
+            commitInlineTabRename();
+        }
+
+        // Drop focus from the right-clicked edit control back to the main window
+        if (_isWindowOpen && _hwndEdit && GetFocus() == _hwndEdit) {
+            HWND hwndListView = GetDlgItem(_hSelf, IDC_REPLACE_LIST);
+            SetFocus(hwndListView);
+        }
+
+        int newWidth = LOWORD(lParam);
+        int newHeight = HIWORD(lParam);
+
+        // Skip column work on height-only resizes so manual column
+        // widths survive Library Mode / Use-List / sidebar toggles.
+        const bool widthChanged = (_lastSizedWidth != -1)
+            && (newWidth != _lastSizedWidth);
+        _lastSizedWidth = newWidth;
+
+        // Calculate Position for all Elements
+        positionAndResizeControls(newWidth, newHeight);
+
+        if ((_useListEnabled || _keepListVisible) && widthChanged) {
+            updateListViewAndColumns();
+        }
+
+        if (widthChanged) {
+            markAllTabsNeedRelayout();
+        }
+
+        // Move all Elements (also lays out the tab row via
+        // layoutTabStrip at the end of the move pass).
+        moveAndResizeControls(false);
+
+        // Targeted refresh: invalidate without erase for controls,
+        // but erase the gripper corner to prevent artifacts
+        InvalidateRect(_hSelf, nullptr, FALSE);
+        {
+            RECT rc;
+            GetClientRect(_hSelf, &rc);
+            int gripperSize = sx(11) + sx(4); // gripper + margin
+            RECT gripperRect = { rc.right - gripperSize, rc.bottom - gripperSize, rc.right, rc.bottom };
+            InvalidateRect(_hSelf, &gripperRect, TRUE);
+        }
+
+        if (_useListEnabled || _keepListVisible) {
+            // Update _useListOnHeight with the new height
+            RECT currentRect;
+            GetWindowRect(_hSelf, &currentRect);
+            int currentHeight = currentRect.bottom - currentRect.top;
+
+            // Get the minimum allowed window height
+            RECT minSize = calculateMinWindowFrame(_hSelf);
+            int minHeight = minSize.bottom;
+
+            // Ensure _useListOnHeight is at least the minimum height
+            _useListOnHeight = std::max(currentHeight, minHeight);
+        }
+    }
+    return 0;
+}
+
+INT_PTR MultiReplace::onNotify(LPARAM lParam)
+{
+    NMHDR* pnmh = reinterpret_cast<NMHDR*>(lParam);
+
+    // Provide tooltip text on demand for the tab bar. Tools are
+    // registered per tab, so idFrom is the tab index.
+    if (pnmh->code == TTN_GETDISPINFOW && pnmh->hwndFrom == _hTabTooltip) {
+        NMTTDISPINFOW* ttd = reinterpret_cast<NMTTDISPINFOW*>(lParam);
+        size_t idx = static_cast<size_t>(pnmh->idFrom);
+        if (idx < _tabs.size()) {
+            const TabState& t = *_tabs[idx];
+            _tabTooltipText = t.filePath.empty() ? t.name : t.filePath;
+        }
+        else {
+            _tabTooltipText.clear();
+        }
+        ttd->lpszText = const_cast<LPWSTR>(_tabTooltipText.c_str());
+        return TRUE;
+    }
+
+    // Tab switching.
+    if (pnmh->hwndFrom == GetDlgItem(_hSelf, IDC_LIST_TABS)) {
+        if (pnmh->code == TCN_SELCHANGE) {
+            int newIndex = TabCtrl_GetCurSel(pnmh->hwndFrom);
+            switchToTab(newIndex);
+            return TRUE;
+        }
+        if (pnmh->code == NM_RCLICK) {
+            HWND hTab = pnmh->hwndFrom;
+            POINT pt;
+            GetCursorPos(&pt);
+
+            // Translate screen coords into tab client area to find
+            // which tab (if any) is under the cursor.
+            POINT client = pt;
+            ScreenToClient(hTab, &client);
+
+            TCHITTESTINFO hti = {};
+            hti.pt = client;
+            int idx = TabCtrl_HitTest(hTab, &hti);
+            if (idx < 0) return TRUE;  // click on empty area
+
+            showTabContextMenu(idx, pt.x, pt.y);
+            return TRUE;
+        }
+    }
+
+    if (pnmh->hwndFrom == _replaceListView && pnmh->code == NM_CUSTOMDRAW) {
+        return onListCustomDraw(lParam);
+    }
+
+    if (pnmh->code == BCN_DROPDOWN && pnmh->hwndFrom == GetDlgItem(_hSelf, IDC_REPLACE_ALL_BUTTON))
+    {
+        // split-button menu for Replace All
+        RECT rc; ::GetWindowRect(pnmh->hwndFrom, &rc);
+        HMENU hMenu = CreatePopupMenu();
+        AppendMenu(hMenu, MF_STRING, ID_REPLACE_ALL_OPTION, LM.getW(L"split_menu_replace_all"));
+        AppendMenu(hMenu, MF_STRING, ID_REPLACE_IN_DOCS_OPTION, LM.getW(L"split_menu_replace_in_docs"));
+        AppendMenu(hMenu, MF_STRING, ID_REPLACE_IN_FILES_OPTION, LM.getW(L"split_menu_replace_all_in_files"));
+        AppendMenu(hMenu, MF_SEPARATOR, 0, NULL);
+        AppendMenu(hMenu, MF_STRING | (_debugModeEnabled ? MF_CHECKED : MF_UNCHECKED), ID_DEBUG_MODE_OPTION, LM.getW(L"split_menu_debug_mode"));
+        TrackPopupMenu(hMenu, TPM_RIGHTBUTTON, rc.left, rc.bottom, 0, _hSelf, NULL);
+        DestroyMenu(hMenu);
+        return TRUE;
+    }
+
+    if (pnmh->code == BCN_DROPDOWN && pnmh->hwndFrom == GetDlgItem(_hSelf, IDC_FIND_ALL_BUTTON))
+    {
+        // split-button menu for Find All
+        RECT rc; ::GetWindowRect(pnmh->hwndFrom, &rc);
+        HMENU hMenu = CreatePopupMenu();
+        AppendMenu(hMenu, MF_STRING, ID_FIND_ALL_OPTION, LM.getW(L"split_menu_find_all"));
+        AppendMenu(hMenu, MF_STRING, ID_FIND_IN_DOCS_OPTION, LM.getW(L"split_menu_find_in_docs"));
+        AppendMenu(hMenu, MF_STRING, ID_FIND_ALL_IN_FILES_OPTION, LM.getW(L"split_menu_find_all_in_files"));
+        TrackPopupMenu(hMenu, TPM_RIGHTBUTTON, rc.left, rc.bottom, 0, _hSelf, nullptr);
+        DestroyMenu(hMenu);
+        return TRUE;
+    }
+
+    if (pnmh->code == BCN_DROPDOWN && pnmh->hwndFrom == GetDlgItem(_hSelf, IDC_SAVE_TO_CSV_BUTTON))
+    {
+        // split-button menu for Save
+        RECT rc; ::GetWindowRect(pnmh->hwndFrom, &rc);
+        HMENU hMenu = CreatePopupMenu();
+        AppendMenu(hMenu, MF_STRING, ID_SAVE_AS_OPTION, LM.getW(L"panel_save_as"));
+        AppendMenu(hMenu, MF_STRING, ID_SAVE_A_COPY_OPTION, LM.getW(L"panel_save_a_copy"));
+        AppendMenu(hMenu, MF_STRING, ID_SAVE_ALL_OPTION, LM.getW(L"panel_save_all"));
+        TrackPopupMenu(hMenu, TPM_RIGHTBUTTON, rc.left, rc.bottom, 0, _hSelf, nullptr);
+        DestroyMenu(hMenu);
+        return TRUE;
+    }
+
+    if (pnmh->idFrom == IDC_REPLACE_LIST) {
+        return onListNotify(lParam);
+    }
+    return FALSE;
+}
+
+INT_PTR MultiReplace::onDrawItem(LPARAM lParam)
+{
+    DRAWITEMSTRUCT* pdis = (DRAWITEMSTRUCT*)lParam;
+    // comctl32 6 flags owner-drawn statics ODS_DISABLED even while enabled
+    const bool disabled = !IsWindowEnabled(pdis->hwndItem);
+
+    if (pdis->CtlID == IDC_STATUS_MESSAGE) {
+        // Read the full text. A fixed buffer would cut mid-word, without an
+        // ellipsis, before DT_END_ELLIPSIS ever gets to fit the text to the
+        // control's current width.
+        const int len = GetWindowTextLengthW(pdis->hwndItem);
+        std::vector<wchar_t> text(static_cast<size_t>((std::max)(len, 0)) + 1, L'\0');
+        if (len > 0) {
+            GetWindowTextW(pdis->hwndItem, text.data(), len + 1);
+        }
+
+        SetTextColor(pdis->hDC, _statusMessageColor);
+        SetBkMode(pdis->hDC, TRANSPARENT);
+
+        RECT textRect = pdis->rcItem;
+        DrawTextW(pdis->hDC, text.data(), -1, &textRect,
+            DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+
+        return TRUE;
+    }
+    else if (pdis->CtlID == IDC_FILTER_HELP || pdis->CtlID == IDC_FORMULA_SUPPORT_ENGINE) {
+        // Help and engine markers, colored like Notepad++'s (?) markers
+        wchar_t buffer[16];
+        GetWindowTextW(pdis->hwndItem, buffer, 16);
+
+        SetTextColor(pdis->hDC, disabled ? _disabledColor : _linkColor);
+        SetBkMode(pdis->hDC, TRANSPARENT);
+
+        DrawTextW(pdis->hDC, buffer, -1, &pdis->rcItem, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+        return TRUE;
+    }
+    else if (pdis->CtlID == IDC_TAB_COLOR_COMBO) {
+        drawTabColorItem(*pdis);
+        return TRUE;
+    }
+    else if (pdis->CtlID == IDC_TAB_COLOR_SWATCH) {
+        drawTabColorSwatch(*pdis, disabled);
+        return TRUE;
+    }
+    else if (pdis->CtlID == IDC_TAB_LIST_DROPDOWN) {
+        // Custom-drawn dropdown affordance: a horizontal bar
+        // sitting above a thick down chevron. The triangle is
+        // built from stacked horizontal scanlines so its edges
+        // line up exactly on pixel boundaries - sharper than a
+        // GDI Polygon, which leaves jaggy diagonals.
+        const bool isDark = NppStyleKit::ThemeUtils::isDarkMode(g_nppData._nppHandle);
+        const COLORREF fg = disabled ? _disabledColor : (isDark ? RGB(220, 220, 220) : RGB(60, 60, 60));
+
+        const int rcW = pdis->rcItem.right - pdis->rcItem.left;
+        const int rcH = pdis->rcItem.bottom - pdis->rcItem.top;
+        const int cx = pdis->rcItem.left + rcW / 2;
+        const int cy = pdis->rcItem.top + rcH / 2;
+
+        // Bar same width as triangle base, 2 px tall.
+        const int triHalfW = sx(4);
+        const int barHalfW = triHalfW;
+        const int barH = sy(2);
+        const int triH = sy(5);             // 5 rows: 9,7,5,3,1
+        const int gapTB = sy(2);
+
+        const int compH = barH + gapTB + triH;
+        const int barTop = cy - compH / 2;
+        const int triTop = barTop + barH + gapTB;
+
+        HBRUSH hFill = CreateSolidBrush(fg);
+
+        // Bar above. Right edge gets +1 because FillRect treats
+        // .right as exclusive - without it the bar would end one
+        // pixel before the triangle's right corner.
+        RECT bar = { cx - barHalfW, barTop,
+                     cx + barHalfW + 1, barTop + barH };
+        FillRect(pdis->hDC, &bar, hFill);
+
+        // Triangle below: 5 stacked horizontal scanlines, each 1 px
+        // shorter per side than the row above (9 px base down to a
+        // 1 px apex) - a symmetric 45-degree taper with pixel-exact
+        // edges.
+        for (int r = 0; r < triH; ++r) {
+            const int rowHalfW = triHalfW - r;
+            if (rowHalfW < 0) break;
+            RECT row = { cx - rowHalfW, triTop + r,
+                         cx + rowHalfW + 1, triTop + r + 1 };
+            FillRect(pdis->hDC, &row, hFill);
+        }
+
+        DeleteObject(hFill);
+        return TRUE;
+    }
+    else if (pdis->CtlID == IDC_TAB_SCROLL_LEFT ||
+        pdis->CtlID == IDC_TAB_SCROLL_RIGHT) {
+        // Custom-drawn three-dot indicator: three filled squares,
+        // crisp pixels, full foreground contrast - matches the
+        // weight of "+" and the dropdown glyph rather than the
+        // thin grey ellipsis a font draws.
+        // No fill: the panel background shows through, as behind "+".
+        const bool isDark = NppStyleKit::ThemeUtils::isDarkMode(g_nppData._nppHandle);
+
+        // Same contrast as "+" so they read with equal weight.
+        const COLORREF fg = disabled ? _disabledColor : (isDark ? RGB(220, 220, 220) : RGB(60, 60, 60));
+        HBRUSH hFill = CreateSolidBrush(fg);
+
+        const int rcW = pdis->rcItem.right - pdis->rcItem.left;
+        const int rcH = pdis->rcItem.bottom - pdis->rcItem.top;
+        const int cx = pdis->rcItem.left + rcW / 2;
+        const int cy = pdis->rcItem.top + rcH / 2;
+
+        const int dotSize = sx(2);                   // 2x2 px each
+        const int dotSpacing = dotSize + sx(2);      // gap of dotSize between dot centers
+        const int firstCx = cx - dotSpacing;         // leftmost dot center
+
+        for (int i = 0; i < 3; ++i) {
+            const int dx = firstCx + i * dotSpacing;
+            RECT dot = { dx - dotSize / 2,        cy - dotSize / 2,
+                         dx - dotSize / 2 + dotSize,
+                         cy - dotSize / 2 + dotSize };
+            FillRect(pdis->hDC, &dot, hFill);
+        }
+
+        DeleteObject(hFill);
+        return TRUE;
+    }
+    else if (pdis->CtlID == IDC_NEW_LIST_BUTTON) {
+        // Flat, borderless render against the tab-bar background.
+        // STATIC with SS_OWNERDRAW is transparent by default, so no
+        // background fill is needed in the idle state - the tab bar
+        // shows through naturally.
+        wchar_t buffer[8];
+        GetWindowTextW(pdis->hwndItem, buffer, 8);
+
+        const bool isDark = NppStyleKit::ThemeUtils::isDarkMode(g_nppData._nppHandle);
+        const COLORREF fg = disabled ? _disabledColor : (isDark ? RGB(220, 220, 220) : RGB(60, 60, 60));
+        SetTextColor(pdis->hDC, fg);
+        SetBkMode(pdis->hDC, TRANSPARENT);
+
+        // The "+" reads small at the control's default font
+        // size, so render it 1.4x to match the visual weight of
+        // a proper "new tab" affordance.
+        HFONT hCtrlFont = reinterpret_cast<HFONT>(SendMessage(pdis->hwndItem, WM_GETFONT, 0, 0));
+        HFONT hBigFont = nullptr;
+        HGDIOBJ hOld = nullptr;
+        if (hCtrlFont) {
+            LOGFONT lf{};
+            if (GetObject(hCtrlFont, sizeof(lf), &lf)) {
+                lf.lfHeight = MulDiv(lf.lfHeight, 14, 10);
+                hBigFont = CreateFontIndirect(&lf);
+            }
+            hOld = SelectObject(pdis->hDC, hBigFont ? hBigFont : hCtrlFont);
+        }
+
+        DrawTextW(pdis->hDC, buffer, -1, &pdis->rcItem,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+        if (hOld) SelectObject(pdis->hDC, hOld);
+        if (hBigFont) DeleteObject(hBigFont);
+        return TRUE;
+    }
+    return FALSE;
+}
+
+INT_PTR MultiReplace::onCommand(WPARAM wParam)
+{
+    // RAII: flips list-vs-input mode while Ctrl+Shift is held. On restore,
+    // repaints synchronously (RDW_UPDATENOW) so the dim overlay matches again -
+    // the replace pass pumps its own loop, so a deferred paint can be lost.
+    struct InputFieldsBypass {
+        bool& _listFlag; bool _saved; HWND _listView; const bool& _bypassActive;
+        InputFieldsBypass(bool& flag, bool bypass, bool listVisible,
+            HWND list, const bool& stillActive)
+            : _listFlag(flag), _saved(flag), _listView(list), _bypassActive(stillActive) {
+            if (bypass && listVisible) _listFlag = !_saved;
+        }
+        ~InputFieldsBypass() {
+            _listFlag = _saved;
+            if (_bypassActive && _listView) {
+                RedrawWindow(_listView, nullptr, nullptr,
+                    RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+            }
+        }
+    };
+
+    switch (LOWORD(wParam))
+    {
+
+    case IDC_FORMULA_SUPPORT_ENGINE:
+    {
+        // Static control with SS_NOTIFY fires STN_CLICKED on
+        // press. The selector is always active so the user can
+        // pre-set the engine even before turning on "Formula Support".
+        if (HIWORD(wParam) == STN_CLICKED) {
+            showEngineSelectorMenu();
+        }
+        return TRUE;
+    }
+
+    case IDM_ENGINE_LUA:
+    {
+        applyEngineSelection(MultiReplaceEngine::EngineType::Lua);
+        return TRUE;
+    }
+
+    case IDM_ENGINE_EXPRTK:
+    {
+        applyEngineSelection(MultiReplaceEngine::EngineType::ExprTk);
+        return TRUE;
+    }
+
+    case IDC_FORMULA_SUPPORT_HELP:
+    {
+        auto n = SendMessage(g_nppData._nppHandle, NPPM_GETPLUGINHOMEPATH, 0, 0);
+        std::wstring path(n, 0);
+        SendMessage(g_nppData._nppHandle, NPPM_GETPLUGINHOMEPATH, n + 1, reinterpret_cast<LPARAM>(path.data()));
+        path += L"/MultiReplace";
+        const bool isDark = NppStyleKit::ThemeUtils::isDarkMode(g_nppData._nppHandle);
+
+        // Prefer engine-specific help; fall back to the legacy
+        // "use variables" help for engines that don't ship a
+        // dedicated file yet. The legacy help covers Lua content
+        // and is a reasonable starting point until per-engine
+        // pages exist.
+        MultiReplaceEngine::EngineType active =
+            MultiReplaceEngine::EngineType::Lua;
+        if (_activeTabIndex >= 0 &&
+            _activeTabIndex < static_cast<int>(_tabs.size())) {
+            active = _tabs[_activeTabIndex]->engine;
+        }
+
+        const wchar_t* engineSlug =
+            (active == MultiReplaceEngine::EngineType::ExprTk)
+            ? L"exprtk" : L"lua";
+        std::wstring engineFile = std::wstring(L"/help_formula_support_")
+            + engineSlug + (isDark ? L"_dark.html" : L"_light.html");
+        std::wstring engineFull = path + engineFile;
+
+        std::wstring legacyFile = isDark
+            ? L"/help_formula_support_dark.html"
+            : L"/help_formula_support_light.html";
+        std::wstring legacyFull = path + legacyFile;
+
+        // GetFileAttributes returns INVALID_FILE_ATTRIBUTES when
+        // the engine-specific file is missing.
+        const DWORD attrs = GetFileAttributesW(engineFull.c_str());
+        const std::wstring& target =
+            (attrs != INVALID_FILE_ATTRIBUTES) ? engineFull : legacyFull;
+
+        ShellExecute(nullptr, L"open", target.c_str(),
+            nullptr, nullptr, SW_SHOWNORMAL);
+        return TRUE;
+    }
+
+    case IDCANCEL:
+    {
+        closeDebugWindow(); // Close the formula debug window if it is open
+
+        // Hidden as by the menu command, WM_SHOWWINDOW ends what belongs to the open panel. Not EndDialog:
+        // Windows does not show an ended dialog again when Notepad++ comes back from minimized
+        display(false);
+        return TRUE;
+    }
+
+    case IDC_ALL_DOCS_CHECKBOX:
+    {
+        if (HIWORD(wParam) == BN_CLICKED)
+            updateFilterControlsState();
+        return TRUE;
+    }
+
+    case IDC_TAB_COLOR_COMBO:
+    {
+        if (HIWORD(wParam) == CBN_SELCHANGE) {
+            HWND hCombo = GetDlgItem(_hSelf, IDC_TAB_COLOR_COMBO);
+            const LRESULT choice = SendMessage(hCombo, CB_GETCURSEL, 0, 0);
+            _docsTabColorMask = DocScope::maskFromChoice(static_cast<int>(choice), tabColorsInCombo(hCombo));
+            redrawTabColorSwatch();
+        }
+        return TRUE;
+    }
+
+    case IDC_2_BUTTONS_MODE:
+    {
+        // Check if the Find checkbox has been clicked
+        if (HIWORD(wParam) == BN_CLICKED)
+        {
+            updateTwoButtonsVisibility();
+            return TRUE;
+        }
+        return FALSE;
+    }
+
+    case IDC_REGEX_RADIO:
+    {
+        setUIElementVisibility();
+        return TRUE;
+    }
+
+    case IDC_NORMAL_RADIO:
+    case IDC_EXTENDED_RADIO:
+    {
+        EnableWindow(GetDlgItem(_hSelf, IDC_WHOLE_WORD_CHECKBOX), TRUE);
+        setUIElementVisibility();
+        return TRUE;
+    }
+
+    case IDC_ALL_TEXT_RADIO:
+    {
+        releaseAllSelectionScopes();
+        setUIElementVisibility();
+        handleClearDelimiterState();
+        return TRUE;
+    }
+
+    case IDC_SELECTION_RADIO:
+    {
+        releaseAllSelectionScopes();
+        setUIElementVisibility();
+        handleClearDelimiterState();
+        return TRUE;
+    }
+
+    case IDC_COLUMN_NUM_EDIT:
+    case IDC_DELIMITER_EDIT:
+    case IDC_QUOTECHAR_EDIT:
+    case IDC_COLUMN_MODE_RADIO:
+    {
+        // Programmatic restore (e.g. tab switch) sets these edits
+        // without expecting the side effect. Skip the auto-select
+        // so the restored scope radio stays untouched.
+        if (_suppressScopeAutoSelect && LOWORD(wParam) != IDC_COLUMN_MODE_RADIO) {
+            return TRUE;
+        }
+        releaseAllSelectionScopes();
+        CheckRadioButton(_hSelf, IDC_ALL_TEXT_RADIO, IDC_COLUMN_MODE_RADIO, IDC_COLUMN_MODE_RADIO);
+        setUIElementVisibility();
+        return TRUE;
+    }
+
+    case IDC_COLUMN_SORT_ASC_BUTTON:
+    {
+        handleDelimiterPositions(DelimiterOperation::LoadAll);
+        if (_columnDelimiterData.isValid()) {
+            handleSortStateAndSort(SortDirection::Ascending);
+            updateSortButtonSymbols();
+        }
+        drainMessageQueue();
+        return TRUE;
+    }
+
+    case IDC_COLUMN_SORT_DESC_BUTTON:
+    {
+        handleDelimiterPositions(DelimiterOperation::LoadAll);
+        if (_columnDelimiterData.isValid()) {
+            handleSortStateAndSort(SortDirection::Descending);
+            updateSortButtonSymbols();
+        }
+        drainMessageQueue();
+        return TRUE;
+    }
+
+    case IDC_COLUMN_DROP_BUTTON:
+    {
+        if (confirmColumnDeletion()) {
+            handleDelimiterPositions(DelimiterOperation::LoadAll);
+            if (_columnDelimiterData.isValid()) {
+                handleDeleteColumns();
+            }
+        }
+        drainMessageQueue();
+        return TRUE;
+    }
+
+    case IDC_COLUMN_COPY_BUTTON:
+    {
+        handleDelimiterPositions(DelimiterOperation::LoadAll);
+        if (_columnDelimiterData.isValid()) {
+            handleCopyColumnsToClipboard();
+        }
+        drainMessageQueue();
+        return TRUE;
+    }
+
+    case IDC_COLUMN_HIGHLIGHT_BUTTON:
+    {
+        const auto currentBufferID = static_cast<UINT_PTR>(::SendMessage(g_nppData._nppHandle, NPPM_GETCURRENTBUFFERID, 0, 0));
+
+        if (!_csvDocs.highlighted(currentBufferID)) {
+            handleDelimiterPositions(DelimiterOperation::LoadAll);
+            if (_columnDelimiterData.isValid()) {
+                handleHighlightColumnsInDocument();
+            }
+        }
+        else {
+            handleClearColumnMarks();
+            showStatusMessage(LanguageManager::instance().get(L"status_column_marks_cleared"), MessageStatus::Success);
+        }
+        drainMessageQueue();
+        return TRUE;
+    }
+
+    case IDC_COLUMN_GRIDTABS_BUTTON:
+    {
+        handleDelimiterPositions(DelimiterOperation::LoadAll);
+        if (_columnDelimiterData.isValid()) {
+            handleColumnGridTabsButton();
+        }
+        drainMessageQueue();
+        return TRUE;
+    }
+
+    case IDC_COLUMN_DUPLICATES_BUTTON:
+    {
+        handleDelimiterPositions(DelimiterOperation::LoadAll);
+        if (_columnDelimiterData.isValid()) {
+            handleDuplicatesButton();
+        }
+        drainMessageQueue();
+        return TRUE;
+    }
+
+    case IDC_USE_LIST_BUTTON:
+    {
+        _useListEnabled = !_useListEnabled;
+
+        if (_keepListVisible) {
+            // Library mode: list stays visible, only toggle active state + dim
+            updateUseListState(true);
+            InvalidateRect(_replaceListView, nullptr, TRUE);
+        }
+        else {
+            // Classic mode: collapse/expand the list. The New-List
+            // button visually moved to the tab bar, but its show/
+            // hide logic still mirrors the toolbar buttons because
+            // the tab bar appears and disappears together with them.
+            const std::vector<int> listToolbarButtons = {
+                IDC_LOAD_FROM_CSV_BUTTON, IDC_SAVE_TO_CSV_BUTTON,
+                IDC_UP_BUTTON, IDC_DOWN_BUTTON
+            };
+
+            if (!_useListEnabled) {
+                if (_listSearchBarVisible) {
+                    hideListSearchBar();
+                }
+                ShowWindow(_replaceListView, SW_HIDE);
+                for (int id : listToolbarButtons)
+                    ShowWindow(GetDlgItem(_hSelf, id), SW_HIDE);
+                setBottomRowVisible(false);
+                updateUseListState(true);
+                adjustWindowSize();
+            }
+            else {
+                expandReplaceList();
+            }
+        }
+
+        // User-initiated toggle: announce the new state, as Go to List
+        // Entry does when it turns list mode on; other
+        // updateUseListState callers refresh the UI silently.
+        showStatusMessage(_useListEnabled ? buildListEnableStatus()
+            : LM.get(L"status_disable_list"),
+            MessageStatus::Info);
+        return TRUE;
+    }
+
+    case IDC_SWAP_BUTTON:
+    {
+        std::wstring findText = getTextFromDialogItem(_hSelf, IDC_FIND_EDIT);
+        std::wstring replaceText = getTextFromDialogItem(_hSelf, IDC_REPLACE_EDIT);
+
+        // Swap the content of the two text fields
+        SetDlgItemTextW(_hSelf, IDC_FIND_EDIT, replaceText.c_str());
+        SetDlgItemTextW(_hSelf, IDC_REPLACE_EDIT, findText.c_str());
+        return TRUE;
+    }
+
+    case IDC_COPY_TO_LIST_BUTTON:
+    {
+        handleCopyToListButton();
+        return TRUE;
+    }
+
+    case IDC_FIND_ALL_BUTTON:
+    {
+        InputFieldsBypass bypass(_useListEnabled,
+            _altBypassActive && !_isFindAllInFiles && !_isFindAllInDocs,
+            _useListEnabled || _keepListVisible,
+            _replaceListView, _altBypassActive);
+
+        closeDebugWindow();
+        resetCountColumns();
+
+        // Files and Docs runs read the delimiters of each document themselves
+        if (_isFindAllInFiles)
+            handleFindInFiles();
+        else if (_isFindAllInDocs)
+            handleFindAllInDocsButton();
+        else
+        {
+            handleDelimiterPositions(DelimiterOperation::LoadAll);
+            handleFindAllButton();
+        }
+
+        drainMessageQueue();
+        return TRUE;
+    }
+
+    case ID_FIND_ALL_OPTION:
+    {
+        SetDlgItemText(_hSelf, IDC_FIND_ALL_BUTTON, LM.getW(L"split_button_find_all"));
+        _isFindAllInDocs = false;
+        _isFindAllInFiles = false;
+        updateFilesPanel();
+        return TRUE;
+    }
+
+    case ID_FIND_IN_DOCS_OPTION:
+    {
+        SetDlgItemText(_hSelf, IDC_FIND_ALL_BUTTON, LM.getW(L"split_button_find_in_docs"));
+        _isFindAllInDocs = true;
+        _isFindAllInFiles = false;
+        // Sync: if Replace is "in Files", pull it to "in Docs"
+        if (_isReplaceInFiles) {
+            _isReplaceInFiles = false;
+            _isReplaceAllInDocs = true;
+            SetDlgItemText(_hSelf, IDC_REPLACE_ALL_BUTTON, LM.getW(L"split_button_replace_in_docs"));
+        }
+        updateFilesPanel();
+        return TRUE;
+    }
+
+    case ID_FIND_ALL_IN_FILES_OPTION:
+    {
+        SetDlgItemText(_hSelf, IDC_FIND_ALL_BUTTON, LM.getW(L"split_button_find_all_in_files"));
+        _isFindAllInDocs = false;
+        _isFindAllInFiles = true;
+        // Sync: if Replace is "in Docs", pull it to "in Files"
+        if (_isReplaceAllInDocs) {
+            _isReplaceAllInDocs = false;
+            _isReplaceInFiles = true;
+            SetDlgItemText(_hSelf, IDC_REPLACE_ALL_BUTTON, LM.getW(L"split_button_replace_all_in_files"));
+        }
+        updateFilesPanel();
+        return TRUE;
+    }
+
+    case IDC_FIND_NEXT_BUTTON:
+    {
+        InputFieldsBypass bypass(_useListEnabled, _altBypassActive, _useListEnabled || _keepListVisible, _replaceListView, _altBypassActive);
+
+        closeDebugWindow();
+        resetCountColumns();
+        handleDelimiterPositions(DelimiterOperation::LoadAll);
+        handleFindNextButton();
+        return TRUE;
+    }
+
+    case IDC_FIND_PREV_BUTTON:
+    {
+        InputFieldsBypass bypass(_useListEnabled, _altBypassActive, _useListEnabled || _keepListVisible, _replaceListView, _altBypassActive);
+
+        closeDebugWindow();
+        resetCountColumns();
+        handleDelimiterPositions(DelimiterOperation::LoadAll);
+        handleFindPrevButton();
+        return TRUE;
+    }
+
+    case IDC_REPLACE_BUTTON:
+    {
+        InputFieldsBypass bypass(_useListEnabled, _altBypassActive, _useListEnabled || _keepListVisible, _replaceListView, _altBypassActive);
+
+        closeDebugWindow();
+        resetCountColumns();
+        handleDelimiterPositions(DelimiterOperation::LoadAll);
+        withFlowTabsLifted([this] { handleReplaceButton(); return true; });
+        return TRUE;
+    }
+
+    case IDC_REPLACE_ALL_SMALL_BUTTON:
+    {
+        InputFieldsBypass bypass(_useListEnabled, _altBypassActive, _useListEnabled || _keepListVisible, _replaceListView, _altBypassActive);
+
+        closeDebugWindow();
+        resetCountColumns();
+        handleDelimiterPositions(DelimiterOperation::LoadAll);
+        withFlowTabsLifted([this] { return handleReplaceAllButton(); });
+        if (_isColumnHighlighted) {
+            findAllDelimitersInDocument();
+            reapplyColumnHighlighting();
+        }
+        drainMessageQueue();
+        return TRUE;
+    }
+
+    case IDC_REPLACE_ALL_BUTTON:
+    {
+        InputFieldsBypass bypass(_useListEnabled,
+            _altBypassActive && !_isReplaceAllInDocs && !_isReplaceInFiles,
+            _useListEnabled || _keepListVisible,
+            _replaceListView, _altBypassActive);
+
+        closeDebugWindow();
+
+        if (_isReplaceAllInDocs)
+        {
+            withFlowTabsLifted([this] { replaceAllInOpenedDocs(); return true; });
+        }
+        else if (_isReplaceInFiles) {
+            withFlowTabsLifted([this] { handleReplaceInFiles(); return true; });
+        }
+        else
+        {
+            resetCountColumns();
+            handleDelimiterPositions(DelimiterOperation::LoadAll);
+            withFlowTabsLifted([this] { return handleReplaceAllButton(); });
+            if (_isColumnHighlighted) {
+                findAllDelimitersInDocument();
+                reapplyColumnHighlighting();
+            }
+        }
+
+        drainMessageQueue();
+        return TRUE;
+    }
+
+    case IDC_BROWSE_DIR_BUTTON:
+    {
+        handleBrowseDirectoryButton();
+        return TRUE;
+    }
+
+    case IDC_MARK_MATCHES_BUTTON:
+    case IDC_MARK_BUTTON:
+    {
+        InputFieldsBypass bypass(_useListEnabled, _altBypassActive, _useListEnabled || _keepListVisible, _replaceListView, _altBypassActive);
+
+        resetCountColumns();
+        handleDelimiterPositions(DelimiterOperation::LoadAll);
+        handleClearTextMarksButton();
+        handleMarkMatchesButton();
+        drainMessageQueue();
+        return TRUE;
+    }
+
+    case IDC_CLEAR_MARKS_BUTTON:
+    {
+        handleClearTextMarksButton();
+        clearDuplicateMarks();
+        clearReplaceMarks();
+        showStatusMessage(LM.get(L"status_all_marks_cleared"), MessageStatus::Success);
+        drainMessageQueue();
+        return TRUE;
+    }
+
+    case IDC_COPY_MARKED_TEXT_BUTTON:
+    {
+        handleCopyMarkedTextToClipboardButton();
+        drainMessageQueue();
+        return TRUE;
+    }
+
+    case IDC_SAVE_AS_BUTTON:
+    case ID_SAVE_AS_OPTION:
+    {
+        // Save As: always prompt for file path. The format is decided
+        // by the chosen file's extension (.mrl = internal, else Excel).
+        std::wstring filePath = promptSaveListToFile();
+
+        if (!filePath.empty()) {
+            saveListToFile(filePath, _replaceListData);
+        }
+
+        return TRUE;
+    }
+
+    case IDC_SAVE_BUTTON:
+    case IDC_SAVE_TO_CSV_BUTTON:
+    {
+        // Quick-Save: use existing path, or prompt if none. The format
+        // always follows the extension: .mrl = internal escaped + block,
+        // .csv (or other) = plain Excel dialect.
+        if (!_listFilePath.empty()) {
+            saveListToFile(_listFilePath, _replaceListData);
+        }
+        else {
+            // If no file path is set, prompt the user to select a file path
+            std::wstring filePath = promptSaveListToFile();
+
+            if (!filePath.empty()) {
+                saveListToFile(filePath, _replaceListData);
+            }
+        }
+        return TRUE;
+    }
+
+    case ID_SAVE_ALL_OPTION:
+    {
+        saveAllTabs();
+        return TRUE;
+    }
+
+    case ID_SAVE_A_COPY_OPTION:
+    {
+        // Save a Copy of the active tab: write to a chosen file without
+        // repointing the tab (see onTabSaveACopy).
+        if (_activeTabIndex >= 0 && _activeTabIndex < static_cast<int>(_tabs.size())) {
+            onTabSaveACopy(_activeTabIndex);
+        }
+        return TRUE;
+    }
+
+    case IDC_LOAD_LIST_BUTTON:
+    case IDC_LOAD_FROM_CSV_BUTTON:
+    {
+        std::wstring mrlDescription = LM.get(L"filetype_mrl");        // "MultiReplace List (*.mrl)"
+        std::wstring csvExcelDescription = LM.get(L"filetype_csv_excel");  // "CSV (Excel) (*.csv)"
+        std::wstring allFilesDescription = LM.get(L"filetype_all_files");  // "All Files (*.*)"
+
+        // Picked filter is informational; extension drives the dialect.
+        FileDialogUtil::Params dlg;
+        dlg.owner = _hSelf;
+        dlg.title = LM.get(L"panel_load_list");
+        dlg.filters = {
+            { mrlDescription,      L"*.mrl" },
+            { csvExcelDescription, L"*.csv" },
+            { allFilesDescription, L"*.*"  }
+        };
+        dlg.initialFilterIndex = 0;          // .mrl
+        dlg.defaultExtension = L"mrl";
+        dlg.pathMustExist = true;
+        dlg.fileMustExist = true;
+
+        FileDialogUtil::Result picked = FileDialogUtil::showOpen(dlg);
+        const std::wstring filePath = picked.ok ? picked.path : std::wstring();
+
+        if (!filePath.empty()) {
+            // If the file is already open in another tab, switch to
+            // that tab instead of creating a duplicate. This mirrors
+            // Notepad++'s "open file" behavior and avoids loading the
+            // same list multiple times.
+            int existingIdx = findTabByFilePath(filePath);
+            if (existingIdx >= 0) {
+                if (existingIdx != _activeTabIndex) {
+                    switchToTab(existingIdx);
+                }
+                showStatusMessage(LM.get(L"status_list_already_open"), MessageStatus::Info);
+            }
+            else {
+                loadListFromFileIntoNewTab(filePath);
+            }
+        }
+        return TRUE;
+    }
+
+    case IDC_NEW_LIST_BUTTON:
+    {
+        // STATIC with SS_NOTIFY emits several STN_* notifications;
+        // only treat single click and double-click as "open a new
+        // tab" - anything else (focus, enable, ...) is a no-op.
+        const WORD code = HIWORD(wParam);
+        if (code == STN_CLICKED || code == STN_DBLCLK) {
+            addNewTab();
+        }
+        return TRUE;
+    }
+
+    case IDC_TAB_LIST_DROPDOWN:
+    {
+        const WORD code = HIWORD(wParam);
+        if (code == STN_CLICKED || code == STN_DBLCLK) {
+            showTabListPopup();
+        }
+        return TRUE;
+    }
+
+    case IDC_TAB_SCROLL_LEFT:
+    {
+        const WORD code = HIWORD(wParam);
+        if (code == STN_CLICKED || code == STN_DBLCLK) {
+            scrollTabStrip(-1);
+        }
+        return TRUE;
+    }
+
+    case IDC_TAB_SCROLL_RIGHT:
+    {
+        const WORD code = HIWORD(wParam);
+        if (code == STN_CLICKED || code == STN_DBLCLK) {
+            scrollTabStrip(+1);
+        }
+        return TRUE;
+    }
+
+    case IDC_UP_BUTTON:
+    {
+        shiftListItem(Direction::Up);
+        return TRUE;
+    }
+
+    case IDC_DOWN_BUTTON:
+    {
+        shiftListItem(Direction::Down);
+        return TRUE;
+    }
+
+
+    case ID_REPLACE_ALL_OPTION:
+    {
+        SetDlgItemText(_hSelf, IDC_REPLACE_ALL_BUTTON, LM.getW(L"split_button_replace_all"));
+        _isReplaceAllInDocs = false;
+        _isReplaceInFiles = false;
+        updateFilesPanel();
+        return TRUE;
+    }
+
+    case ID_REPLACE_IN_DOCS_OPTION:
+    {
+        SetDlgItemText(_hSelf, IDC_REPLACE_ALL_BUTTON, LM.getW(L"split_button_replace_in_docs"));
+        _isReplaceAllInDocs = true;
+        _isReplaceInFiles = false;
+        // Sync: if Find is "in Files", pull it to "in Docs"
+        if (_isFindAllInFiles) {
+            _isFindAllInFiles = false;
+            _isFindAllInDocs = true;
+            SetDlgItemText(_hSelf, IDC_FIND_ALL_BUTTON, LM.getW(L"split_button_find_in_docs"));
+        }
+        updateFilesPanel();
+        return TRUE;
+    }
+
+    case ID_REPLACE_IN_FILES_OPTION:
+    {
+        SetDlgItemText(_hSelf, IDC_REPLACE_ALL_BUTTON, LM.getW(L"split_button_replace_all_in_files"));
+        _isReplaceAllInDocs = false;
+        _isReplaceInFiles = true;
+        // Sync: if Find is "in Docs", pull it to "in Files"
+        if (_isFindAllInDocs) {
+            _isFindAllInDocs = false;
+            _isFindAllInFiles = true;
+            SetDlgItemText(_hSelf, IDC_FIND_ALL_BUTTON, LM.getW(L"split_button_find_all_in_files"));
+        }
+        updateFilesPanel();
+        return TRUE;
+    }
+
+    case ID_DEBUG_MODE_OPTION:
+    {
+        _debugModeEnabled = !_debugModeEnabled;
+        return TRUE;
+    }
+
+    case IDC_CANCEL_REPLACE_BUTTON:
+    {
+        _isCancelRequested = true;
+        return TRUE;
+    }
+
+    case IDM_SEARCH_IN_LIST:
+    {
+        performItemAction(_contextMenuClickPoint, ItemAction::Search);
+        return TRUE;
+    }
+
+    case IDM_CLEAR_LIST:
+    {
+        // Defensive: menu entry is grayed when list is empty, but
+        // a stray accelerator or programmatic invocation could still
+        // land here. Bail silently rather than show a confirm for
+        // nothing.
+        if (_replaceListData.empty()) return TRUE;
+
+        // Confirm with item count so the user sees how much they're
+        // about to drop. The action is undoable, but a one-tap
+        // "Yes" with no idea of scope is still bad UX.
+        std::wstring confirmMsg = LM.get(L"msgbox_confirm_clear_list",
+            { std::to_wstring(_replaceListData.size()) });
+        if (MessageBox(_hSelf, confirmMsg.c_str(),
+            LM.getW(L"msgbox_title_clear_list"),
+            MB_OKCANCEL | MB_ICONQUESTION | MB_SETFOREGROUND) != IDOK)
+        {
+            return TRUE;
+        }
+
+        // Reuse removeItemsFromReplaceList: it already handles
+        // ListView refresh, tab-dirty marking, and full undo/redo
+        // via the shared UndoRedoManager. Build [0, 1, ..., N-1]
+        // and let the existing path do the work - one source of
+        // truth for "items removed from the list".
+        std::vector<size_t> allIndices(_replaceListData.size());
+        std::iota(allIndices.begin(), allIndices.end(), 0);
+        removeItemsFromReplaceList(allIndices);
+        return TRUE;
+    }
+
+    case IDM_UNDO: {
+        performItemAction(_contextMenuClickPoint, ItemAction::Undo);
+        return TRUE;
+    }
+
+    case IDM_REDO: {
+        performItemAction(_contextMenuClickPoint, ItemAction::Redo);
+        return TRUE;
+    }
+
+    case IDM_COPY_DATA_TO_FIELDS:
+    {
+        NMITEMACTIVATE nmia = {};
+        nmia.iItem = listCellAt(_contextMenuClickPoint).item;
+        handleCopyBack(&nmia);
+        return TRUE;
+    }
+
+    case IDM_UPDATE_FROM_FIELDS:
+    {
+        handleUpdateFromFields();
+        return TRUE;
+    }
+
+    case IDM_COPY_REPORT:
+    {
+        copyReportToClipboard();
+        return TRUE;
+    }
+
+    case IDM_CUT_ROWS_TO_CLIPBOARD:
+    {
+        performItemAction(_contextMenuClickPoint, ItemAction::Cut);
+        return TRUE;
+    }
+
+    case IDM_COPY_ROWS_TO_CLIPBOARD:
+    {
+        performItemAction(_contextMenuClickPoint, ItemAction::Copy);
+        return TRUE;
+    }
+
+    case IDM_PASTE_ROWS_FROM_CLIPBOARD:
+    {
+        performItemAction(_contextMenuClickPoint, ItemAction::Paste);
+        return TRUE;
+    }
+
+    case IDM_EDIT_VALUE:
+    {
+        performItemAction(_contextMenuClickPoint, ItemAction::Edit);
+        return TRUE;
+    }
+
+    case IDM_DELETE_ROWS:
+    {
+        performItemAction(_contextMenuClickPoint, ItemAction::Delete);
+        return TRUE;
+    }
+
+    case IDM_SELECT_ALL:
+    {
+        ListView_SetItemState(_replaceListView, -1, LVIS_SELECTED, LVIS_SELECTED);
+        return TRUE;
+    }
+
+    case IDM_ENABLE_ROWS:
+    {
+        setSelections(true, ListView_GetSelectedCount(_replaceListView) > 0);
+        return TRUE;
+    }
+
+    case IDM_DISABLE_ROWS:
+    {
+        setSelections(false, ListView_GetSelectedCount(_replaceListView) > 0);
+        return TRUE;
+    }
+
+    // Set Options
+    case IDM_SET_WHOLEWORD:
+    {
+        setOptionForSelection(SearchOption::WholeWord, true);
+        return TRUE;
+    }
+    case IDM_SET_MATCHCASE:
+    {
+        setOptionForSelection(SearchOption::MatchCase, true);
+        return TRUE;
+    }
+    case IDM_SET_FORMULA_SUPPORT:
+    {
+        setOptionForSelection(SearchOption::FormulaSupport, true);
+        return TRUE;
+    }
+    case IDM_SET_EXTENDED:
+    {
+        setOptionForSelection(SearchOption::Extended, true);
+        return TRUE;
+    }
+    case IDM_SET_REGEX:
+    {
+        setOptionForSelection(SearchOption::Regex, true);
+        return TRUE;
+    }
+
+    // Clear Options
+    case IDM_CLEAR_WHOLEWORD:
+    {
+        setOptionForSelection(SearchOption::WholeWord, false);
+        return TRUE;
+    }
+    case IDM_CLEAR_MATCHCASE:
+    {
+        setOptionForSelection(SearchOption::MatchCase, false);
+        return TRUE;
+    }
+    case IDM_CLEAR_FORMULA_SUPPORT:
+    {
+        setOptionForSelection(SearchOption::FormulaSupport, false);
+        return TRUE;
+    }
+    case IDM_CLEAR_EXTENDED:
+    {
+        setOptionForSelection(SearchOption::Extended, false);
+        return TRUE;
+    }
+    case IDM_CLEAR_REGEX:
+    {
+        setOptionForSelection(SearchOption::Regex, false);
+        return TRUE;
+    }
+
+    case IDC_LIST_SEARCH_BUTTON:
+        findInList(true);
+        return TRUE;
+
+    case IDC_LIST_SEARCH_CLOSE:
+        hideListSearchBar();
+        return TRUE;
+
+    case IDM_TOGGLE_FIND_COUNT:
+    case IDM_TOGGLE_REPLACE_COUNT:
+    case IDM_TOGGLE_COMMENTS:
+    case IDM_TOGGLE_TIMESTAMP:
+    case IDM_TOGGLE_DELETE:
+    {
+        // Toggle the visibility based on the menu selection
+        handleColumnVisibilityToggle(LOWORD(wParam));
+        return TRUE;
+    }
+
+    case IDM_RESET_COLUMN_ORDER:
+    {
+        _columnOrder = DEFAULT_COLUMN_ORDER;
+        // Order change only - preserve the user's stored widths.
+        createListViewColumns(WidthMode::UseStored);
+        ListView_SetItemCountEx(_replaceListView,
+            static_cast<int>(_replaceListData.size()), LVSICF_NOINVALIDATEALL);
+        InvalidateRect(_replaceListView, nullptr, TRUE);
+        return TRUE;
+    }
+
+    case IDM_TOGGLE_LOCK_COLUMN:
+    {
+        // Same toggle path as the divider double-click gesture:
+        // flip the flag and repaint the header so the lock icon
+        // appears or disappears. Column widths adjust on the
+        // next layout pass.
+        switch (_targetedLockColumn) {
+        case ColumnID::Find:
+            _findColumnLockedEnabled = !_findColumnLockedEnabled;
+            break;
+        case ColumnID::Replace:
+            _replaceColumnLockedEnabled = !_replaceColumnLockedEnabled;
+            break;
+        case ColumnID::Comments:
+            _commentsColumnLockedEnabled = !_commentsColumnLockedEnabled;
+            break;
+        default:
+            return TRUE;
+        }
+        updateHeaderSortDirection();
+        return TRUE;
+    }
+
+    case IDM_KEEP_LIST_VISIBLE:
+    {
+        setKeepListVisible(!_keepListVisible);
+        return TRUE;
+    }
+
+    case IDM_ADD_NEW_ROW:
+    {
+        performItemAction(_contextMenuClickPoint, ItemAction::Add);
+        return TRUE;
+    }
+
+    case IDM_TAB_RENAME:
+        onTabRename(_tabMenuTargetIndex);
+        return TRUE;
+    case IDM_TAB_DUPLICATE:
+        onTabDuplicate(_tabMenuTargetIndex);
+        return TRUE;
+    case IDM_TAB_SAVE:
+        onTabSave(_tabMenuTargetIndex);
+        return TRUE;
+    case IDM_TAB_SAVE_AS:
+        onTabSaveAs(_tabMenuTargetIndex);
+        return TRUE;
+    case IDM_TAB_SAVE_A_COPY:
+        onTabSaveACopy(_tabMenuTargetIndex);
+        return TRUE;
+    case IDM_TAB_RELOAD:
+        onTabReload(_tabMenuTargetIndex);
+        return TRUE;
+    case IDM_TAB_OPEN_FILE_LOCATION:
+        onTabOpenFileLocation(_tabMenuTargetIndex);
+        return TRUE;
+    case IDM_TAB_APPLY_LAYOUT_TO_ALL:
+        onTabApplyLayoutToAll(_tabMenuTargetIndex);
+        return TRUE;
+    case IDM_TAB_ONE_PASS:
+        onTabToggleOnePass(_tabMenuTargetIndex);
+        return TRUE;
+    case IDM_TAB_CLOSE:
+        onTabClose(_tabMenuTargetIndex);
+        return TRUE;
+    case IDM_TAB_CLOSE_OTHERS:
+        onTabCloseOthers(_tabMenuTargetIndex);
+        return TRUE;
+    case IDM_TAB_CLOSE_ALL:
+        onTabCloseAll();
+        return TRUE;
+
+    default:
+        return FALSE;
+    }
+}
+
+#pragma endregion
+
+#pragma region Replace
+
+void MultiReplace::replaceAllInOpenedDocs()
+{
+    // Fail fast before confirming: asking "really replace in all docs"
+    // makes no sense when nothing in the list can actually run.
+    if (_useListEnabled) {
+        if (_replaceListData.empty()) {
+            showStatusMessage(LM.get(L"status_add_values_or_uncheck"), MessageStatus::Error);
+            return;
+        }
+        if (!hasAnySelectedEntry()) {
+            showStatusMessage(LM.get(L"status_no_entries_selected"), MessageStatus::Error);
+            return;
+        }
+    }
+    else {
+        // History once for the run, as in Replace in Files; the documents themselves run in Docs scope
+        addStringToComboBoxHistory(GetDlgItem(_hSelf, IDC_FIND_EDIT), getTextFromDialogItem(_hSelf, IDC_FIND_EDIT));
+        addStringToComboBoxHistory(GetDlgItem(_hSelf, IDC_REPLACE_EDIT), getTextFromDialogItem(_hSelf, IDC_REPLACE_EDIT));
+    }
+
+    // CSV config (no-op if column mode is off)
+    if (!validateDelimiterData()) return;
+
+    const DocScope::Plan scope = planOpenDocsRun();
+    if (scope.tabs.empty()) {
+        MessageBox(_hSelf, LM.getW(L"msgbox_no_docs"), LM.getW(L"msgbox_title_confirm"), MB_OK);
+        return;
+    }
+
+    // A limited scope names how many documents the run will change
+    const std::wstring question = (scope.excluded() > 0)
+        ? LM.get(L"msgbox_confirm_replace_docs",
+            { StringUtils::formatNumber(scope.tabs.size()), StringUtils::formatNumber(scope.total) })
+        : LM.get(L"msgbox_confirm_replace_all");
+    if (MessageBox(
+        g_nppData._nppHandle,
+        question.c_str(),
+        LM.get(L"msgbox_title_confirm").c_str(),
+        MB_ICONWARNING | MB_OKCANCEL
+    ) != IDOK)
+    {
+        return;
+    }
+
+    // "Run to End" and "Skip all errors" hold for all documents of this run
+    startReplaceRun();
+
+    // Reset the UI counters before starting
+    resetCountColumns();
+    std::vector<int> listFindTotals(_replaceListData.size(), 0);
+    std::vector<int> listReplaceTotals(_replaceListData.size(), 0);
+    int grandTotalReplace = 0;
+
+    // The run switches tabs itself: the editor returns to its documents on exit
+    DocCycleGuard cycle;
+    const bool columnMode = (IsDlgButtonChecked(_hSelf, IDC_COLUMN_MODE_RADIO) == BST_CHECKED);
+
+    // Summary counter; the documents the scope excludes are reported, never silently dropped.
+    size_t docsSearched = 0;
+
+    // Local lambda to process one document
+    auto processOneDoc = [&](int view, LRESULT idx) -> bool {
+        ::SendMessage(g_nppData._nppHandle, NPPM_ACTIVATEDOC, view, idx);
+        ++docsSearched;
+
+        bindToView(view);  // rebind _hScintilla to the activated view
+
+        // Every document brings its own delimiters and its own selection
+        if (columnMode && !loadDelimitersForScan()) return false;
+        _selectionScope.clear();
+
+        if (!handleReplaceAllButton(RunScope::Docs)) return false; // aborted via Stop/Error
+        grandTotalReplace += _lastTotalReplaceCount;
+
+        // Accumulate the per-list-entry counters from the UI
+        for (size_t j = 0; j < _replaceListData.size(); ++j) {
+            int f = (_replaceListData[j].findCount > -1) ? _replaceListData[j].findCount : 0;
+            int r = (_replaceListData[j].replaceCount > -1) ? _replaceListData[j].replaceCount : 0;
+            listFindTotals[j] += f;
+            listReplaceTotals[j] += r;
+        }
+        resetCountColumns();
+        return true;
+        };
+
+    for (const DocScope::Tab& tab : scope.tabs) {
+        if (!processOneDoc(tab.view, tab.index)) break;   // aborted via Stop/Error
+    }
+
+    discardDelimiterSnapshot();
+    cycle.restore();
+
+    // Write back only the enabled entries that search; an empty Find is an init entry
+    for (size_t j = 0; j < _replaceListData.size(); ++j) {
+        if (!_replaceListData[j].isEnabled || _replaceListData[j].findText.empty()) continue;
+        updateCountColumns(j, listFindTotals[j], listReplaceTotals[j]);
+    }
+    refreshUIListView();
+
+    // Show summary: total replacements across all documents. When the
+    // scope excluded documents, append how many were searched vs. excluded.
+    std::wstring docsSummary = LM.get(L"status_replace_in_docs_summary",
+        { StringUtils::formatNumber(grandTotalReplace) });
+    if (scope.excluded() > 0)
+        docsSummary += LM.get(L"status_docs_filtered",
+            { StringUtils::formatNumber(docsSearched), StringUtils::formatNumber(scope.excluded()) });
+    if (!_runStopReason.empty())
+        docsSummary += L" - " + _runStopReason;
+    showRunStatus(docsSummary, _runStopReason.empty() ? MessageStatus::Success : MessageStatus::Error);
+}
+
+// One-pass Replace All: single sweep, the nearest match of any enabled
+// entry wins (tie: upper entry), the pass continues after the inserted
+// text - the Replace button semantics run in a loop.
+bool MultiReplace::onePassReplaceAll(const SearchContext& startCtx, Sci_Position fixedStart, int& totalReplaceCount)
+{
+    // --- Replace at matches ---
+    const bool useMatchList = IsDlgButtonChecked(_hSelf, IDC_REPLACE_AT_MATCHES_CHECKBOX) == BST_CHECKED;
+    std::vector<NumberRanges::Range> matchRanges;
+    if (useMatchList) {
+        std::wstring matchData = getTextFromDialogItem(_hSelf, IDC_REPLACE_HIT_EDIT);
+        if (matchData.empty()) {
+            showStatusMessage(LM.get(L"status_missing_match_selection"), MessageStatus::Error);
+            return false;
+        }
+        matchRanges = parseNumberRanges(matchData, NumberRanges::NO_LIMIT, LM.get(L"status_invalid_range_in_match_data"));
+        if (matchRanges.empty()) return false;
+    }
+
+    // Compile formula entries up front like replaceAll: a syntax error
+    // aborts before any edit. Empty finds ran in preprocess.
+    for (size_t i = 0; i < _replaceListData.size(); ++i) {
+        const ReplaceItemData& item = _replaceListData[i];
+        if (!item.isEnabled || !item.formulaSupport || item.findText.empty()) continue;
+        auto* engine = getActiveEngine();
+        if (!engine) return false;
+        _currentRuleIndex = i;
+        const bool compileOk = engine->compile(Encoding::wstringToUTF8(item.replaceText), i);
+        _currentRuleIndex = SIZE_MAX;
+        if (!compileOk) return false;
+    }
+
+    SearchContext ctx = startCtx;
+    ctx.cachedCodepage = getCurrentDocCodePage();
+    ctx.retrieveFoundText = false;
+    ctx.highlightMatch = false;
+
+    const size_t n = _replaceListData.size();
+    std::vector<int> findTotals(n, 0);
+    std::vector<int> replTotals(n, 0);
+    std::vector<int> lineFind(n, 0);
+    std::vector<int> prevLine(n, -1);
+
+    std::vector<OnePassEntry> entries(n);
+    for (size_t i = 0; i < n; ++i) {
+        const ReplaceItemData& item = _replaceListData[i];
+        OnePassEntry& e = entries[i];
+        e.active = item.isEnabled && !item.findText.empty();   // empty finds ran in preprocess
+        if (!e.active) continue;
+        e.findText = convertAndExtendW(item.findText, item.extended);
+        e.flags = buildSearchFlags(item.wholeWord, item.matchCase, item.regex, /*dotMatchesNL=*/false, /*isReplaceAll=*/true)
+            | static_cast<int>(SCFIND_REGEXP_EMPTYMATCH_ALLOWATSTART);
+        e.regex = item.regex;
+        e.wholeWord = item.wholeWord;
+    }
+
+    // the walk's view of the editor
+    auto prepare = [&](const std::string& pattern, int flags) {
+        ctx.findText = pattern;
+        ctx.searchFlags = flags;
+        ctx.retrieveFoundText = false;
+        send(SCI_SETSEARCHFLAGS, flags);
+    };
+    OnePassDoc doc;
+    doc.search = [&](const std::string& pattern, int flags, Sci_Position from) {
+        prepare(pattern, flags);
+        _searchRefused = false;
+        const SearchResult r = performSearchForward(ctx, from);
+        // length -1: the engine refused, so the entry must not be treated as having no hits left
+        return OnePassHit{ static_cast<Sci_Position>(r.pos), (r.pos < 0 && _searchRefused) ? -1 : static_cast<Sci_Position>(r.length) };
+    };
+    doc.searchRange = [&](const std::string& pattern, int flags, Sci_Position from, Sci_Position to) {
+        prepare(pattern, flags);
+        SelectionRange range;
+        range.start = from;
+        range.end = to;
+        const SearchResult r = performSingleSearch(ctx, range);
+        return OnePassHit{ static_cast<Sci_Position>(r.pos), static_cast<Sci_Position>(r.length) };
+    };
+    doc.charAt = [&](Sci_Position pos) { return static_cast<int>(send(SCI_GETCHARAT, pos, 0)) & 0xFF; };
+    doc.positionAfter = [&](Sci_Position pos) { return static_cast<Sci_Position>(send(SCI_POSITIONAFTER, pos, 0)); };
+    doc.lineCount = [&]() { return static_cast<Sci_Position>(send(SCI_GETLINECOUNT, 0, 0)); };
+    doc.length = [&]() { return static_cast<Sci_Position>(ctx.docLength); };
+    doc.utf8 = ctx.cachedCodepage == SC_CP_UTF8;
+
+    const OnePassHits::Scope scope = (ctx.isColumnMode && _columnDelimiterData.isValid()) ? OnePassHits::Scope::Column
+        : ctx.isSelectionMode ? OnePassHits::Scope::Selection : OnePassHits::Scope::Full;
+    OnePassHits hits(doc, std::move(entries), scope);
+
+    _bulkReplaceInProgress = true;
+
+    bool replaceSuccess = true;
+    Sci_Position pos = fixedStart;
+
+    while (replaceSuccess) {
+        const Sci_Position liveLen = send(SCI_GETLENGTH, 0, 0);
+        if (liveLen != ctx.docLength) {
+            hits.reset(); // external edit: nothing remembered is trustworthy
+            ctx.docLength = liveLen;
+        }
+        size_t w = SIZE_MAX;
+        const OnePassHit hit = hits.next(pos, w);
+        if (hit.pos < 0 || w >= n) break;
+
+        ++findTotals[w];
+        const int hitLine = static_cast<int>(send(SCI_LINEFROMPOSITION, hit.pos, 0));
+        if (hitLine != prevLine[w]) { lineFind[w] = 0; prevLine[w] = hitLine; }
+        ++lineFind[w];
+        const bool replaceThisHit = !useMatchList || NumberRanges::contains(matchRanges, findTotals[w]);
+
+        if (replaceThisHit) {
+            const ReplaceItemData& item = _replaceListData[w];
+            prepare(hits.entry(w).findText, hits.entry(w).flags);   // replaceOne verifies the hit with the entry's own search
+            ctx.retrieveFoundText = item.formulaSupport;
+            hits.beforeReplace(hit);
+
+            SelectionInfo matchSel{ hit.pos, hit.pos + hit.len, hit.len };
+            SearchResult verify;
+            Sci_Position newPos = -1;
+            const Sci_Position lenBefore = ctx.docLength;
+            const ReplaceOutcome outcome = replaceOne(item, matchSel, verify, newPos, w, ctx, findTotals[w], lineFind[w], hits.verifyFrom(w, hit.pos));
+
+            // the walk continues right after the hit; a hit that was not replaced is
+            // barred for its entry, so an empty one cannot be found twice
+            if (outcome == ReplaceOutcome::Replaced) {
+                ++replTotals[w];
+                ++totalReplaceCount;
+                ctx.docLength = send(SCI_GETLENGTH, 0, 0);
+                const Sci_Position delta = ctx.docLength - lenBefore;
+                hits.afterReplace(w, hit, delta);
+                pos = hit.pos + hit.len + delta;
+            }
+            else if (outcome == ReplaceOutcome::NotReplaced) {
+                hits.afterSkip(w, hit);          // verification mismatch or engine skip()
+                pos = hit.pos + hit.len;
+            }
+            else {
+                replaceSuccess = false;          // engine error / debug stop: abort run
+            }
+        }
+        else {
+            hits.afterSkip(w, hit);              // not in match list: count and move on
+            pos = hit.pos + hit.len;
+        }
+
+        updateCountColumns(w, findTotals[w], replTotals[w]); // absolute totals override replaceOne's per-hit values
+    }
+
+    _bulkReplaceInProgress = false;
+    return replaceSuccess;
+}
+
+// Run-scoped state, once per click: "Run to End", "Skip all errors" and a stop reason hold for every document of the run
+void MultiReplace::startReplaceRun()
+{
+    _debugSkipForRun = false;
+    _runStopReason.clear();
+    _listWalk.clear();   // the run changes the text the walk remembers
+    if (auto* engine = getActiveEngine()) {
+        engine->beginRun();
+    }
+}
+
+// A stop no dialog reported: the status line says why, the summary of a run over several documents ends with it
+void MultiReplace::noteRunStop(const std::wstring& reason)
+{
+    _runStopReason = reason;
+    showStatusMessage(reason, MessageStatus::Error);
+}
+
+// The engine's end-of-run summary joins the status line; after "Skip all errors" its notice follows
+void MultiReplace::showRunStatus(std::wstring message, MessageStatus status)
+{
+    std::wstring notice;
+    if (auto* engine = getActiveEngine()) {
+        const std::wstring summary = engine->endRunSummary();
+        if (!summary.empty()) message += L" " + summary;
+        notice = engine->endRunSkipAllNoticeText();
+    }
+    showStatusMessage(message, status);
+    if (!notice.empty()) {
+        MessageBox(g_nppData._nppHandle, notice.c_str(),
+            LM.get(L"msgbox_title_recoverable_errors_skipped_notice").c_str(),
+            MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
+    }
+}
+
+bool MultiReplace::handleReplaceAllButton(RunScope scope, const std::filesystem::path* explicitPath) {
+
+    _lastTotalReplaceCount = 0;
+
+    if (!validateDelimiterData()) {
+        return false;
+    }
+
+    // A run over several documents starts once, before its first document; each document starts fresh
+    if (scope == RunScope::Editor) startReplaceRun();
+    if (auto* engine = getActiveEngine()) {
+        engine->beginDocument();
+    }
+
+    // Selection mode with no selection: different behavior for single-doc vs. multi-doc.
+    // Use hasAnyNonEmptySelection() so rectangular selections (where some
+    // sub-selections can legitimately be zero-length) are handled correctly.
+    if (IsDlgButtonChecked(_hSelf, IDC_SELECTION_RADIO) == BST_CHECKED &&
+        !hasAnyNonEmptySelection() && !hasSelectionScope())
+    {
+        if (scope == RunScope::Docs) {
+            return true;  // Multi-doc mode: skip to next document silently
+        }
+        else {
+            showStatusMessage(LM.get(L"status_no_selection"), MessageStatus::Error, true);
+            return false; // Single-doc mode: show error
+        }
+    }
+
+    updateSelectionScope();
+
+    // Selection mode requires valid scope
+    if (IsDlgButtonChecked(_hSelf, IDC_SELECTION_RADIO) == BST_CHECKED && _selectionScope.empty()) {
+        showStatusMessage(LM.get(L"status_select_area_first"), MessageStatus::Error, true);
+        return false;
+    }
+
+    // First check if the document is read-only
+    LRESULT isReadOnly = send(SCI_GETREADONLY, 0, 0);
+    if (isReadOnly) {
+        if (scope == RunScope::Docs) {
+            return true;  // Multi-doc mode: skip read-only document silently
+        }
+        showStatusMessage(LM.get(L"status_cannot_replace_read_only"), MessageStatus::Error);
+        return false;
+    }
+
+    // Engine is created lazily by getActiveEngine() on first execute().
+
+    // Read Filename and Path for the formula engine
+    updateFilePathCache(explicitPath);
+
+    int totalReplaceCount = 0;
+    bool replaceSuccess = true;
+    bool usedOnePass = false;
+
+    // The start is fixed once per run, so every list entry begins at the same place
+    const bool wrapAroundEnabled = (IsDlgButtonChecked(_hSelf, IDC_WRAP_AROUND_CHECKBOX) == BST_CHECKED);
+    // Only the editor starts at the cursor; runs over several documents cover them whole, as in Notepad++
+    const bool allFromCursor = (scope == RunScope::Editor) && _allFromCursorEnabled;
+
+    SearchContext startCtx{};
+    startCtx.docLength = send(SCI_GETLENGTH, 0, 0);
+    startCtx.isColumnMode = (IsDlgButtonChecked(_hSelf, IDC_COLUMN_MODE_RADIO) == BST_CHECKED);
+    startCtx.isSelectionMode = (scope != RunScope::Files) && (IsDlgButtonChecked(_hSelf, IDC_SELECTION_RADIO) == BST_CHECKED);
+    startCtx.useStoredSelections = startCtx.isSelectionMode;
+    startCtx.retrieveFoundText = false;
+    startCtx.highlightMatch = false;
+
+    const Sci_Position fixedStart = computeAllStartPos(startCtx, wrapAroundEnabled, allFromCursor);
+
+    if (_useListEnabled)
+    {
+        // Check if the _replaceListData is empty and warn the user if so
+        if (_replaceListData.empty()) {
+            showStatusMessage(LM.get(L"status_add_values_or_uncheck"), MessageStatus::Error);
+            return false;
+        }
+        if (!hasAnySelectedEntry()) {
+            showStatusMessage(LM.get(L"status_no_entries_selected"), MessageStatus::Error);
+            return false;
+        }
+
+        // Check status for initial call if stopped by DEBUG, don't highlight entry
+        if (!preProcessListForReplace(/*highlightEntry=*/false)) {
+            return false;
+        }
+
+        {
+            // Suppress modification notifications during bulk replace to avoid
+            // per-edit re-lexing and folding overhead.
+            const LRESULT savedEventMask = send(SCI_GETMODEVENTMASK, 0, 0);
+            send(SCI_SETMODEVENTMASK, 0, 0);
+
+            ScopedUndoAction undo(*this);
+
+            usedOnePass = (_activeTabIndex >= 0 &&
+                _activeTabIndex < static_cast<int>(_tabs.size()) &&
+                _tabs[_activeTabIndex]->onePass);
+
+            if (usedOnePass)
+            {
+                replaceSuccess = onePassReplaceAll(startCtx, fixedStart, totalReplaceCount);
+                refreshUIListView();
+            }
+            else
+                for (size_t i = 0; i < _replaceListData.size(); ++i)
+                {
+                    if (_replaceListData[i].isEnabled)
+                    {
+                        int findCount = 0;
+                        int replaceCount = 0;
+
+                        // Call replaceAll and break out if there is an error or a Debug Stop
+                        replaceSuccess = replaceAll(_replaceListData[i], findCount, replaceCount, fixedStart, i, scope);
+
+                        // Refresh ListView to show updated statistics
+                        refreshUIListView();
+
+                        // Accumulate total replacements
+                        totalReplaceCount += replaceCount;
+
+                        if (!replaceSuccess) {
+                            break;
+                        }
+                    }
+                }
+
+            send(SCI_SETMODEVENTMASK, savedEventMask, 0);
+            ensureModEventMask();   // the first marks of the run ask for deletions beforehand
+            _delimiterPositionsStale = true;
+        }
+
+    }
+    else
+    {
+        ReplaceItemData itemData;
+        itemData.findText = getTextFromDialogItem(_hSelf, IDC_FIND_EDIT);
+        itemData.replaceText = getTextFromDialogItem(_hSelf, IDC_REPLACE_EDIT);
+        itemData.wholeWord = (IsDlgButtonChecked(_hSelf, IDC_WHOLE_WORD_CHECKBOX) == BST_CHECKED);
+        itemData.matchCase = (IsDlgButtonChecked(_hSelf, IDC_MATCH_CASE_CHECKBOX) == BST_CHECKED);
+        itemData.formulaSupport = (IsDlgButtonChecked(_hSelf, IDC_FORMULA_SUPPORT_CHECKBOX) == BST_CHECKED);
+        itemData.regex = (IsDlgButtonChecked(_hSelf, IDC_REGEX_RADIO) == BST_CHECKED);
+        itemData.extended = (IsDlgButtonChecked(_hSelf, IDC_EXTENDED_RADIO) == BST_CHECKED);
+
+        // A run over several documents records the history once, not per document
+        if (scope == RunScope::Editor) {
+            addStringToComboBoxHistory(GetDlgItem(_hSelf, IDC_FIND_EDIT), itemData.findText);
+            addStringToComboBoxHistory(GetDlgItem(_hSelf, IDC_REPLACE_EDIT), itemData.replaceText);
+        }
+
+        {
+            const LRESULT savedEventMask = send(SCI_GETMODEVENTMASK, 0, 0);
+            send(SCI_SETMODEVENTMASK, 0, 0);
+
+            ScopedUndoAction undo(*this);
+            int findCount = 0;
+            replaceSuccess = replaceAll(itemData, findCount, totalReplaceCount, fixedStart, SIZE_MAX, scope);
+
+            send(SCI_SETMODEVENTMASK, savedEventMask, 0);
+            ensureModEventMask();
+            _delimiterPositionsStale = true;
+        }
+
+    }
+
+    // If debug window is still open after all matches, wait for user to close it
+    waitForDebugWindowClose();
+
+    if (!_selectionScope.empty() && totalReplaceCount > 0) {
+        if (_selectionScope.size() == 1) {
+            send(SCI_SETSEL, _selectionScope[0].start, _selectionScope[0].end);
+        }
+        else {
+            send(SCI_SETSELECTION, _selectionScope[0].end, _selectionScope[0].start);
+            for (size_t i = 1; i < _selectionScope.size(); ++i) {
+                send(SCI_ADDSELECTION, _selectionScope[i].end, _selectionScope[i].start);
+            }
+        }
+    }
+    releaseSelectionScope();
+
+    // Store count for callers that need accumulated totals (e.g. replaceAllInOpenedDocs)
+    _lastTotalReplaceCount = totalReplaceCount;
+
+    // Status message: replacement count plus the engine's end-of-run summary
+    if (replaceSuccess && scope == RunScope::Editor) {
+        showRunStatus(LM.get(usedOnePass
+            ? L"status_occurrences_replaced_one_pass"
+            : L"status_occurrences_replaced",
+            { std::to_wstring(totalReplaceCount) }), MessageStatus::Success);
+    }
+
+    return replaceSuccess;
+
+}
+
+void MultiReplace::handleReplaceButton() {
+
+    if (!validateDelimiterData()) {
+        return;
+    }
+
+    startReplaceRun();
+    if (auto* engine = getActiveEngine()) {
+        engine->beginDocument();
+    }
+
+    // Safety: Selection mode with no selection and no stored scope -> do nothing.
+    // hasAnyNonEmptySelection() covers rectangular selections whose first
+    // sub-selection may be zero-length (Scintilla quirk for column mode).
+    if (IsDlgButtonChecked(_hSelf, IDC_SELECTION_RADIO) == BST_CHECKED) {
+        if (!hasAnyNonEmptySelection() && !hasSelectionScope()) {
+            showStatusMessage(LM.get(L"status_no_selection"), MessageStatus::Error, true);
+            return;
+        }
+    }
+
+    updateSelectionScope();
+
+    // First check if the document is read-only
+    LRESULT isReadOnly = send(SCI_GETREADONLY, 0, 0);
+    if (isReadOnly) {
+        showStatusMessage(LM.getW(L"status_cannot_replace_read_only"), MessageStatus::Error);
+        return;
+    }
+
+    // Engine is created lazily by getActiveEngine() on first execute().
+
+    // Read Filename and Path for the formula engine
+    updateFilePathCache();
+
+    bool wrapAroundEnabled = (IsDlgButtonChecked(_hSelf, IDC_WRAP_AROUND_CHECKBOX) == BST_CHECKED);
+
+    SearchResult searchResult;
+    searchResult.pos = -1;
+    searchResult.length = 0;
+    searchResult.foundText = "";
+
+    // The Selection scope starts at its first range, otherwise the current selection counts
+    const SelectionInfo selection = (IsDlgButtonChecked(_hSelf, IDC_SELECTION_RADIO) == BST_CHECKED)
+        ? getSelectionInfo(false) : getCurrentSelectionInfo();
+    Sci_Position newPos = (selection.length > 0) ? selection.startPos : send(SCI_GETCURRENTPOS, 0, 0);
+
+    size_t matchIndex = std::numeric_limits<size_t>::max();
+
+    SearchContext context;
+    context.docLength = send(SCI_GETLENGTH, 0, 0);
+    context.isColumnMode = (IsDlgButtonChecked(_hSelf, IDC_COLUMN_MODE_RADIO) == BST_CHECKED);
+    context.isSelectionMode = (IsDlgButtonChecked(_hSelf, IDC_SELECTION_RADIO) == BST_CHECKED);
+    context.useStoredSelections = context.isSelectionMode;
+    context.retrieveFoundText = true;
+    context.highlightMatch = true;
+
+    if (_useListEnabled) {
+        if (_replaceListData.empty()) {
+            showStatusMessage(LM.get(L"status_add_values_or_uncheck"), MessageStatus::Error);
+            return;
+        }
+        if (!hasAnySelectedEntry()) {
+            showStatusMessage(LM.get(L"status_no_entries_selected"), MessageStatus::Error);
+            return;
+        }
+
+        // Check status of initial if stopped by DEBUG, highlight entry
+        if (!preProcessListForReplace(/*highlightEntry=*/true)) {
+            return;
+        }
+
+        bool wasReplaced = false;  // Detection for eplacements
+        for (size_t i = 0; i < _replaceListData.size(); ++i) {
+            if (_replaceListData[i].isEnabled) {
+                context.findText = convertAndExtendW(_replaceListData[i].findText, _replaceListData[i].extended);
+                context.searchFlags = buildSearchFlags(_replaceListData[i].wholeWord,
+                    _replaceListData[i].matchCase,
+                    _replaceListData[i].regex,
+                    /*dotMatchesNL=*/false,
+                    /*isReplaceAll=*/true);
+
+                // Set search flags before calling replaceOne
+                send(SCI_SETSEARCHFLAGS, context.searchFlags);
+
+                const ReplaceOutcome outcome = replaceOne(_replaceListData[i], selection, searchResult, newPos, i, context);
+                if (outcome == ReplaceOutcome::FormulaFailed) {
+                    waitForDebugWindowClose(true);   // the click ends here
+                    return;
+                }
+                wasReplaced = (outcome == ReplaceOutcome::Replaced);
+                if (wasReplaced) {
+                    context.docLength = send(SCI_GETLENGTH); // Update after replacement changed document size
+                    refreshUIListView(); // Refresh the ListView to show updated statistic
+                    break;
+                }
+            }
+        }
+
+        if (!(wasReplaced && _stayAfterReplaceEnabled)) {
+            searchResult = performListSearchForward(_replaceListData, newPos, matchIndex, context);
+
+            if (searchResult.pos < 0 && wrapAroundEnabled) {
+                searchResult = performListSearchForward(_replaceListData, 0, matchIndex, context);
+            }
+        }
+
+        // Build and show message based on results
+        if (wasReplaced) {
+            if (_stayAfterReplaceEnabled) {
+                refreshUIListView();
+                showStatusMessage(LM.get(L"status_replace_one"), MessageStatus::Success);
+            }
+            else if (searchResult.pos >= 0) {
+                updateCountColumns(matchIndex, 1);
+                refreshUIListView();
+                showStatusMessage(LM.get(L"status_replace_one_next_found"), MessageStatus::Info);
+            }
+            else {
+                showStatusMessage(LM.get(L"status_replace_one_none_left"), MessageStatus::Info);
+            }
+        }
+
+        else {
+            if (searchResult.pos < 0) {
+                showStatusMessage(LM.get(L"status_no_occurrence_found"), MessageStatus::Error, true);
+            }
+            else {
+                updateCountColumns(matchIndex, 1);
+                refreshUIListView();
+                selectListItem(matchIndex);
+                showStatusMessage(LM.get(L"status_found_text_not_replaced"), MessageStatus::Info);
+            }
+        }
+    }
+    else {
+        ReplaceItemData replaceItem;
+        replaceItem.findText = getTextFromDialogItem(_hSelf, IDC_FIND_EDIT);
+        replaceItem.replaceText = getTextFromDialogItem(_hSelf, IDC_REPLACE_EDIT);
+        replaceItem.wholeWord = (IsDlgButtonChecked(_hSelf, IDC_WHOLE_WORD_CHECKBOX) == BST_CHECKED);
+        replaceItem.matchCase = (IsDlgButtonChecked(_hSelf, IDC_MATCH_CASE_CHECKBOX) == BST_CHECKED);
+        replaceItem.formulaSupport = (IsDlgButtonChecked(_hSelf, IDC_FORMULA_SUPPORT_CHECKBOX) == BST_CHECKED);
+        replaceItem.regex = (IsDlgButtonChecked(_hSelf, IDC_REGEX_RADIO) == BST_CHECKED);
+        replaceItem.extended = (IsDlgButtonChecked(_hSelf, IDC_EXTENDED_RADIO) == BST_CHECKED);
+
+        addStringToComboBoxHistory(GetDlgItem(_hSelf, IDC_FIND_EDIT), replaceItem.findText);
+        addStringToComboBoxHistory(GetDlgItem(_hSelf, IDC_REPLACE_EDIT), replaceItem.replaceText);
+
+        context.findText = convertAndExtendW(replaceItem.findText, replaceItem.extended);
+        context.searchFlags = buildSearchFlags(replaceItem.wholeWord,
+            replaceItem.matchCase,
+            replaceItem.regex,
+            /*dotMatchesNL=*/false,
+            /*isReplaceAll=*/true);
+
+        // Set search flags before performSearchForward/replaceOne (latter calls it too)
+        send(SCI_SETSEARCHFLAGS, context.searchFlags);
+
+        const ReplaceOutcome outcome = replaceOne(replaceItem, selection, searchResult, newPos, SIZE_MAX, context);
+        if (outcome == ReplaceOutcome::FormulaFailed) {
+            waitForDebugWindowClose(true);   // the click ends here
+            return;
+        }
+        const bool wasReplaced = (outcome == ReplaceOutcome::Replaced);
+
+        if (wasReplaced) {
+            context.docLength = send(SCI_GETLENGTH); // Update after replacement changed document size
+        }
+
+        if (!(wasReplaced && _stayAfterReplaceEnabled)) {
+            searchResult = performSearchForward(context, newPos);
+
+            if (searchResult.pos < 0 && wrapAroundEnabled) {
+                searchResult = performSearchForward(context, 0);
+            }
+        }
+
+        if (wasReplaced) {
+            if (_stayAfterReplaceEnabled) {
+                showStatusMessage(LM.get(L"status_replace_one"), MessageStatus::Success);
+            }
+            else if (searchResult.pos >= 0) {
+                showStatusMessage(LM.get(L"status_replace_one_next_found"), MessageStatus::Success);
+            }
+            else {
+                showStatusMessage(LM.get(L"status_replace_one_none_left"), MessageStatus::Info);
+            }
+        }
+        else {
+            if (searchResult.pos < 0) {
+                showStatusMessage(LM.get(L"status_no_occurrence_found"), MessageStatus::Error, true);
+            }
+            else {
+                showStatusMessage(LM.get(L"status_found_text_not_replaced"), MessageStatus::Info);
+            }
+        }
+    }
+
+    // If debug window is still open after single replace, close it automatically
+    waitForDebugWindowClose(true);
+}
+
+// Tells the engine which replace step follows, so it escapes its output for it
+static MultiReplaceEngine::ReplaceMode replaceModeOf(const ReplaceItemData& item)
+{
+    if (item.regex) return MultiReplaceEngine::ReplaceMode::Regex;
+    return item.extended ? MultiReplaceEngine::ReplaceMode::Extended : MultiReplaceEngine::ReplaceMode::Normal;
+}
+
+MultiReplace::ReplaceOutcome MultiReplace::replaceOne(const ReplaceItemData& itemData, const SelectionInfo& selection, SearchResult& searchResult, Sci_Position& newPos, size_t itemIndex, const SearchContext& context, int cnt, int lcnt, Sci_Position verifyFrom)
+{
+    // Get the document's codepage once at the beginning.
+    int documentCodepage = getCurrentDocCodePage();
+    setReplaceMarkSource(itemData);
+
+    // The match is confirmed by an independent search with the entry's own flags before anything is
+    // written. It starts at the match, except where the caller knows the match is only visible from
+    // the position it was searched from (\K, \G and lookbehind in the one-pass walk).
+    searchResult = performSearchForward(context, verifyFrom >= 0 ? verifyFrom : selection.startPos);
+
+    // Only proceed if the found match is exactly the same as the initial selection.
+    if (searchResult.pos == selection.startPos && searchResult.length == selection.length) {
+        bool skipReplace = false;
+
+        if (itemIndex != SIZE_MAX) {
+            updateCountColumns(itemIndex, 1);
+            selectListItem(itemIndex);
+        }
+
+        {
+            std::string finalReplaceText; // Will hold the final text in the document's native encoding.
+            bool finalReplaceLossy = false;
+            bool engineOutputIsRegexSafe = false;
+
+            // --- Formula engine expansion ---
+            if (itemData.formulaSupport) {
+                auto* engine = getActiveEngine();
+                if (!engine) {
+                    return ReplaceOutcome::FormulaFailed;
+                }
+
+                std::string scriptUTF8 = Encoding::wstringToUTF8(itemData.replaceText);
+
+                MultiReplaceEngine::FormulaVars vars;
+                fillFormulaVars(vars, searchResult.pos, searchResult.foundText,
+                    cnt, lcnt, context.isColumnMode, documentCodepage);
+                vars.RULE = itemIndex;
+                if (itemData.regex) {
+                    fillCapturesForEngine(vars, documentCodepage);
+                }
+
+                _currentRuleIndex = itemIndex;
+                _currentMatchPos = searchResult.pos;
+                _currentMatchLen = searchResult.length;
+                MultiReplaceEngine::FormulaResult res = engine->execute(
+                    scriptUTF8, vars, replaceModeOf(itemData), documentCodepage);
+                _currentRuleIndex = SIZE_MAX;
+                _currentMatchPos = -1;
+                _currentMatchLen = 0;
+
+                if (!res.success) {
+                    return ReplaceOutcome::FormulaFailed;
+                }
+                skipReplace = res.skip;
+                engineOutputIsRegexSafe = res.outputIsRegexSafe;
+
+                // Convert engine result (UTF-8) to the document codepage.
+                finalReplaceText = convertReplacementW(
+                    Encoding::utf8ToWString(res.output),
+                    itemData.extended, documentCodepage, finalReplaceLossy);
+            }
+            else {
+                // Case without variables: convert once using the safe helper.
+                finalReplaceText = convertReplacementW(itemData.replaceText, itemData.extended, documentCodepage, finalReplaceLossy);
+            }
+
+            // --- Final Replacement Execution ---
+            if (!skipReplace) {
+                if (finalReplaceLossy) _replaceCodepageLossy = true;
+                bool useRegexReplace = itemData.formulaSupport
+                    ? engineOutputIsRegexSafe
+                    : itemData.regex;
+                newPos = useRegexReplace
+                    ? performRegexReplace(finalReplaceText, searchResult.pos, searchResult.length)
+                    : performReplace(finalReplaceText, searchResult.pos, searchResult.length);
+
+                updateLineDelimiterAfterReplace(searchResult.pos);
+
+                Sci_Position newLen = newPos - searchResult.pos;
+                if (context.isSelectionMode) {
+                    adjustSelectionScope(searchResult.pos, searchResult.length, newLen);
+                    frameSelectionScope();  // the replacement stays inside the frame
+                }
+
+                // Only skip advancing when we deleted a non-empty match:
+                if (searchResult.length == 0 || newPos != searchResult.pos) {
+                    newPos = ensureForwardProgress(newPos, searchResult);
+                }
+
+                send(SCI_SETSEL, newPos, newPos);
+                if (itemIndex != SIZE_MAX) {
+                    updateCountColumns(itemIndex, -2, 1);
+                }
+                return ReplaceOutcome::Replaced;
+            }
+        }
+
+        // Replacement was skipped by the engine (skip flag set).
+        newPos = ensureForwardProgress(searchResult.pos + searchResult.length, searchResult);
+        send(SCI_SETSEL, newPos, newPos);
+    }
+    return ReplaceOutcome::NotReplaced;
+}
+
+bool MultiReplace::replaceAll(const ReplaceItemData& itemData, int& findCount, int& replaceCount, Sci_Position startPos, size_t itemIndex, RunScope scope)
+{
+    // An empty Find never matches; an init entry already ran in preProcessListForReplace
+    if (itemData.findText.empty()) {
+        findCount = replaceCount = 0;
+        return true;
+    }
+
+    // Get the document's codepage once at the beginning.
+    const int documentCodepage = getCurrentDocCodePage();
+    setReplaceMarkSource(itemData);
+
+    // --- Search bytes MUST match document codepage---
+    SearchContext context;
+    context.findText = convertAndExtendW(itemData.findText, itemData.extended);
+    context.searchFlags = buildSearchFlags(itemData.wholeWord, itemData.matchCase, itemData.regex,
+        /*dotMatchesNL=*/false, /*isReplaceAll=*/true);
+    context.docLength = send(SCI_GETLENGTH, 0, 0);
+    context.cachedCodepage = documentCodepage;
+    context.isColumnMode = IsDlgButtonChecked(_hSelf, IDC_COLUMN_MODE_RADIO) == BST_CHECKED;
+    context.isSelectionMode = (scope != RunScope::Files) && (IsDlgButtonChecked(_hSelf, IDC_SELECTION_RADIO) == BST_CHECKED);
+    context.useStoredSelections = context.isSelectionMode;
+    context.retrieveFoundText = itemData.formulaSupport;
+    context.highlightMatch = false;
+
+    send(SCI_SETSEARCHFLAGS, context.searchFlags);
+
+    SearchResult searchResult = performSearchForward(context, startPos);
+
+    // --- Replace at matches---
+    bool useMatchList = IsDlgButtonChecked(_hSelf, IDC_REPLACE_AT_MATCHES_CHECKBOX) == BST_CHECKED;
+    std::vector<NumberRanges::Range> matchRanges;
+    if (useMatchList) {
+        std::wstring sel = getTextFromDialogItem(_hSelf, IDC_REPLACE_HIT_EDIT);
+        if (sel.empty()) {
+            showStatusMessage(LM.get(L"status_missing_match_selection"), MessageStatus::Error);
+            return false;
+        }
+        matchRanges = parseNumberRanges(sel, NumberRanges::NO_LIMIT, LM.get(L"status_invalid_range_in_match_data"));
+        if (matchRanges.empty()) return false;
+    }
+
+    // --- Prepare replacement text template (only if needed for engine) ---
+    std::string luaTemplateUTF8;
+    MultiReplaceEngine::IFormulaEngine* engine = nullptr;
+    if (itemData.formulaSupport) {
+        luaTemplateUTF8 = Encoding::wstringToUTF8(itemData.replaceText);
+        engine = getActiveEngine();
+        if (!engine) {
+            return false;
+        }
+        _currentRuleIndex = itemIndex;
+        const bool compileOk = engine->compile(luaTemplateUTF8, itemIndex);
+        _currentRuleIndex = SIZE_MAX;
+        if (!compileOk) {
+            return false;
+        }
+    }
+
+    std::string fixedReplace;
+    bool fixedReplaceLossy = false;
+    if (!itemData.formulaSupport) {
+        fixedReplace = convertReplacementW(itemData.replaceText, itemData.extended, documentCodepage, fixedReplaceLossy);
+    }
+
+    int prevLineIdx = -1;
+    int lineFindCount = 0;
+
+    // --- Main replacement loop ---
+    while (searchResult.pos >= 0)
+    {
+        bool skipReplace = false;
+        ++findCount;
+        if (itemIndex != SIZE_MAX) updateCountColumns(itemIndex, findCount);
+
+        const bool replaceThisHit =
+            !useMatchList || NumberRanges::contains(matchRanges, findCount);
+
+        Sci_Position nextPos; // declared before both branches use it
+
+        {
+            std::string finalReplaceText; // Will hold the final text in the document's native encoding.
+            bool finalReplaceLossy = false;
+            bool engineOutputIsRegexSafe = false;
+
+            // --- Formula engine expansion ---
+            if (itemData.formulaSupport) {
+                // Track line position for LCNT (also for skipped hits, to keep count correct)
+                int currentLineIndex = static_cast<int>(send(SCI_LINEFROMPOSITION, static_cast<uptr_t>(searchResult.pos), 0));
+                if (currentLineIndex != prevLineIdx) { lineFindCount = 0; prevLineIdx = currentLineIndex; }
+                ++lineFindCount;
+
+                // Only run the engine if we actually intend to replace this hit
+                if (replaceThisHit) {
+                    MultiReplaceEngine::FormulaVars vars;
+                    fillFormulaVars(vars, searchResult.pos, searchResult.foundText,
+                        findCount, lineFindCount, context.isColumnMode, documentCodepage);
+                    vars.RULE = itemIndex;
+                    if (itemData.regex) {
+                        fillCapturesForEngine(vars, documentCodepage);
+                    }
+
+                    _currentRuleIndex = itemIndex;
+                    _currentMatchPos = searchResult.pos;
+                    _currentMatchLen = searchResult.length;
+                    MultiReplaceEngine::FormulaResult res = engine->execute(
+                        luaTemplateUTF8, vars, replaceModeOf(itemData), documentCodepage);
+                    _currentRuleIndex = SIZE_MAX;
+                    _currentMatchPos = -1;
+                    _currentMatchLen = 0;
+
+                    if (!res.success) {
+                        return false;
+                    }
+                    skipReplace = res.skip;
+                    engineOutputIsRegexSafe = res.outputIsRegexSafe;
+
+                    if (!skipReplace) {
+                        finalReplaceText = convertReplacementW(
+                            Encoding::utf8ToWString(res.output),
+                            itemData.extended, documentCodepage, finalReplaceLossy);
+                    }
+                }
+            }
+
+            if (replaceThisHit && !skipReplace) {
+                if (itemData.formulaSupport ? finalReplaceLossy : fixedReplaceLossy) _replaceCodepageLossy = true;
+                if (!itemData.formulaSupport) {
+                    nextPos = itemData.regex
+                        ? performRegexReplace(fixedReplace, searchResult.pos, searchResult.length)
+                        : performReplace(fixedReplace, searchResult.pos, searchResult.length);
+                }
+                else {
+                    nextPos = engineOutputIsRegexSafe
+                        ? performRegexReplace(finalReplaceText, searchResult.pos, searchResult.length)
+                        : performReplace(finalReplaceText, searchResult.pos, searchResult.length);
+                }
+
+                updateLineDelimiterAfterReplace(searchResult.pos);
+
+                Sci_Position newLen = nextPos - searchResult.pos;
+                if (context.isSelectionMode) {
+                    adjustSelectionScope(searchResult.pos, searchResult.length, newLen);
+                }
+
+                ++replaceCount;
+                if (itemIndex != SIZE_MAX) updateCountColumns(itemIndex, -1, replaceCount);
+                context.docLength = send(SCI_GETLENGTH); // Update doc length after modification.
+            }
+            else {
+                nextPos = searchResult.pos + searchResult.length;
+            }
+            // Only skip advancing when we deleted a non-empty match:
+            if (searchResult.length == 0 || nextPos != searchResult.pos) {
+                nextPos = ensureForwardProgress(nextPos, searchResult);
+            }
+            searchResult = performSearchForward(context, nextPos);
+        }
+    }
+    return true;
+}
+
+Sci_Position MultiReplace::performReplace(const std::string& replaceTextUTF8, Sci_Position pos, Sci_Position length)
+{
+    ScopedUndoAction undo(*this);   // with the step that brings the marks back
+    send(SCI_SETTARGETRANGE, pos, pos + length);
+    const bool marked = replaceMarksApply();
+    if (marked) _replaceMarks.beforeReplace(docSend(), pos, length);
+
+    _ownReplace = true;  // the panel keeps the scope frame and the replacement marks itself, see processScopeFrameEdit
+    sptr_t replacedLen = send(
+        SCI_REPLACETARGET,
+        replaceTextUTF8.size(),
+        reinterpret_cast<sptr_t>(replaceTextUTF8.c_str())
+    );
+    _ownReplace = false;
+
+    if (marked) markReplacement(static_cast<Sci_Position>(replacedLen));
+    return pos + static_cast<Sci_Position>(replacedLen);
+}
+
+Sci_Position MultiReplace::performRegexReplace(const std::string& replaceTextUTF8, Sci_Position pos, Sci_Position length)
+{
+    ScopedUndoAction undo(*this);   // with the step that brings the marks back
+    send(SCI_SETTARGETRANGE, pos, pos + length);
+    const bool marked = replaceMarksApply();
+    if (marked) _replaceMarks.beforeReplace(docSend(), pos, length);
+
+    _ownReplace = true;
+    sptr_t replacedLen = send(
+        SCI_REPLACETARGETRE,
+        static_cast<WPARAM>(-1),
+        reinterpret_cast<sptr_t>(replaceTextUTF8.c_str())
+    );
+    _ownReplace = false;
+
+    if (marked) markReplacement(static_cast<Sci_Position>(replacedLen));
+    return pos + static_cast<Sci_Position>(replacedLen);
+}
+
+// Keep _lineDelimiterPositions in sync after a replace so CSV-mode
+// searches don't loop on stale column boundaries.
+void MultiReplace::updateLineDelimiterAfterReplace(Sci_Position pos)
+{
+    if (_lineDelimiterPositions.empty()) return;
+    if (!_columnDelimiterData.isValid()) return;
+
+    // Line count changed (newline added/removed, or replace spanned a
+    // line boundary) -> full rebuild. findAllDelimitersInDocument now
+    // also invalidates the numcol/txtcol caches.
+    const size_t lineCount = static_cast<size_t>(send(SCI_GETLINECOUNT, 0, 0));
+    if (lineCount != _lineDelimiterPositions.size()) {
+        findAllDelimitersInDocument();
+        return;
+    }
+
+    const Sci_Position modifiedLine = send(SCI_LINEFROMPOSITION, pos, 0);
+    findDelimitersInLine(modifiedLine);
+    // The just-modified line could be the one we cached; drop it so
+    // the next numcol/txtcol call re-extracts from the updated bytes.
+    _csvRowCacheLine = -1;
+    // If the header line itself was modified, the name->index map is
+    // stale too; force a rebuild on the next by-name lookup.
+    if (modifiedLine == 0) {
+        _csvHeaderMap.clear();
+        _csvHeaderMapBuilt = false;
+    }
+}
+
+bool MultiReplace::preProcessListForReplace(bool highlight) {
+    if (!_replaceListData.empty()) {
+        for (size_t i = 0; i < _replaceListData.size(); ++i) {
+            if (_replaceListData[i].isEnabled && _replaceListData[i].formulaSupport) {
+                if (_replaceListData[i].findText.empty()) {
+                    if (highlight) {
+                        selectListItem(i);  // Highlight the list entry
+                    }
+                    std::string localReplaceTextUTF8 = Encoding::wstringToUTF8(_replaceListData[i].replaceText);
+
+                    // Pre-compile the script once via the active engine.
+                    auto* engine = getActiveEngine();
+                    if (!engine) {
+                        return false;
+                    }
+                    _currentRuleIndex = i;
+                    if (!engine->compile(localReplaceTextUTF8, i)) {
+                        _currentRuleIndex = SIZE_MAX;
+                        return false;
+                    }
+
+                    // No regex captures in this path (empty findText).
+                    // Only file-level vars matter; everything else stays default.
+                    MultiReplaceEngine::FormulaVars vars;
+                    if (!_cachedFilePath.empty() &&
+                        (_cachedFilePath.find('\\') != std::string::npos ||
+                            _cachedFilePath.find('/') != std::string::npos)) {
+                        vars.FPATH = _cachedFilePath;
+                    }
+                    vars.FNAME = _cachedFileName;
+                    vars.RULE = i;
+
+                    MultiReplaceEngine::FormulaResult res = engine->execute(
+                        localReplaceTextUTF8, vars, replaceModeOf(_replaceListData[i]), -1);
+                    _currentRuleIndex = SIZE_MAX;
+                    if (!res.success) {
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+    return true;
+}
+
+SelectionInfo MultiReplace::getSelectionInfo(bool isBackward) {
+    // Get the number of selections
+    LRESULT selectionCount = send(SCI_GETSELECTIONS, 0, 0);
+    Sci_Position selectedStart = 0;
+    Sci_Position correspondingEnd = 0;
+    std::vector<SelectionRange> selections; // Store all selections for sorting
+
+    // Only selected text counts: a block is empty on its short lines, an added caret is empty too
+    for (LRESULT i = 0; i < selectionCount; ++i) {
+        SelectionRange range;
+        range.start = send(SCI_GETSELECTIONNSTART, i, 0);
+        range.end = send(SCI_GETSELECTIONNEND, i, 0);
+        if (range.end > range.start) selections.push_back(range);
+    }
+
+    if (!selections.empty()) {
+        // Sort selections based on direction
+        if (isBackward) {
+            std::sort(selections.begin(), selections.end(), [](const SelectionRange& a, const SelectionRange& b) {
+                return a.start > b.start;
+                });
+        }
+        else {
+            std::sort(selections.begin(), selections.end(), [](const SelectionRange& a, const SelectionRange& b) {
+                return a.start < b.start;
+                });
+        }
+
+        // Set the start and end based on the sorted selection
+        selectedStart = selections[0].start;
+        correspondingEnd = selections[0].end;
+    }
+    else {
+        // No selection case: use current cursor position
+        selectedStart = send(SCI_GETCURRENTPOS, 0, 0);
+        correspondingEnd = selectedStart;
+    }
+
+    // Calculate the selection length
+    Sci_Position selectionLength = correspondingEnd - selectedStart;
+    return SelectionInfo{ selectedStart, correspondingEnd, selectionLength };
+}
+
+SelectionInfo MultiReplace::getCurrentSelectionInfo() {
+    // The selection Notepad++ works from: the main one of several, a block as a whole
+    const Sci_Position start = static_cast<Sci_Position>(send(SCI_GETSELECTIONSTART, 0, 0));
+    const Sci_Position end = static_cast<Sci_Position>(send(SCI_GETSELECTIONEND, 0, 0));
+    return SelectionInfo{ start, end, end - start };
+}
+
+bool MultiReplace::hasAnyNonEmptySelection() {
+    // Iterates ALL Scintilla sub-selections: a rectangular selection
+    // exposes one sub-selection per covered line, some zero-length
+    // when a line is shorter than the rect width. Probing only
+    // sub-selection 0 misses that case.
+    const LRESULT count = send(SCI_GETSELECTIONS, 0, 0);
+    for (LRESULT i = 0; i < count; ++i) {
+        const Sci_Position s = send(SCI_GETSELECTIONNSTART, i, 0);
+        const Sci_Position e = send(SCI_GETSELECTIONNEND, i, 0);
+        if (s != e) return true;
+    }
+    return false;
+}
+
+bool MultiReplace::hasAnySelectedEntry() const {
+    // Any row with its Select checkbox ticked. Used to distinguish
+    // "nothing to run" (user action can't do anything) from
+    // "search completed with zero matches" in action handlers.
+    for (const auto& item : _replaceListData) {
+        if (item.isEnabled) return true;
+    }
+    return false;
+}
+
+Sci_Position MultiReplace::computeAllStartPos(const SearchContext& context, bool wrapEnabled, bool fromCursorEnabled)
+{
+    if (context.isSelectionMode) {
+        if (context.useStoredSelections && !_selectionScope.empty()) {
+            return static_cast<Sci_Position>(_selectionScope.front().start);
+        }
+        SelectionInfo selInfo = getSelectionInfo(false);
+        return selInfo.startPos;
+    }
+    // A run from the cursor includes selected text: it begins at the selection start
+    return wrapEnabled ? 0 : (fromCursorEnabled ? getCurrentSelectionInfo().startPos : 0);
+}
+
+#pragma endregion
+
+#pragma region Lua Engine
+
+std::string MultiReplace::escapeForRegex(const std::string& input) {
+    std::string escaped;
+    escaped.reserve(input.size());
+    for (char c : input) {
+        switch (c) {
+        case '\\': case '$': case '(': case ')': case '?': case ':':
+            escaped.push_back('\\');
+            escaped.push_back(c);
+            break;
+        default:
+            escaped.push_back(c);
+        }
+    }
+    return escaped;
+}
+
+// ---------------------------------------------------------------------
+// IFormulaEngineHost implementation
+// ---------------------------------------------------------------------
+// Overrides forward to existing MR helpers; engines call these via their
+// IFormulaEngine pointer.
+
+int MultiReplace::showDebugWindow(const std::string& message)
+{
+    // The run goes on only where it left the document
+    const WaitPoint before = waitPoint();
+    const int response = runDebugWindow(message);
+    if (response == 3 || response == -1 || waitPoint() == before) return response;
+    noteRunStop(LM.get(L"status_debug_document_changed"));
+    return 3;
+}
+
+MultiReplace::WaitPoint MultiReplace::waitPoint()
+{
+    WaitPoint point;
+    point.doc = send(SCI_GETDOCPOINTER, 0, 0);
+    point.length = static_cast<Sci_Position>(send(SCI_GETLENGTH, 0, 0));
+    const Sci_Position end = _currentMatchPos + _currentMatchLen;
+    if (_currentMatchPos >= 0 && _currentMatchLen > 0 && end <= point.length) {
+        std::vector<char> buffer(static_cast<size_t>(_currentMatchLen) + 1, '\0');
+        Sci_TextRangeFull range;
+        range.chrg.cpMin = _currentMatchPos;
+        range.chrg.cpMax = end;
+        range.lpstrText = buffer.data();
+        send(SCI_GETTEXTRANGEFULL, 0, reinterpret_cast<sptr_t>(&range));
+        point.match.assign(buffer.data(), static_cast<size_t>(_currentMatchLen));
+    }
+    return point;
+}
+
+std::wstring MultiReplace::formulaErrorText(const std::wstring& listKey,
+    const std::wstring& fieldsKey, std::vector<std::wstring> args) const
+{
+    if (_currentRuleIndex == SIZE_MAX) return LM.get(fieldsKey, args);
+    args.insert(args.begin(), std::to_wstring(_currentRuleIndex + 1));
+    return LM.get(listKey, args);
+}
+
+void MultiReplace::showErrorMessage(
+    MultiReplaceEngine::IFormulaEngineHost::ErrorCategory category,
+    const std::string& engineName,
+    const std::string& details)
+{
+    using EC = MultiReplaceEngine::IFormulaEngineHost::ErrorCategory;
+
+    const std::wstring engineW = Encoding::utf8ToWString(engineName);
+    const std::wstring detailsW = Encoding::utf8ToWString(details);
+
+    // Jump to the offending rule so the user sees the row the message names
+    focusListRow(_currentRuleIndex);
+
+    std::wstring body;
+    std::wstring title;
+    if (category == EC::CompileError) {
+        body = formulaErrorText(
+            L"msgbox_engine_error_body",
+            L"msgbox_engine_error_body_no_list",
+            { engineW, detailsW });
+        title = LM.get(L"msgbox_title_formula_support_syntax_error");
+    }
+    else {
+        // Without a match (init entry) there is no position to name
+        body = (_currentMatchPos >= 0)
+            ? formulaErrorText(
+                L"msgbox_formula_support_execution_error_engine",
+                L"msgbox_formula_support_execution_error_engine_no_list",
+                { engineW, std::to_wstring(_currentMatchPos), detailsW })
+            : formulaErrorText(
+                L"msgbox_formula_support_execution_error_engine_no_pos",
+                L"msgbox_formula_support_execution_error_engine_no_list_no_pos",
+                { engineW, detailsW });
+        title = LM.get(L"msgbox_title_formula_support_execution_error");
+    }
+
+    // With error dialogs off the status line says why the run stopped, on one line
+    if (!_formulaErrorDialogEnabled) {
+        for (size_t p = body.find(L"\r\n"); p != std::wstring::npos; p = body.find(L"\r\n", p)) {
+            body.replace(p, 2, L" ");
+        }
+        noteRunStop(body);
+        return;
+    }
+
+    // The panel waits with the run while the message is open, also when it floats
+    InputBlock block(_hSelf);
+    MessageBox(g_nppData._nppHandle, body.c_str(), title.c_str(),
+        MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
+}
+
+MultiReplaceEngine::IFormulaEngineHost::RecoverableErrorChoice
+MultiReplace::showRecoverableErrorDialog(
+    const std::string& engineName,
+    const std::string& details)
+{
+    using Choice = MultiReplaceEngine::IFormulaEngineHost::RecoverableErrorChoice;
+
+    const std::wstring engineW = Encoding::utf8ToWString(engineName);
+    const std::wstring detailsW = Encoding::utf8ToWString(details);
+    const std::wstring posW = (_currentMatchPos >= 0)
+        ? std::to_wstring(_currentMatchPos)
+        : L"?";
+
+    // Jump to the offending rule so the user sees the row the dialog names.
+    focusListRow(_currentRuleIndex);
+
+    const std::wstring title = LM.get(
+        L"msgbox_title_formula_support_execution_error");
+    const std::wstring body = formulaErrorText(
+        L"msgbox_recoverable_error_body_taskdialog",
+        L"msgbox_recoverable_error_body_taskdialog_no_list",
+        { engineW, posW, detailsW });
+
+    const std::wstring btnSkipOne = LM.get(L"msgbox_btn_skip_this_match");
+    const std::wstring btnSkipAll = LM.get(L"msgbox_btn_skip_all_errors");
+    const std::wstring btnStop = LM.get(L"msgbox_btn_stop");
+
+    constexpr int ID_SKIP_ONE = 200;
+    constexpr int ID_SKIP_ALL = 201;
+    constexpr int ID_STOP = 202;
+
+    TASKDIALOG_BUTTON buttons[] = {
+        { ID_SKIP_ONE, btnSkipOne.c_str() },
+        { ID_SKIP_ALL, btnSkipAll.c_str() },
+        { ID_STOP,     btnStop.c_str()    }
+    };
+
+    TASKDIALOGCONFIG tdc = { sizeof(TASKDIALOGCONFIG) };
+    tdc.hwndParent = g_nppData._nppHandle;
+    tdc.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION
+        | TDF_POSITION_RELATIVE_TO_WINDOW
+        | TDF_SIZE_TO_CONTENT;
+    tdc.pszWindowTitle = title.c_str();
+    tdc.pszContent = body.c_str();
+    tdc.pszMainIcon = TD_WARNING_ICON;
+    tdc.pButtons = buttons;
+    tdc.cButtons = ARRAYSIZE(buttons);
+    // ESC and the dialog close button fall through to SkipOne so the user
+    // can't accidentally abort a long run by hitting Escape.
+    tdc.nDefaultButton = ID_SKIP_ONE;
+
+    // The panel waits with the run while the dialog is open, also when it floats
+    InputBlock block(_hSelf);
+    int nButtonPressed = 0;
+    HRESULT hr = TaskDialogIndirect(&tdc, &nButtonPressed, nullptr, nullptr);
+
+    if (SUCCEEDED(hr)) {
+        if (nButtonPressed == ID_SKIP_ALL) return Choice::SkipAll;
+        if (nButtonPressed == ID_STOP)     return Choice::Stop;
+    }
+    return Choice::SkipOne;
+}
+
+bool MultiReplace::isFormulaErrorDialogEnabled() const
+{
+    return _formulaErrorDialogEnabled;
+}
+
+bool MultiReplace::isLuaSafeModeEnabled() const
+{
+    return _luaSafeModeEnabled;
+}
+
+bool MultiReplace::isDebugModeEnabled() const
+{
+    // The user-facing toggle stays active across runs; _debugSkipForRun
+    // is the one-shot override set by "Run to End" in the debug window
+    // and cleared at the start of the next run.
+    return _debugModeEnabled && !_debugSkipForRun;
+}
+
+bool MultiReplace::isDebugRunSilenced() const
+{
+    return _debugSkipForRun;
+}
+
+bool MultiReplace::readCurrentRowColumnByIndex(int colIndex1Based,
+    std::string& out) const
+{
+    if (colIndex1Based < 1) return false;
+    if (!_columnDelimiterData.isValid()) return false;
+    if (_lineDelimiterPositions.empty()) return false;
+    if (_currentMatchPos < 0) return false;
+
+    const LRESULT line = send(SCI_LINEFROMPOSITION,
+        static_cast<uptr_t>(_currentMatchPos), 0);
+
+    if (line != _csvRowCacheLine) {
+        if (!extractColumnsForLine(line, _csvRowCacheColumns)) {
+            _csvRowCacheLine = -1;
+            return false;
+        }
+        _csvRowCacheLine = line;
+    }
+
+    const size_t idx = static_cast<size_t>(colIndex1Based - 1);
+    if (idx >= _csvRowCacheColumns.size()) return false;
+
+    out = _csvRowCacheColumns[idx];
+    return true;
+}
+
+bool MultiReplace::readCurrentRowColumnByName(const std::string& headerName,
+    std::string& out) const
+{
+    if (headerName.empty()) return false;
+    if (!_columnDelimiterData.isValid()) return false;
+    if (_lineDelimiterPositions.empty()) return false;
+    if (_currentMatchPos < 0) return false;
+
+    if (!ensureCSVHeaderMap()) return false;
+
+    auto it = _csvHeaderMap.find(headerName);
+    if (it == _csvHeaderMap.end()) return false;
+
+    return readCurrentRowColumnByIndex(it->second, out);
+}
+
+// ---------------------------------------------------------------------
+// Engine pipeline helpers
+// ---------------------------------------------------------------------
+// Collect per-match variables into the engine-agnostic FormulaVars.
+
+void MultiReplace::fillFormulaVars(MultiReplaceEngine::FormulaVars& vars,
+    Sci_Position matchPos,
+    const std::string& foundText,
+    int cnt, int lcnt,
+    bool isColumnMode,
+    int documentCodepage)
+{
+    const Sci_Position currentLineIndex = static_cast<Sci_Position>(
+        send(SCI_LINEFROMPOSITION, static_cast<uptr_t>(matchPos), 0));
+    const Sci_Position lineStartPos = static_cast<Sci_Position>(
+        send(SCI_POSITIONFROMLINE, static_cast<uptr_t>(currentLineIndex), 0));
+
+    // File-level vars (FPATH/FNAME) - pulled from MR's cached path
+    // (set by updateFilePathCache).
+    if (!_cachedFilePath.empty() &&
+        (_cachedFilePath.find('\\') != std::string::npos ||
+            _cachedFilePath.find('/') != std::string::npos)) {
+        vars.FPATH = _cachedFilePath;
+    }
+    else {
+        vars.FPATH.clear();
+    }
+    vars.FNAME = _cachedFileName;
+
+    if (isColumnMode) {
+        ColumnInfo columnInfo = getColumnInfo(matchPos);
+        vars.COL = static_cast<int>(columnInfo.startColumnIndex);
+    }
+
+    vars.CNT = cnt;
+    vars.LCNT = lcnt;
+    vars.APOS = matchPos + 1;
+    vars.LINE = currentLineIndex + 1;
+    vars.LPOS = matchPos - lineStartPos + 1;
+
+    vars.MATCH = foundText;
+    if (documentCodepage != SC_CP_UTF8) {
+        vars.MATCH = Encoding::wstringToUTF8(
+            Encoding::bytesToWString(vars.MATCH, documentCodepage));
+    }
+}
+
+void MultiReplace::fillCapturesForEngine(MultiReplaceEngine::FormulaVars& vars,
+    int documentCodepage)
+{
+    vars.captures.clear();
+    const int docCp = (documentCodepage >= 0)
+        ? documentCodepage
+        : static_cast<int>(send(SCI_GETCODEPAGE));
+
+    for (int i = 1; i <= MAX_CAP_GROUPS; ++i) {
+        sptr_t len = send(SCI_GETTAG, i, 0, true);
+        if (len < 0) { break; }
+
+        std::string capVal;
+        if (len > 0) {
+            if (_tagBuffer.size() < static_cast<size_t>(len + 1)) {
+                _tagBuffer.resize(len + 1);
+            }
+            _tagBuffer[0] = '\0';
+            if (send(SCI_GETTAG, i,
+                reinterpret_cast<sptr_t>(_tagBuffer.data()), false) >= 0) {
+                // Explicit length: a capture may contain an embedded NUL.
+                capVal.assign(_tagBuffer.data(), static_cast<size_t>(len));
+                if (docCp != SC_CP_UTF8) {
+                    capVal = Encoding::wstringToUTF8(
+                        Encoding::bytesToWString(capVal, docCp));
+                }
+            }
+        }
+        vars.captures.push_back(std::move(capVal));
+    }
+}
+
+// Active tab's engine, created on first call; nullptr on failure.
+MultiReplaceEngine::IFormulaEngine* MultiReplace::getActiveEngine()
+{
+    if (_activeTabIndex < 0 ||
+        _activeTabIndex >= static_cast<int>(_tabs.size())) {
+        return nullptr;
+    }
+
+    auto& tab = *_tabs[_activeTabIndex];
+    if (!tab.engineInstance) {
+        tab.engineInstance = MultiReplaceEngine::EngineFactory::create(
+            tab.engine, this);
+        if (tab.engineInstance) {
+            if (!tab.engineInstance->initialize()) {
+                tab.engineInstance.reset();
+                return nullptr;
+            }
+        }
+    }
+    return tab.engineInstance.get();
+}
+
+void MultiReplace::updateFilePathCache(const std::filesystem::path* explicitPath) {
+    if (explicitPath) {
+        // A specific path was provided (during "Replace in Files"). Use it.
+        // Convert reliably to UTF-8 for Lua.
+        _cachedFilePath = Encoding::wstringToUTF8(explicitPath->wstring());
+        _cachedFileName = Encoding::wstringToUTF8(explicitPath->filename().wstring());
+    }
+    else {
+        // No specific path was provided. Default to the active Notepad++ document.
+        wchar_t filePathBuffer[MAX_PATH] = {};
+        wchar_t fileNameBuffer[MAX_PATH] = {};
+        ::SendMessage(g_nppData._nppHandle, NPPM_GETFULLCURRENTPATH, MAX_PATH, reinterpret_cast<LPARAM>(filePathBuffer));
+        ::SendMessage(g_nppData._nppHandle, NPPM_GETFILENAME, MAX_PATH, reinterpret_cast<LPARAM>(fileNameBuffer));
+
+        // Convert reliably to UTF-8 for Lua.
+        _cachedFilePath = Encoding::wstringToUTF8(std::wstring(filePathBuffer));
+        _cachedFileName = Encoding::wstringToUTF8(std::wstring(fileNameBuffer));
+    }
+}
+
+#pragma endregion
+
+// Formula Debug Window functions live in MultiReplacePanel_FormulaDebug.cpp.
+
+#pragma region Replace in Files
+
+bool MultiReplace::selectDirectoryDialog(HWND owner, std::wstring& outPath)
+{
+    outPath = FileDialogUtil::pickFolder(owner, getTextFromDialogItem(_hSelf, IDC_DIR_EDIT));   // NPLX
+    return !outPath.empty();
+}
+
+bool MultiReplace::handleBrowseDirectoryButton()
+{
+    std::wstring dir;
+    if (selectDirectoryDialog(_hSelf, dir))
+    {
+        // User picked one - set the combo-box text & keep history
+        SetDlgItemTextW(_hSelf, IDC_DIR_EDIT, dir.c_str());
+        addStringToComboBoxHistory(GetDlgItem(_hSelf, IDC_DIR_EDIT), dir);
+    }
+    return true;  // always return TRUE so the dialog proc knows we handled it
+}
+
+namespace {
+    // Scan status (discovery count, file progress) is redrawn at most every 100 ms,
+    // the first time one interval in: a redraw per file costs more than searching a small one.
+    class ScanStatusThrottle {
+    public:
+        bool due()
+        {
+            const ULONGLONG now = GetTickCount64();
+            if (now < _next) return false;
+            _next = now + INTERVAL_MS;
+            return true;
+        }
+    private:
+        static constexpr ULONGLONG INTERVAL_MS = 100;
+        ULONGLONG _next = GetTickCount64() + INTERVAL_MS;
+    };
+
+    // A scan lets the message loop run at most every 50 ms: often enough for the cancel
+    // button and repaints, without a message round per file or folder entry.
+    class ScanMessagePump {
+    public:
+        void run()
+        {
+            const ULONGLONG now = GetTickCount64();
+            if (_quit || now < _next) return;
+            _next = now + INTERVAL_MS;
+            MSG m;
+            while (::PeekMessage(&m, nullptr, 0, 0, PM_REMOVE)) {
+                if (m.message == WM_QUIT) {   // Notepad++ is closing: its own loop must still see the quit
+                    ::PostQuitMessage(static_cast<int>(m.wParam));
+                    _quit = true;
+                    return;
+                }
+                ::TranslateMessage(&m); ::DispatchMessage(&m);
+            }
+        }
+    private:
+        static constexpr ULONGLONG INTERVAL_MS = 50;
+        ULONGLONG _next = 0;   // the first call runs it
+        bool _quit = false;
+    };
+
+    // Worker threads loading the files ahead; none if there is nothing to load or no thread could start
+    std::unique_ptr<FileLoadPool> startLoadPool(std::vector<std::filesystem::path> files, const FileLoad::Options& options,
+        std::vector<FileLoadPool::Pattern> patterns, unsigned workers)
+    {
+        if (files.empty()) return nullptr;
+        try {
+            auto pool = std::make_unique<FileLoadPool>(std::move(files), options, std::move(patterns), workers);
+            if (pool->workers() > 0) return pool;
+        }
+        catch (const std::bad_alloc&) {}
+        return nullptr;
+    }
+
+    // The next file from the workers; the message loop keeps running while one still loads it.
+    // False when the run is to end.
+    template <class Stop>
+    bool takeLoaded(FileLoadPool& pool, FileLoadPool::File& file, ScanMessagePump& pump, Stop stop)
+    {
+        for (;;) {
+            switch (pool.next(file)) {
+            case FileLoadPool::Next::Ready:   return true;
+            case FileLoadPool::Next::Done:    return false;
+            case FileLoadPool::Next::Pending: break;
+            }
+            pump.run();
+            if (stop()) return false;
+        }
+    }
+}
+
+// Enumerates candidate files with N++ semantics: hidden FOLDERS are pruned
+// unless includeHidden is set, hidden files are always kept. The filter's folder
+// rules are decided once per folder, its file rules on the file name. Folders
+// that cannot be read are skipped and counted in the guard.
+// Returns false when the root cannot be read, the user canceled or the panel is shutting down.
+bool MultiReplace::collectScanFiles(const std::wstring& dir, bool recurse, bool includeHidden,
+    HiddenSciGuard& guard, std::vector<std::filesystem::path>& files)
+{
+    namespace fs = std::filesystem;
+    files.clear();
+
+    ScanMessagePump pump;
+    ScanStatusThrottle status;
+    auto keepAlive = [this, &pump, &status](size_t count) -> bool {
+        pump.run();
+        if (_isShuttingDown || _isCancelRequested) return false;
+        if (status.due())
+            showStatusMessage(LM.get(L"status_discovering_files", { StringUtils::formatNumber(count) }), MessageStatus::Info);
+        return true;
+        };
+
+    auto reportRootError = [this](const fs::path& folder, const std::error_code& error) -> bool {
+        showStatusMessage(LM.get(L"status_error_scanning_directory",
+            { folder.wstring() + L": " + Encoding::utf8ToWString(error.message()) }), MessageStatus::Error);
+        return false;
+        };
+
+    DirectoryWalk::Options options;
+    // !+x prunes a folder with everything below it, !\x drops only the files directly inside it
+    options.subfolder = [&](const fs::path& folder, bool hidden) {
+        const std::wstring name = folder.filename().wstring();
+        if ((hidden && !includeHidden) || guard.excludesFolder(name))
+            return DirectoryWalk::Take{ false, false };
+        return DirectoryWalk::Take{ !guard.excludesFilesIn(name), true };
+        };
+    options.keepFile = [&](const wchar_t* name) { return guard.matchFileName(name); };
+    options.keepGoing = keepAlive;
+
+    try {
+        // Absolute, backslash root: every scanned path inherits it, and
+        // openDocPathKey compares those against the paths N++ reports for
+        // open documents. A relative or forward-slash root would never match.
+        std::error_code ec;
+        fs::path root = fs::absolute(fs::path(dir), ec).lexically_normal();
+        if (ec) return reportRootError(fs::path(dir), ec);
+        if (!root.has_filename() && root.has_relative_path())
+            root = root.parent_path();   // "C:\data\" is the folder named data
+
+        // The root itself is never hidden-checked (N++); !+x also looks above it
+        if (guard.excludesRoot(root))
+            options.root = { false, false };
+        else
+            options.root = { !guard.excludesFilesIn(root.filename().wstring()), recurse };
+
+        DirectoryWalk::Result walk = DirectoryWalk::collect(root, options);
+        if (walk.status == DirectoryWalk::Status::RootUnreadable) return reportRootError(root, walk.rootError);
+        if (walk.status == DirectoryWalk::Status::Canceled) {
+            showStatusMessage(LM.get(L"status_canceled"), MessageStatus::Info);
+            return false;
+        }
+        guard.noteUnreadableFolders(walk.unreadableFolders);
+        files = std::move(walk.files);
+    }
+    catch (const std::exception& ex) {
+        showStatusMessage(LM.get(L"status_error_scanning_directory", { Encoding::utf8ToWString(ex.what()) }), MessageStatus::Error);
+        return false;
+    }
+    catch (...) { return false; }
+
+    return true;
+}
+
+// "38 binary, 2 too large, 1 unreadable" - empty when nothing was skipped.
+std::wstring MultiReplace::buildSkipBreakdown(const HiddenSciGuard& guard) const
+{
+    std::wstring breakdown;
+    auto add = [&](size_t n, const wchar_t* key) {
+        if (n == 0) return;
+        if (!breakdown.empty()) breakdown += L", ";
+        breakdown += StringUtils::formatNumber(n) + L" " + LM.get(key);
+        };
+    add(guard.getSkippedBinaryCount(),      L"dock_skip_binary");
+    add(guard.getSkippedLargeCount(),       L"dock_skip_large");
+    add(guard.getSkippedUnreadableCount(),  L"dock_skip_unreadable");
+    add(guard.getSkippedUndecodableCount(), L"dock_skip_undecodable");
+    add(guard.getSkippedReadOnlyCount(),    L"dock_skip_readonly");
+    add(guard.getSkippedOpenUnsavedCount(), L"dock_skip_open_unsaved");
+    add(guard.getSkippedUnencodableCount(), L"dock_skip_unencodable");
+    add(guard.getSkippedUnwritableCount(),  L"dock_skip_unwritable");
+    return breakdown;
+}
+
+// Dock header suffix, appended after "(N hits in M file(s))":
+//   " [7 file(s) searched]"
+//   " [1731 file(s) searched, 41 skipped: 38 binary, 2 too large, 1 unreadable]"
+//   " [1731 file(s) searched; 3 folder(s) unreadable]"
+// searchedCount must already exclude skipped files - they were never searched.
+std::wstring MultiReplace::buildScanSuffix(const HiddenSciGuard& guard, size_t searchedCount) const
+{
+    const size_t skipped = guard.getSkippedTotalCount();
+    std::wstring skipClause;
+    if (skipped > 0) {
+        skipClause = LM.get(L"dock_scan_skipped",
+            { StringUtils::formatNumber(skipped), buildSkipBreakdown(guard) });
+    }
+    const size_t folders = guard.getUnreadableFolderCount();
+    if (folders > 0)
+        skipClause += LM.get(L"dock_scan_unreadable_folders", { StringUtils::formatNumber(folders) });
+    return LM.get(L"dock_scan_suffix", { StringUtils::formatNumber(searchedCount), skipClause });
+}
+
+// Standalone sentences for the status line, appended after the replace summary:
+//   "" when nothing was skipped
+//   " 41 file(s) skipped: 38 binary, 2 too large, 1 unreadable."
+//   " 3 folder(s) unreadable." (after the file sentence, if any)
+std::wstring MultiReplace::buildSkipSentence(const HiddenSciGuard& guard) const
+{
+    std::wstring sentence;
+    const size_t skipped = guard.getSkippedTotalCount();
+    if (skipped > 0) {
+        sentence = LM.get(L"status_scan_skipped",
+            { StringUtils::formatNumber(skipped), buildSkipBreakdown(guard) });
+    }
+    const size_t folders = guard.getUnreadableFolderCount();
+    if (folders > 0)
+        sentence += LM.get(L"status_scan_unreadable_folders", { StringUtils::formatNumber(folders) });
+    return sentence;
+}
+
+// Resolves a buffer to its current (view, index); defined with the tab
+// navigation helpers further down.
+static bool getViewIndexFromBufferID(BufferID bufID, int& viewOut, int& indexOut);
+
+// Open documents that intersect the scan set, keyed by lower-cased full path.
+// bufID is re-resolved to a tab position at use time (tabs move or close
+// while a scan pumps messages). dirty and docPtr are only readable from an
+// ACTIVE document, so probes beyond Enumerate activate each intersecting doc
+// once and restore the previous tabs afterwards.
+struct OpenScanDoc { LRESULT bufID; bool dirty; sptr_t docPtr; };
+
+enum class OpenDocProbe { Enumerate, Dirty, DocPtr };   // DocPtr reads dirty as well
+
+static std::wstring openDocPathKey(std::wstring s) {
+    for (auto& c : s) c = towlower(c);
+    return s;
+}
+
+// Full path of a Notepad++ buffer, the tab name for an unsaved one; empty if unknown.
+static std::wstring bufferFullPath(LRESULT bufID) {
+    if (bufID == 0) return {};
+    // NPPM_GETFULLPATHFROMBUFFERID has no size parameter and copies
+    // unchecked - query the length first, then size the buffer exactly.
+    const LRESULT pathLen = ::SendMessage(g_nppData._nppHandle, NPPM_GETFULLPATHFROMBUFFERID, bufID, 0);
+    if (pathLen <= 0) return {};
+    std::wstring path(static_cast<size_t>(pathLen) + 1, L'\0');
+    if (::SendMessage(g_nppData._nppHandle, NPPM_GETFULLPATHFROMBUFFERID,
+        bufID, reinterpret_cast<LPARAM>(path.data())) <= 0) return {};
+    path.resize(wcslen(path.c_str()));
+    return path;
+}
+
+// The tab an open document of the scan shows in now. Not by the id alone: Notepad++ may hand a closed
+// document's id to the next one it opens, and Save As gives a document another file.
+static bool locateOpenScanDoc(const OpenScanDoc& doc, const std::filesystem::path& fp, int& viewOut, int& indexOut) {
+    return openDocPathKey(bufferFullPath(doc.bufID)) == openDocPathKey(fp.wstring())
+        && getViewIndexFromBufferID(static_cast<BufferID>(doc.bufID), viewOut, indexOut);
+}
+
+// The tabs a Find/Replace in Open Documents run visits: those of the visible views (a hidden
+// view cannot be activated), limited by Filter and Tab color while "All documents" is off.
+// Decided before the run, so the run activates only the tabs it searches.
+DocScope::Plan MultiReplace::planOpenDocsRun() const
+{
+    const bool limited = (_isReplaceAllInDocs || _isFindAllInDocs)
+        && (IsDlgButtonChecked(_hSelf, IDC_ALL_DOCS_CHECKBOX) != BST_CHECKED);
+    const std::wstring filter = limited ? getTextFromDialogItem(_hSelf, IDC_FILTER_EDIT) : std::wstring();
+    const unsigned colors = (limited && tabColorsSupported()) ? _docsTabColorMask : 0;
+
+    std::vector<int> views;
+    if (IsWindowVisible(g_nppData._scintillaMainHandle)) views.push_back(MAIN_VIEW);
+    if (IsWindowVisible(g_nppData._scintillaSecondHandle)) views.push_back(SUB_VIEW);
+
+    // NPPM_GETNBOPENFILES counts by PRIMARY_VIEW/SECOND_VIEW, the tab messages take MAIN_VIEW/SUB_VIEW
+    auto tabCount = [](int view) {
+        return ::SendMessage(g_nppData._nppHandle, NPPM_GETNBOPENFILES, 0, (view == MAIN_VIEW) ? PRIMARY_VIEW : SECOND_VIEW);
+    };
+    auto inScope = [&](int view, std::ptrdiff_t index) {
+        if (!limited) return true;
+        if (colors != 0 && !DocScope::colorMatches(colors,
+            static_cast<int>(::SendMessage(g_nppData._nppHandle, NPPM_GETTABCOLORID, view, index))))
+            return false;
+        const LRESULT bufID = ::SendMessage(g_nppData._nppHandle, NPPM_GETBUFFERIDFROMPOS, index, view);
+        return matchesDocFilter(PathFindFileNameW(bufferFullPath(bufID).c_str()), filter);
+    };
+    return DocScope::plan(views, tabCount, inScope);
+}
+
+static std::unordered_map<std::wstring, OpenScanDoc> collectOpenScanDocs(
+    const std::vector<std::filesystem::path>& files, OpenDocProbe probe)
+{
+    std::unordered_map<std::wstring, OpenScanDoc> result;
+
+    std::unordered_set<std::wstring> scanSet;
+    scanSet.reserve(files.size());
+    for (const auto& f : files) scanSet.insert(openDocPathKey(f.wstring()));
+
+    struct ProbeRef { int view; LRESULT index; LRESULT bufID; std::wstring key; };
+    std::vector<ProbeRef> toProbe;
+    std::unordered_set<std::wstring> probeKeys;   // clone in both views = one entry
+    const std::pair<int, int> views[] = {
+        { PRIMARY_VIEW, MAIN_VIEW },   // NPPM_GETNBOPENFILES id, MAIN/SUB id
+        { SECOND_VIEW,  SUB_VIEW },
+    };
+    for (const auto& [nbView, docView] : views) {
+        // Hidden views cannot be activated (switchEditViewTo refuses), so
+        // their doc state would be read from the wrong document - skip them,
+        // matching the visibility condition in N++'s getBufferFromName.
+        const HWND viewSci = (docView == MAIN_VIEW)
+            ? g_nppData._scintillaMainHandle : g_nppData._scintillaSecondHandle;
+        if (!viewSci || !IsWindowVisible(viewSci)) continue;
+
+        const LRESULT nb = ::SendMessage(g_nppData._nppHandle, NPPM_GETNBOPENFILES, 0, nbView);
+        for (LRESULT i = 0; i < nb; ++i) {
+            const LRESULT bufID = ::SendMessage(g_nppData._nppHandle, NPPM_GETBUFFERIDFROMPOS, i, docView);
+            if (bufID == 0) continue;
+            std::wstring key = openDocPathKey(bufferFullPath(bufID));
+            if (!key.empty() && scanSet.count(key) != 0 && probeKeys.insert(key).second)
+                toProbe.push_back({ docView, i, bufID, std::move(key) });
+        }
+    }
+
+    if (toProbe.empty()) return result;
+
+    if (probe == OpenDocProbe::Enumerate) {
+        for (const auto& d : toProbe)
+            result.emplace(d.key, OpenScanDoc{ d.bufID, false, 0 });
+        return result;
+    }
+
+    const MultiReplace::DocCycleGuard cycle;
+
+    for (const auto& d : toProbe) {
+        ::SendMessage(g_nppData._nppHandle, NPPM_ACTIVATEDOC, d.view, d.index);
+        HWND hSci = (d.view == MAIN_VIEW)
+            ? g_nppData._scintillaMainHandle
+            : g_nppData._scintillaSecondHandle;
+        if (!hSci) continue;
+        OpenScanDoc entry{ d.bufID, false, 0 };
+        entry.dirty = (::SendMessage(hSci, SCI_GETMODIFY, 0, 0) != 0);
+        if (probe == OpenDocProbe::DocPtr) {
+            entry.docPtr = static_cast<sptr_t>(::SendMessage(hSci, SCI_GETDOCPOINTER, 0, 0));
+            if (entry.docPtr)   // keep alive across a tab close mid-scan; caller releases
+                ::SendMessage(hSci, SCI_ADDREFDOCUMENT, 0, static_cast<LPARAM>(entry.docPtr));
+        }
+        result.emplace(d.key, entry);
+    }
+
+    return result;
+}
+
+MultiReplace::SciBindingGuard::SciBindingGuard(MultiReplace* s, HiddenSciGuard& g)
+    : _self(s), _guard(g), _oldSci(s->_hScintilla), _oldFn(s->_pSciMsg), _oldData(s->_pSciWndData)
+{
+    _self->_hScintilla = _guard._hSci;
+    _self->_pSciMsg = _guard._fn;
+    _self->_pSciWndData = _guard._pData;
+}
+
+MultiReplace::SciBindingGuard::~SciBindingGuard()
+{
+    _self->_hScintilla = _oldSci;
+    _self->_pSciMsg = _oldFn;
+    _self->_pSciWndData = _oldData;
+}
+
+void MultiReplace::handleReplaceInFiles() {
+    HiddenSciGuard guard;
+    if (!guard.create()) {
+        showStatusMessage(LM.get(L"status_error_hidden_buffer"), MessageStatus::Error);
+        return;
+    }
+
+    // Read all inputs once at the beginning.
+    auto wDir = getTextFromDialogItem(_hSelf, IDC_DIR_EDIT);
+    auto wFilter = getTextFromDialogItem(_hSelf, IDC_FILTER_EDIT);
+    const bool recurse = (IsDlgButtonChecked(_hSelf, IDC_SUBFOLDERS_CHECKBOX) == BST_CHECKED);
+    const bool hide = (IsDlgButtonChecked(_hSelf, IDC_HIDDENFILES_CHECKBOX) == BST_CHECKED);
+
+    if (wFilter.empty()) {
+        wFilter = L"*.*";
+        SetDlgItemTextW(_hSelf, IDC_FILTER_EDIT, wFilter.c_str());
+    }
+
+    // history first (always)
+    addStringToComboBoxHistory(GetDlgItem(_hSelf, IDC_FILTER_EDIT), wFilter);
+    addStringToComboBoxHistory(GetDlgItem(_hSelf, IDC_DIR_EDIT), wDir);
+
+    if (!_useListEnabled) {
+        std::wstring findW = getTextFromDialogItem(_hSelf, IDC_FIND_EDIT);
+        std::wstring replW = getTextFromDialogItem(_hSelf, IDC_REPLACE_EDIT);
+        addStringToComboBoxHistory(GetDlgItem(_hSelf, IDC_FIND_EDIT), findW);
+        addStringToComboBoxHistory(GetDlgItem(_hSelf, IDC_REPLACE_EDIT), replW);
+    }
+    else {
+        // Fail fast before scanning the directory: avoids a pointless
+        // file enumeration when nothing in the list can actually run.
+        if (_replaceListData.empty()) {
+            showStatusMessage(LM.get(L"status_add_values_or_uncheck"), MessageStatus::Error);
+            return;
+        }
+        if (!hasAnySelectedEntry()) {
+            showStatusMessage(LM.get(L"status_no_entries_selected"), MessageStatus::Error);
+            return;
+        }
+    }
+
+    // validate directory (non-throwing: a drive that is not ready or an unknown share must not escape)
+    std::error_code ec;
+    if (wDir.empty() || !std::filesystem::is_directory(wDir, ec)) {
+        showStatusMessage(LM.get(L"status_error_invalid_directory"), MessageStatus::Error);
+        return;
+    }
+
+    // CSV config (no-op if column mode is off)
+    if (!validateDelimiterData()) return;
+
+    // parse filter after UI/defaults/checks
+    guard.parseFilter(wFilter);
+    guard.setFileSizeLimitEnabled(_limitFileSizeEnabled);
+    guard.setMaxFileSizeMB(_maxFileSizeMB);
+    guard.setSkipBinaryEnabled(_skipBinaryFilesEnabled);
+    guard.setVerifyRoundtrip(true);
+
+    // Panel frozen from here on: the file discovery can run long and must stay cancelable
+    BatchUIGuard uiGuard(this, _hSelf);
+    _isCancelRequested = false;
+    std::vector<std::filesystem::path> files;
+    if (!collectScanFiles(wDir, recurse, hide, guard, files)) return;
+
+    if (files.empty()) {
+        MessageBox(_hSelf, LM.getW(L"msgbox_no_files"), LM.getW(L"msgbox_title_confirm"), MB_OK);
+        return;
+    }
+
+    // --- Confirmation Dialog Setup ---
+    // Manually shorten the directory path to prevent ugly wrapping.
+    HDC dialogHdc = GetDC(_hSelf);
+    HFONT dialogHFont = reinterpret_cast<HFONT>(SendMessage(_hSelf, WM_GETFONT, 0, 0));
+    SelectObject(dialogHdc, dialogHFont);
+    std::wstring shortenedDirectory = getShortenedFilePath(wDir, 400, dialogHdc);
+    ReleaseDC(_hSelf, dialogHdc);
+
+    std::wstring message = LM.get(L"msgbox_confirm_replace_in_files", { std::to_wstring(files.size()), shortenedDirectory, wFilter });
+    if (MessageBox(_hSelf, message.c_str(), LM.getW(L"msgbox_title_confirm"), MB_OKCANCEL | MB_SETFOREGROUND) != IDOK)
+        return;
+
+    // "Run to End" and "Skip all errors" hold for all files of this run
+    startReplaceRun();
+
+    if (_useListEnabled) {
+        resetCountColumns();
+    }
+
+    std::vector<int> listFindTotals;
+    std::vector<int> listReplaceTotals;
+    if (_useListEnabled) {
+        listFindTotals.assign(_replaceListData.size(), 0);
+        listReplaceTotals.assign(_replaceListData.size(), 0);
+    }
+
+    int total = static_cast<int>(files.size()), idx = 0, changed = 0;
+    int changedOpenUnsaved = 0;   // part of changed: edited in the editor, not saved
+
+    // Open documents in the scan set. With the option on they are replaced in
+    // the editor (replaceInOpenDoc); otherwise only their dirty state matters,
+    // because a disk write under unsaved edits would fork the file: skip and
+    // report.
+    const bool liveDocs = _searchOpenDocsEnabled;
+
+    // Probe and run switch tabs: one cycle for both
+    DocCycleGuard cycle;
+    const auto openDocs = collectOpenScanDocs(files,
+        liveDocs ? OpenDocProbe::Enumerate : OpenDocProbe::Dirty);
+    const bool columnMode = (IsDlgButtonChecked(_hSelf, IDC_COLUMN_MODE_RADIO) == BST_CHECKED);
+
+    showStatusMessage(LM.get(L"status_scan_progress", { L"0" }), MessageStatus::Info);
+    ScanStatusThrottle progress;
+    ScanMessagePump pump;
+
+    // Per-file binding: the hidden buffer for files on disk (SciBindingGuard),
+    // an editor view for open documents. Both restore the previous binding.
+    struct ViewBindingGuard {
+        MultiReplace* _self;
+        HWND _oldSci; HWND _oldShared; SciFnDirect _oldFn; sptr_t _oldData;
+        ViewBindingGuard(MultiReplace* s, int view) : _self(s) {
+            _oldSci = s->_hScintilla; _oldShared = MultiReplace::_hSharedScintilla;
+            _oldFn = s->_pSciMsg; _oldData = s->_pSciWndData;
+            s->bindToView(view);
+        }
+        ~ViewBindingGuard() {
+            _self->_hScintilla = _oldSci; MultiReplace::_hSharedScintilla = _oldShared;
+            _self->_pSciMsg = _oldFn; _self->_pSciWndData = _oldData;
+        }
+    };
+    // Replacement text is converted on insert; for a non-UTF-8 document
+    // WideCharToMultiByte substitutes silently. Strict mode records such a
+    // conversion (convertReplacementW) so the document can be rolled back.
+    struct StrictReplaceCodepage {
+        MultiReplace* _self;
+        explicit StrictReplaceCodepage(MultiReplace* s) : _self(s) {
+            _self->_strictReplaceCodepage = true; _self->_replaceCodepageLossy = false;
+        }
+        ~StrictReplaceCodepage() { _self->_strictReplaceCodepage = false; }
+        bool lossy() const { return _self->_replaceCodepageLossy; }
+    };
+
+    bool aborted = false;
+
+    // A file in which no find text can match stays as it is, without being filled into Scintilla.
+    // Only for plain literal runs: a regex can match anything, and formulas or "Replace at matches"
+    // report errors per file whether or not there is a match.
+    struct LiteralFind { std::wstring findW; bool extended; int searchFlags; int codepage = -1; std::string bytes{}; };
+    std::vector<LiteralFind> literalFinds;
+    bool prefilterFiles = (IsDlgButtonChecked(_hSelf, IDC_REPLACE_AT_MATCHES_CHECKBOX) != BST_CHECKED);
+    auto addLiteralFind = [&](const ReplaceItemData& item) {
+        if (item.regex || item.formulaSupport || item.findText.empty()) { prefilterFiles = false; return; }
+        literalFinds.push_back({ item.findText, item.extended,
+            buildSearchFlags(item.wholeWord, item.matchCase, item.regex, /*dotMatchesNL=*/false, /*isReplaceAll=*/true) });
+    };
+    if (_useListEnabled) {
+        for (const ReplaceItemData& item : _replaceListData)
+            if (item.isEnabled) addLiteralFind(item);
+    }
+    else {
+        addLiteralFind(buildItemDataFromDialogFields());
+    }
+    prefilterFiles = prefilterFiles && !literalFinds.empty();
+    auto anyFindMayMatch = [&](const std::string& text, int codepage) {
+        LiteralPrefilter prefilter(text);
+        for (LiteralFind& find : literalFinds) {
+            if (find.codepage != codepage) {
+                find.bytes = convertAndExtendW(find.findW, find.extended, static_cast<UINT>(codepage));
+                find.codepage = codepage;
+            }
+            if (prefilter.mayMatch(find.bytes, find.searchFlags)) return true;
+        }
+        return false;
+    };
+
+    // Open documents replaced live or skipped as unsaved stay with the loop; the other files
+    // can be loaded ahead on worker threads, which also leave out the read-only ones
+    auto openDocOf = [&openDocs](const std::filesystem::path& fp) -> const OpenScanDoc* {
+        if (openDocs.empty()) return nullptr;
+        const auto od = openDocs.find(openDocPathKey(fp.wstring()));
+        return (od != openDocs.end()) ? &od->second : nullptr;
+    };
+    auto loopOnly = [liveDocs](const OpenScanDoc* openDoc) { return openDoc && (liveDocs || openDoc->dirty); };
+    std::unique_ptr<FileLoadPool> pool;
+    if (const unsigned workers = FileLoadPool::workersFor(_loadThreads, wDir)) {
+        std::vector<std::filesystem::path> onDisk;
+        for (const auto& fp : files)
+            if (!loopOnly(openDocOf(fp))) onDisk.push_back(fp);
+        FileLoad::Options options = guard.loadOptions();
+        options.skipReadOnly = true;
+        options.stamp = true;
+        std::vector<FileLoadPool::Pattern> prefilter;
+        if (prefilterFiles) {
+            for (const LiteralFind& find : literalFinds) {
+                FileLoadPool::Pattern bytes;
+                bytes.ansi = convertAndExtendW(find.findW, find.extended, 0);
+                bytes.utf8 = convertAndExtendW(find.findW, find.extended, SC_CP_UTF8);
+                bytes.searchFlags = find.searchFlags;
+                prefilter.push_back(std::move(bytes));
+            }
+        }
+        pool = startLoadPool(std::move(onDisk), options, std::move(prefilter), workers);
+    }
+
+    // replaceAll sets an entry's counts only on a hit: every file starts with them cleared
+    auto clearListCounts = [&]() {
+        if (!_useListEnabled) return;
+        for (ReplaceItemData& item : _replaceListData) item.findCount = item.replaceCount = -1;
+    };
+
+    // Per-list-entry find/replace tallies, summed over all files
+    auto accumulateListTotals = [&]() {
+        if (!_useListEnabled) return;
+        for (size_t i = 0; i < _replaceListData.size(); ++i) {
+            if (!_replaceListData[i].isEnabled) continue;
+            const int f = (_replaceListData[i].findCount > -1) ? _replaceListData[i].findCount : 0;
+            const int r = (_replaceListData[i].replaceCount > -1) ? _replaceListData[i].replaceCount : 0;
+            listFindTotals[i] += f;
+            listReplaceTotals[i] += r;
+        }
+    };
+
+    // Open document: replace in the editor, like Replace All on that document.
+    // A document that was clean is saved afterwards (N++ parity, no reload
+    // prompt); one with unsaved edits is left for the user to save, so nothing
+    // is ever saved behind their back.
+    auto replaceInOpenDoc = [&](int view, int index, const std::filesystem::path& fp) {
+        ::SendMessage(g_nppData._nppHandle, NPPM_ACTIVATEDOC, view, index);
+        ViewBindingGuard bind(this, view);
+
+        if (send(SCI_GETREADONLY, 0, 0)) { guard.noteSkip(HiddenSciGuard::SkipReason::ReadOnly); return; }
+        const bool wasDirty = (send(SCI_GETMODIFY, 0, 0) != 0);
+
+        StrictReplaceCodepage strict(this);
+
+        // Every document brings its own delimiters and its own selection
+        if (columnMode && !loadDelimitersForScan()) { aborted = true; return; }
+        _selectionScope.clear();
+
+        clearListCounts();
+        const bool stopped = !handleReplaceAllButton(RunScope::Files, &fp);
+        if (stopped) { _isCancelRequested = true; aborted = true; }
+
+        if (!stopped && _lastTotalReplaceCount > 0 && strict.lossy()) {
+            send(SCI_UNDO, 0, 0);   // the run is one undo group (ScopedUndoAction)
+            guard.noteSkip(HiddenSciGuard::SkipReason::Unencodable);
+            return;
+        }
+        accumulateListTotals();
+        if (_lastTotalReplaceCount == 0) return;
+
+        // What a stopped run changed stays in the editor unsaved, for undo
+        ++changed;
+        if (stopped || wasDirty || !::SendMessage(g_nppData._nppHandle, NPPM_SAVECURRENTFILE, 0, 0))
+            ++changedOpenUnsaved;
+    };
+
+    // File on disk: replaced in the hidden buffer, written back if that changed it. With the stamp of a
+    // file loaded ahead: false if the file changed on disk since, then nothing is counted or written.
+    auto replaceInFile = [&](const std::filesystem::path& fp, const std::string& u8in, const Encoding::EncodingInfo& enc,
+        HiddenSciGuard::LoadKind loadKind, const FileLoad::Stamp* loadedAs) -> bool {
+        SciBindingGuard bind(this, guard);
+
+        if (!guard.setText(u8in, FileLoad::codepageFor(loadKind, enc))) {
+            guard.noteSkip(HiddenSciGuard::SkipReason::TooLarge); return true;
+        }
+
+        if (columnMode && !loadDelimitersForScan()) { aborted = true; return true; }
+
+        clearListCounts();
+        if (!handleReplaceAllButton(RunScope::Files, &fp)) {
+            _isCancelRequested = true; aborted = true;
+            return true;   // a run that stopped in the file leaves it as it was
+        }
+
+        // A buffer Scintilla failed on is never written back
+        if (!guard.bufferIntact()) {
+            guard.noteSkip(HiddenSciGuard::SkipReason::TooLarge); return true;
+        }
+
+        // Write back only if content changed; RawBytes goes out verbatim
+        std::string u8out = guard.getText();
+        const bool modified = (u8out != u8in);
+        if (modified && loadedAs && !FileLoad::unchangedSince(fp, *loadedAs)) return false;
+
+        if (modified) {
+            std::string outBytes;
+            if (loadKind == HiddenSciGuard::LoadKind::RawBytes) {
+                outBytes.swap(u8out);
+            }
+            else if (!Encoding::convertUTF8ToOriginal(u8out, enc, outBytes)) {
+                guard.noteSkip(HiddenSciGuard::SkipReason::Unencodable); return true;
+            }
+            if (!guard.writeFile(fp, outBytes)) {
+                guard.noteSkip(HiddenSciGuard::SkipReason::Unwritable); return true;
+            }
+            ++changed;
+        }
+        accumulateListTotals();   // after the write: a skipped file adds nothing
+        return true;
+    };
+
+    std::string u8in;   // file after file loads into the same string
+    FileLoadPool::File loaded;
+    auto stopRequested = [this] { return _isShuttingDown || _isCancelRequested; };
+    for (const auto& fp : files) {
+        pump.run();
+        if (_isShuttingDown || _isCancelRequested) { aborted = true; break; }
+
+        ++idx;
+        if (progress.due())
+            showScanProgress(idx, total, fp.wstring());
+
+        const OpenScanDoc* openDoc = openDocOf(fp);
+        const bool ahead = pool && !loopOnly(openDoc);
+
+        if (!ahead) {
+            DWORD attrs = GetFileAttributesW(fp.c_str());
+            if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_READONLY)) {
+                guard.noteSkip(HiddenSciGuard::SkipReason::ReadOnly); continue;
+            }
+        }
+
+        if (openDoc && liveDocs) {
+            int view = 0, index = 0;
+            if (locateOpenScanDoc(*openDoc, fp, view, index)) {
+                replaceInOpenDoc(view, index, fp);
+                if (aborted) break;
+                continue;
+            }
+            // closed or saved under another name since the scan started: the disk copy is all that is left
+        }
+        else if (openDoc && openDoc->dirty) {
+            guard.noteSkip(HiddenSciGuard::SkipReason::OpenUnsaved); continue;
+        }
+
+        Encoding::EncodingInfo enc;
+        HiddenSciGuard::LoadKind loadKind;
+        if (ahead) {
+            if (!takeLoaded(*pool, loaded, pump, stopRequested)) { --idx; aborted = true; break; }   // canceled before the file arrived
+            if (loaded.result.skip != HiddenSciGuard::SkipReason::None) { guard.noteSkip(loaded.result.skip); continue; }
+            if (!loaded.handOver) continue;
+            enc = loaded.result.enc;
+            loadKind = loaded.result.kind;
+            u8in.swap(loaded.text);
+            pool->recycle(std::move(loaded.text));
+        }
+        else {
+            if (guard.loadTextFile(fp, u8in, enc, loadKind) != HiddenSciGuard::SkipReason::None) { continue; }
+            if (prefilterFiles && !anyFindMayMatch(u8in, FileLoad::codepageFor(loadKind, enc))) continue;
+        }
+
+        // Changed on disk since a worker loaded it: loaded again and replaced once more
+        if (!replaceInFile(fp, u8in, enc, loadKind, ahead ? &loaded.result.stamp : nullptr) && !aborted
+            && guard.loadTextFile(fp, u8in, enc, loadKind) == HiddenSciGuard::SkipReason::None)
+            replaceInFile(fp, u8in, enc, loadKind, nullptr);
+
+        if (aborted) break;
+    }
+    pool.reset();   // a canceled run stops its workers here
+    if (_isShuttingDown) return;   // Notepad++ is closing: its views may already be gone
+
+    discardDelimiterSnapshot();
+    cycle.restore();
+
+    if (_useListEnabled) {
+        for (size_t i = 0; i < _replaceListData.size(); ++i) {
+            if (!_replaceListData[i].isEnabled || _replaceListData[i].findText.empty()) continue;
+            updateCountColumns(i, listFindTotals[i], listReplaceTotals[i]);
+        }
+        refreshUIListView();
+    }
+
+    // status line
+    if (!_isShuttingDown) {
+        const bool wasCanceled = (_isCancelRequested || aborted);
+
+        // The summary's denominator is what was actually searched: every file the
+        // loop reached (idx, which falls short of files.size() when canceled),
+        // minus everything the guard recorded as skipped.
+        const size_t reachedFiles = static_cast<size_t>((std::max)(idx, 0));
+        const size_t skippedFiles = guard.getSkippedTotalCount();
+        const size_t searchedFiles = (reachedFiles > skippedFiles) ? (reachedFiles - skippedFiles) : 0;
+
+        std::wstring msg = LM.get(L"status_replace_summary",
+            { StringUtils::formatNumber(changed), StringUtils::formatNumber(searchedFiles) });
+        if (changedOpenUnsaved > 0)
+            msg += LM.get(L"status_replace_open_unsaved", { StringUtils::formatNumber(changedOpenUnsaved) });
+        msg += buildSkipSentence(guard);
+        if (wasCanceled) {
+            msg += L" - " + (_runStopReason.empty() ? LM.get(L"status_canceled") : _runStopReason);
+        }
+
+        MessageStatus ms = MessageStatus::Success;
+        if (wasCanceled || changed == 0) {
+            ms = MessageStatus::Info;
+        }
+        if (!_runStopReason.empty()) {
+            ms = MessageStatus::Error;
+        }
+
+        showRunStatus(msg, ms);
+    }
+    _isCancelRequested = false;
+}
+
+#pragma endregion
+
+#pragma region Find All
+
+std::wstring MultiReplace::sanitizeSearchPattern(const std::wstring& raw) {
+    // Escape newlines directly in the wstring (no encoding conversion needed)
+    std::wstring escaped = raw;
+    // Escape CR and LF
+    size_t pos = 0;
+    while ((pos = escaped.find(L"\r", pos)) != std::wstring::npos)
+        escaped.replace(pos, 1, L"\\r"), pos += 2;
+    pos = 0;
+    while ((pos = escaped.find(L"\n", pos)) != std::wstring::npos)
+        escaped.replace(pos, 1, L"\\n"), pos += 2;
+    return escaped;
+}
+
+void MultiReplace::trimHitToFirstLine(
+    const std::function<LRESULT(UINT, WPARAM, LPARAM)>& sciSend,
+    ResultDock::RawHit& h, int searchFlags)
+{
+    // Only regex matches can span line boundaries.
+    // Normal, Extended, and WholeWord searches always stay within a single line,
+    // so trimming is unnecessary and we can skip 3 Scintilla calls per hit.
+    if (!(searchFlags & SCFIND_REGEXP))
+        return;
+
+    // Quick check: if hit doesn't extend beyond line end, no trimming needed.
+    // This avoids further work for regex matches that stay within one line.
+    const int lineZero = (h.docLine >= 0)
+        ? h.docLine
+        : static_cast<int>(sciSend(SCI_LINEFROMPOSITION, h.pos, 0));
+    const Sci_Position lineStart = sciSend(SCI_POSITIONFROMLINE, lineZero, 0);
+    const Sci_Position lineEnd = sciSend(SCI_GETLINEENDPOSITION, lineZero, 0);
+
+    // If match fits entirely within the line content (before EOL), no trim needed
+    if (h.pos >= lineStart && (h.pos + h.length) <= lineEnd)
+        return;
+
+    // Match extends beyond line end - need to trim
+    if (h.pos >= lineEnd) {
+        // Match starts at or after EOL
+        h.length = std::min<Sci_Position>(h.length, 1);
+        return;
+    }
+
+    // Match spans from within line content past EOL - trim to line end
+    h.length = std::max<Sci_Position>(0, lineEnd - h.pos);
+}
+
+void MultiReplace::handleFindAllButton()
+{
+    if (!validateDelimiterData()) return;
+
+    // Safety: Selection mode with no selection and no stored scope -> do nothing.
+    // hasAnyNonEmptySelection() is rectangular-safe.
+    if (IsDlgButtonChecked(_hSelf, IDC_SELECTION_RADIO) == BST_CHECKED) {
+        if (!hasAnyNonEmptySelection() && !hasSelectionScope()) {
+            showStatusMessage(LM.get(L"status_no_selection"), MessageStatus::Error, true);
+            return;
+        }
+    }
+
+    updateSelectionScope();
+
+    // Selection mode requires valid scope
+    if (IsDlgButtonChecked(_hSelf, IDC_SELECTION_RADIO) == BST_CHECKED && _selectionScope.empty()) {
+        showStatusMessage(LM.get(L"status_select_area_first"), MessageStatus::Error, true);
+        return;
+    }
+
+    // Close open autocomplete/calltip windows to avoid artifacts during search
+    ::SendMessage(_hScintilla, SCI_AUTOCCANCEL, 0, 0);
+    ::SendMessage(_hScintilla, SCI_CALLTIPCANCEL, 0, 0);
+
+    if (!_useListEnabled) {
+        std::wstring earlyFind = getTextFromDialogItem(_hSelf, IDC_FIND_EDIT);
+        addStringToComboBoxHistory(GetDlgItem(_hSelf, IDC_FIND_EDIT), earlyFind);
+    }
+
+    ResultDock& dock = ResultDock::instance();
+    dock.ensureCreated(g_nppData);
+
+    auto sciSend = [this](UINT m, WPARAM w = 0, LPARAM l = 0) -> LRESULT {
+        return send(m, w, l);  // Uses Direct-Function (default useDirect=true)
+        };
+
+    wchar_t buf[MAX_PATH] = {};
+    ::SendMessage(g_nppData._nppHandle, NPPM_GETFULLCURRENTPATH, MAX_PATH, reinterpret_cast<LPARAM>(buf));
+    std::wstring wFilePath = *buf ? buf : L"<untitled>";
+    std::string  utf8FilePath = Encoding::wstringToUTF8(wFilePath);
+
+    SearchContext context;
+    context.docLength = sciSend(SCI_GETLENGTH);
+    context.isColumnMode = (IsDlgButtonChecked(_hSelf, IDC_COLUMN_MODE_RADIO) == BST_CHECKED);
+    context.isSelectionMode = (IsDlgButtonChecked(_hSelf, IDC_SELECTION_RADIO) == BST_CHECKED);
+    context.useStoredSelections = context.isSelectionMode;
+    context.retrieveFoundText = false;
+    context.highlightMatch = false;
+
+    const bool wrapAroundEnabled = (IsDlgButtonChecked(_hSelf, IDC_WRAP_AROUND_CHECKBOX) == BST_CHECKED);
+    Sci_Position scanStart = computeAllStartPos(context, wrapAroundEnabled, _allFromCursorEnabled);
+
+    ResultDock::FileMap fileMap;
+    int totalHits = 0;
+    size_t skippedDuplicates = 0;
+
+    if (_useListEnabled)
+    {
+        if (_replaceListData.empty()) {
+            showStatusMessage(LM.get(L"status_add_values_or_uncheck"), MessageStatus::Error);
+            return;
+        }
+        if (!hasAnySelectedEntry()) {
+            showStatusMessage(LM.get(L"status_no_entries_selected"), MessageStatus::Error);
+            return;
+        }
+        resetCountColumns();
+
+        UniqueEnabledItems uniqueItems = getIndicesOfUniqueEnabledItems(true);
+        std::vector<size_t>& workIndices = uniqueItems.indices;
+        skippedDuplicates = uniqueItems.skippedDuplicates;
+
+        // Synchronized Limit Calculation
+        int maxListSlots = calcMaxListSlots();
+        const bool isDark = ResultDock::contentTheme().dark;
+
+        for (size_t idx : workIndices)
+        {
+            auto& item = _replaceListData[idx];
+
+            // Limit Handling
+            int slotIndex = static_cast<int>(idx);
+            if (slotIndex >= maxListSlots) slotIndex = maxListSlots - 1;
+
+            COLORREF c = ResultDock::generateColorFromText(item.findText, isDark);
+            dock.defineSlotColor(slotIndex, c);
+
+            std::wstring sanitizedPattern = this->sanitizeSearchPattern(item.findText);
+            context.findText = convertAndExtendW(item.findText, item.extended);
+            context.searchFlags = buildSearchFlags(item.wholeWord, item.matchCase, item.regex,
+                /*dotMatchesNL=*/false, /*isReplaceAll=*/false);
+            sciSend(SCI_SETSEARCHFLAGS, context.searchFlags);
+
+            std::vector<ResultDock::RawHit> rawHits;
+            LRESULT pos = scanStart;
+            while (true) {
+                SearchResult r = performSearchForward(context, pos);
+                if (r.pos < 0) break;
+                pos = advanceAfterMatch(r);
+
+                ResultDock::RawHit h{ static_cast<Sci_Position>(r.pos), static_cast<Sci_Position>(r.length),
+                    static_cast<int>(sciSend(SCI_LINEFROMPOSITION, r.pos, 0)) };
+                this->trimHitToFirstLine(sciSend, h, context.searchFlags);
+                rawHits.push_back(h);
+            }
+
+            const int hitCnt = static_cast<int>(rawHits.size());
+            item.findCount = hitCnt;
+            updateCountColumns(idx, hitCnt);
+
+            if (hitCnt > 0) {
+                auto& agg = fileMap[utf8FilePath];
+                agg.wPath = wFilePath;
+                agg.hitCount += hitCnt;
+                agg.crits.push_back({ sanitizedPattern, std::make_shared<const std::wstring>(item.findText),
+                    context.searchFlags, slotIndex, std::move(rawHits) });
+                totalHits += hitCnt;
+            }
+        }
+        refreshUIListView();
+    }
+    else {
+        // Single Mode
+        std::wstring findW = getTextFromDialogItem(_hSelf, IDC_FIND_EDIT);
+        std::wstring headerPattern = this->sanitizeSearchPattern(findW);
+
+        const bool isDark = ResultDock::contentTheme().dark;
+        COLORREF c = isDark ? MARKER_COLOR_DARK : MARKER_COLOR_LIGHT;
+        dock.defineSlotColor(0, c);
+
+        context.findText = convertAndExtendW(findW, IsDlgButtonChecked(_hSelf, IDC_EXTENDED_RADIO) == BST_CHECKED);
+        context.searchFlags = buildSearchFlags(
+            IsDlgButtonChecked(_hSelf, IDC_WHOLE_WORD_CHECKBOX) == BST_CHECKED,
+            IsDlgButtonChecked(_hSelf, IDC_MATCH_CASE_CHECKBOX) == BST_CHECKED,
+            IsDlgButtonChecked(_hSelf, IDC_REGEX_RADIO) == BST_CHECKED,
+            /*dotMatchesNL=*/false, /*isReplaceAll=*/false);
+        sciSend(SCI_SETSEARCHFLAGS, context.searchFlags);
+
+        std::vector<ResultDock::RawHit> rawHits;
+        LRESULT pos = scanStart;
+        while (true) {
+            SearchResult r = performSearchForward(context, pos);
+            if (r.pos < 0) break;
+            pos = advanceAfterMatch(r);
+
+            ResultDock::RawHit h{ static_cast<Sci_Position>(r.pos), static_cast<Sci_Position>(r.length),
+                static_cast<int>(sciSend(SCI_LINEFROMPOSITION, r.pos, 0)) };
+            this->trimHitToFirstLine(sciSend, h, context.searchFlags);
+            rawHits.push_back(h);
+        }
+
+        if (!rawHits.empty()) {
+            auto& agg = fileMap[utf8FilePath];
+            agg.wPath = wFilePath;
+            agg.hitCount = static_cast<int>(rawHits.size());
+            agg.crits.push_back({ headerPattern, std::make_shared<const std::wstring>(findW),
+                context.searchFlags, 0, std::move(rawHits) });
+            totalHits += agg.hitCount;
+        }
+    }
+
+    const size_t fileCount = fileMap.size();
+    // Placeholder counts only: closeSearchBlock() patches the real values in
+    // by replacing the last two digit runs of the header. A pre-formatted
+    // "1.500" is two digit runs, so passing final numbers here would corrupt
+    // the header ("1.1.500"). Same contract as the other two search paths.
+    const std::wstring header = _useListEnabled
+        ? LM.get(L"dock_list_header", { L"0", L"0" })
+        : LM.get(L"dock_single_header", { this->sanitizeSearchPattern(getTextFromDialogItem(_hSelf, IDC_FIND_EDIT)), L"0", L"0" });
+
+    // NOW show the dock (after search is complete, like Notepad++ does)
+    dock.ensureCreatedAndVisible(g_nppData);
+    if (ResultDock::purgeEnabled()) dock.clear();
+
+    dock.startSearchBlock(header, _useListEnabled ? _groupResultsEnabled : false, false);
+    if (fileCount > 0) dock.appendFileBlock(fileMap, sciSend);
+    dock.closeSearchBlock(totalHits, static_cast<int>(fileCount));
+
+    std::wstring msg = (totalHits == 0) ? LM.get(L"status_no_matches_found") : LM.get(L"status_occurrences_found", { StringUtils::formatNumber(totalHits) });
+    if (skippedDuplicates > 0) msg += LM.get(L"status_duplicates_skipped", { std::to_wstring(skippedDuplicates) });
+    showStatusMessage(msg, (totalHits == 0) ? MessageStatus::Error : MessageStatus::Success);
+}
+
+void MultiReplace::handleFindAllInDocsButton()
+{
+    if (!validateDelimiterData()) return;
+
+    // Close open autocomplete/calltip windows to avoid artifacts during search
+    ::SendMessage(_hScintilla, SCI_AUTOCCANCEL, 0, 0);
+    ::SendMessage(_hScintilla, SCI_CALLTIPCANCEL, 0, 0);
+
+    if (!_useListEnabled) {
+        std::wstring findW = getTextFromDialogItem(_hSelf, IDC_FIND_EDIT);
+        addStringToComboBoxHistory(GetDlgItem(_hSelf, IDC_FIND_EDIT), findW);
+    }
+    else {
+        // Bail out before touching the dock / iterating documents
+        // when the list has nothing to run.
+        if (_replaceListData.empty()) {
+            showStatusMessage(LM.get(L"status_add_values_or_uncheck"), MessageStatus::Error);
+            return;
+        }
+        if (!hasAnySelectedEntry()) {
+            showStatusMessage(LM.get(L"status_no_entries_selected"), MessageStatus::Error);
+            return;
+        }
+    }
+
+    const DocScope::Plan scope = planOpenDocsRun();
+    if (scope.tabs.empty()) {
+        MessageBox(_hSelf, LM.getW(L"msgbox_no_docs"), LM.getW(L"msgbox_title_confirm"), MB_OK);
+        return;
+    }
+
+    ResultDock& dock = ResultDock::instance();
+    dock.ensureCreated(g_nppData);
+
+    int totalHits = 0;
+    size_t skippedDuplicates = 0;
+    std::unordered_set<std::string> uniqueFiles;
+    if (_useListEnabled) resetCountColumns();
+    std::vector<int> listHitTotals(_useListEnabled ? _replaceListData.size() : 0, 0);
+
+    std::vector<size_t> workIndices;
+    if (_useListEnabled) {
+        UniqueEnabledItems uniqueItems = getIndicesOfUniqueEnabledItems(true);
+        workIndices = std::move(uniqueItems.indices);
+        skippedDuplicates = uniqueItems.skippedDuplicates;
+    }
+
+    int maxListSlots = calcMaxListSlots();
+    const bool isDark = ResultDock::contentTheme().dark;
+
+    if (_useListEnabled) {
+
+        // Define Colors Loop (using clean list)
+        for (size_t idx : workIndices) {
+            int slot = static_cast<int>(idx);
+            if (slot >= maxListSlots) slot = maxListSlots - 1;
+            COLORREF c = ResultDock::generateColorFromText(_replaceListData[idx].findText, isDark);
+            dock.defineSlotColor(slot, c);
+        }
+    }
+    else {
+        std::wstring findW = getTextFromDialogItem(_hSelf, IDC_FIND_EDIT);
+        COLORREF c = isDark ? MARKER_COLOR_DARK : MARKER_COLOR_LIGHT;
+        dock.defineSlotColor(0, c);
+    }
+
+    std::wstring placeholder = _useListEnabled
+        ? LM.get(L"dock_list_header", { L"0", L"0" })
+        : LM.get(L"dock_single_header", { sanitizeSearchPattern(getTextFromDialogItem(_hSelf, IDC_FIND_EDIT)), L"0", L"0" });
+
+    dock.startSearchBlock(placeholder, _useListEnabled ? _groupResultsEnabled : false, false);
+
+    const bool columnMode = (IsDlgButtonChecked(_hSelf, IDC_COLUMN_MODE_RADIO) == BST_CHECKED);
+
+    auto processCurrentBuffer = [&](int view) -> bool {
+        bindToView(view);   // rebind _hScintilla to the activated view
+        if (columnMode && !loadDelimitersForScan()) return false;   // own delimiters per document
+        auto sciSend = [this](UINT m, WPARAM w = 0, LPARAM l = 0)->LRESULT { return send(m, w, l); };  // Direct-Function
+
+        wchar_t wBuf[MAX_PATH] = {};
+        ::SendMessage(g_nppData._nppHandle, NPPM_GETFULLCURRENTPATH, MAX_PATH, reinterpret_cast<LPARAM>(wBuf));
+        std::wstring wPath = *wBuf ? wBuf : L"<untitled>";
+        std::string  u8Path = Encoding::wstringToUTF8(wPath);
+
+        const bool selMode = (IsDlgButtonChecked(_hSelf, IDC_SELECTION_RADIO) == BST_CHECKED);
+        SelectionInfo sel = getSelectionInfo(false);
+        if (selMode && sel.length == 0) return true;
+        Sci_Position scanStart = selMode ? sel.startPos : 0;
+
+        ResultDock::FileMap fileMap;
+        int hitsInFile = 0;
+
+        auto collect = [&](size_t critIdx, const std::wstring& patt, SearchContext& ctx) {
+            std::vector<ResultDock::RawHit> raw;
+            LRESULT pos = scanStart;
+            while (true) {
+                SearchResult r = performSearchForward(ctx, pos);
+                if (r.pos < 0) break;
+                pos = advanceAfterMatch(r);
+
+                ResultDock::RawHit h{ static_cast<Sci_Position>(r.pos), static_cast<Sci_Position>(r.length),
+                    static_cast<int>(sciSend(SCI_LINEFROMPOSITION, r.pos, 0)) };
+                this->trimHitToFirstLine(sciSend, h, ctx.searchFlags);
+                raw.push_back(h);
+            }
+            const int hitCnt = static_cast<int>(raw.size());
+            if (_useListEnabled && critIdx < listHitTotals.size())
+                listHitTotals[critIdx] += hitCnt;
+            if (hitCnt == 0) return;
+
+            int slot = 0;
+            if (_useListEnabled) {
+                slot = static_cast<int>(critIdx);
+                if (slot >= maxListSlots) slot = maxListSlots - 1;
+            }
+            auto& agg = fileMap[u8Path];
+            agg.wPath = wPath;
+            agg.hitCount += hitCnt;
+            agg.crits.push_back({ sanitizeSearchPattern(patt), std::make_shared<const std::wstring>(patt),
+                ctx.searchFlags, slot, std::move(raw) });
+            hitsInFile += hitCnt;
+            };
+        // collect() expects the raw find text; labels are sanitized inside.
+
+        if (_useListEnabled) {
+            // Optimized: Re-use clean vector
+            for (size_t idx : workIndices) {
+                const auto& it = _replaceListData[idx];
+                SearchContext ctx;
+                ctx.docLength = sciSend(SCI_GETLENGTH);
+                ctx.isColumnMode = columnMode; ctx.isSelectionMode = selMode;
+                ctx.findText = convertAndExtendW(it.findText, it.extended);
+                ctx.searchFlags = buildSearchFlags(it.wholeWord, it.matchCase, it.regex,
+                    /*dotMatchesNL=*/false, /*isReplaceAll=*/false);
+                sciSend(SCI_SETSEARCHFLAGS, ctx.searchFlags);
+                collect(idx, it.findText, ctx);
+            }
+        }
+        else {
+            // Single Mode
+            std::wstring findW = getTextFromDialogItem(_hSelf, IDC_FIND_EDIT);
+            if (!findW.empty()) {
+                SearchContext ctx;
+                ctx.docLength = sciSend(SCI_GETLENGTH);
+                ctx.isColumnMode = columnMode; ctx.isSelectionMode = selMode;
+                ctx.findText = convertAndExtendW(findW, IsDlgButtonChecked(_hSelf, IDC_EXTENDED_RADIO) == BST_CHECKED);
+                ctx.searchFlags = buildSearchFlags(
+                    IsDlgButtonChecked(_hSelf, IDC_WHOLE_WORD_CHECKBOX) == BST_CHECKED,
+                    IsDlgButtonChecked(_hSelf, IDC_MATCH_CASE_CHECKBOX) == BST_CHECKED,
+                    IsDlgButtonChecked(_hSelf, IDC_REGEX_RADIO) == BST_CHECKED,
+                    /*dotMatchesNL=*/false, /*isReplaceAll=*/false);
+                sciSend(SCI_SETSEARCHFLAGS, ctx.searchFlags);
+                collect(0, findW, ctx);
+            }
+        }
+
+        if (hitsInFile > 0) {
+            dock.appendFileBlock(fileMap, sciSend);
+            totalHits += hitsInFile;
+            uniqueFiles.insert(u8Path);
+        }
+        return true;
+        };
+
+    // The run switches tabs itself: the editor returns to its documents on exit
+    DocCycleGuard cycle;
+
+    // Header transparency, mirroring the Files path: how many open docs
+    // were searched and how many the scope excluded. "Skip binary
+    // files" deliberately does NOT apply here - open docs are a hand-picked
+    // set, and native N++ searches all of them too. A doc cloned into both
+    // views counts once per view ("searched" means searched).
+    size_t docsSearched = 0;
+    for (const DocScope::Tab& tab : scope.tabs) {
+        ::SendMessage(g_nppData._nppHandle, NPPM_ACTIVATEDOC, tab.view, tab.index);
+        if (!processCurrentBuffer(tab.view)) break;
+        ++docsSearched;
+    }
+    discardDelimiterSnapshot();
+    cycle.restore();
+
+    if (_useListEnabled) {
+        for (size_t i = 0; i < listHitTotals.size(); ++i) {
+            if (!_replaceListData[i].isEnabled || _replaceListData[i].findText.empty()) continue;
+            updateCountColumns(i, listHitTotals[i]);
+        }
+        refreshUIListView();
+    }
+
+    // NOW show the dock (after search is complete, like Notepad++ does)
+    dock.ensureCreatedAndVisible(g_nppData);
+    if (ResultDock::purgeEnabled()) dock.clear();
+
+    {
+        // " [7 document(s) searched]" / " [3 document(s) searched, 4 excluded by filter]"
+        std::wstring filterClause;
+        if (scope.excluded() > 0)
+            filterClause = LM.get(L"dock_docs_filtered", { StringUtils::formatNumber(scope.excluded()) });
+        dock.closeSearchBlock(totalHits, static_cast<int>(uniqueFiles.size()),
+            LM.get(L"dock_docs_scan_suffix", { StringUtils::formatNumber(docsSearched), filterClause }));
+    }
+
+    std::wstring msg = (totalHits == 0) ? LM.get(L"status_no_matches_found") : LM.get(L"status_occurrences_found", { StringUtils::formatNumber(totalHits) });
+    if (skippedDuplicates > 0) msg += LM.get(L"status_duplicates_skipped", { std::to_wstring(skippedDuplicates) });
+    showStatusMessage(msg, (totalHits == 0) ? MessageStatus::Error : MessageStatus::Success);
+}
+
+void MultiReplace::handleFindInFiles() {
+    // Close open autocomplete/calltip windows to avoid artifacts during search
+    ::SendMessage(_hScintilla, SCI_AUTOCCANCEL, 0, 0);
+    ::SendMessage(_hScintilla, SCI_CALLTIPCANCEL, 0, 0);
+
+    HiddenSciGuard guard;
+    if (!guard.create()) {
+        showStatusMessage(LM.get(L"status_error_hidden_buffer"), MessageStatus::Error);
+        return;
+    }
+
+    auto wDir = getTextFromDialogItem(_hSelf, IDC_DIR_EDIT);
+    auto wFilter = getTextFromDialogItem(_hSelf, IDC_FILTER_EDIT);
+    const bool recurse = (IsDlgButtonChecked(_hSelf, IDC_SUBFOLDERS_CHECKBOX) == BST_CHECKED);
+    const bool hide = (IsDlgButtonChecked(_hSelf, IDC_HIDDENFILES_CHECKBOX) == BST_CHECKED);
+    if (wFilter.empty()) { wFilter = L"*.*"; SetDlgItemTextW(_hSelf, IDC_FILTER_EDIT, wFilter.c_str()); }
+    addStringToComboBoxHistory(GetDlgItem(_hSelf, IDC_FILTER_EDIT), wFilter);
+    addStringToComboBoxHistory(GetDlgItem(_hSelf, IDC_DIR_EDIT), wDir);
+    if (!_useListEnabled) {
+        std::wstring findW = getTextFromDialogItem(_hSelf, IDC_FIND_EDIT);
+        addStringToComboBoxHistory(GetDlgItem(_hSelf, IDC_FIND_EDIT), findW);
+    }
+    else {
+        // Fail fast before scanning the directory: avoids a pointless
+        // file enumeration when nothing in the list can actually run.
+        if (_replaceListData.empty()) {
+            showStatusMessage(LM.get(L"status_add_values_or_uncheck"), MessageStatus::Error);
+            return;
+        }
+        if (!hasAnySelectedEntry()) {
+            showStatusMessage(LM.get(L"status_no_entries_selected"), MessageStatus::Error);
+            return;
+        }
+    }
+    // validate directory (non-throwing: a drive that is not ready or an unknown share must not escape)
+    std::error_code ec;
+    if (wDir.empty() || !std::filesystem::is_directory(wDir, ec)) {
+        showStatusMessage(LM.get(L"status_error_invalid_directory"), MessageStatus::Error);
+        return;
+    }
+    if (!validateDelimiterData()) return;
+    guard.parseFilter(wFilter);
+    guard.setFileSizeLimitEnabled(_limitFileSizeEnabled);
+    guard.setMaxFileSizeMB(_maxFileSizeMB);
+    guard.setSkipBinaryEnabled(_skipBinaryFilesEnabled);
+
+    // Panel frozen from here on: the file discovery can run long and must stay cancelable
+    BatchUIGuard uiGuard(this, _hSelf);
+    _isCancelRequested = false;
+    std::vector<std::filesystem::path> files;
+    if (!collectScanFiles(wDir, recurse, hide, guard, files)) return;
+
+    if (files.empty()) {
+        MessageBox(_hSelf, LM.getW(L"msgbox_no_files"), LM.getW(L"msgbox_title_confirm"), MB_OK);
+        return;
+    }
+
+    // "Search open documents instead of files on disk": files open in N++
+    // are searched through their live document (N++ parity, incl. unsaved
+    // changes). Doc pointers are AddRef'd so a tab close mid-scan is safe.
+    std::unordered_map<std::wstring, OpenScanDoc> openDocs;
+    if (_searchOpenDocsEnabled)
+        openDocs = collectOpenScanDocs(files, OpenDocProbe::DocPtr);
+    struct DocPtrReleaser {
+        HiddenSciGuard& _g;
+        const std::unordered_map<std::wstring, OpenScanDoc>& _m;
+        ~DocPtrReleaser() {
+            if (!::IsWindow(_g._hSci)) return;   // destroyed with Notepad++ on exit, and the documents with it
+            for (const auto& kv : _m)
+                if (kv.second.docPtr) _g._fn(_g._pData, SCI_RELEASEDOCUMENT, 0, kv.second.docPtr);
+        }
+    } docPtrReleaser{ guard, openDocs };
+
+    ResultDock& dock = ResultDock::instance();
+    dock.ensureCreated(g_nppData);
+
+    int totalHits = 0;
+    size_t skippedDuplicates = 0;
+    std::unordered_set<std::string> uniqueFiles;
+    if (_useListEnabled) resetCountColumns();
+    std::vector<int> listHitTotals(_useListEnabled ? _replaceListData.size() : 0, 0);
+
+    std::vector<size_t> workIndices;
+    if (_useListEnabled) {
+        UniqueEnabledItems uniqueItems = getIndicesOfUniqueEnabledItems(true);
+        workIndices = std::move(uniqueItems.indices);
+        skippedDuplicates = uniqueItems.skippedDuplicates;
+    }
+
+    int maxListSlots = calcMaxListSlots();
+    const bool isDark = ResultDock::contentTheme().dark;
+
+    // The search is read once; per file only a pattern's bytes can change, with the codepage
+    struct FilePattern {
+        size_t critIdx;
+        int colorIndex;
+        std::wstring findW;
+        std::wstring label;      // for the dock
+        bool extended;
+        int searchFlags;
+        int codepage = -1;       // of bytes, converted again for a document with another codepage
+        std::string bytes{};
+        bool possible = true;    // may match in the current file (LiteralPrefilter)
+        std::shared_ptr<const std::wstring> findShared{};   // for the dock, shared by all hits
+    };
+    std::vector<FilePattern> patterns;
+    std::wstring singleLabel;
+    auto patternBytes = [this](FilePattern& pattern, UINT codepage) -> const std::string& {
+        if (pattern.codepage != static_cast<int>(codepage)) {
+            pattern.bytes = convertAndExtendW(pattern.findW, pattern.extended, codepage);
+            pattern.codepage = static_cast<int>(codepage);
+        }
+        return pattern.bytes;
+    };
+
+    if (_useListEnabled) {
+        for (size_t idx : workIndices) {
+            const ReplaceItemData& item = _replaceListData[idx];
+            const int slot = (std::min)(static_cast<int>(idx), maxListSlots - 1);
+            dock.defineSlotColor(slot, ResultDock::generateColorFromText(item.findText, isDark));
+            patterns.push_back({ idx, slot, item.findText, sanitizeSearchPattern(item.findText), item.extended,
+                buildSearchFlags(item.wholeWord, item.matchCase, item.regex, /*dotMatchesNL=*/false, /*isReplaceAll=*/false) });
+            patterns.back().findShared = std::make_shared<const std::wstring>(item.findText);
+        }
+    }
+    else {
+        dock.defineSlotColor(0, isDark ? MARKER_COLOR_DARK : MARKER_COLOR_LIGHT);
+        const ReplaceItemData item = buildItemDataFromDialogFields();
+        singleLabel = sanitizeSearchPattern(item.findText);
+        if (!item.findText.empty()) {
+            patterns.push_back({ 0, 0, item.findText, singleLabel, item.extended,
+                buildSearchFlags(item.wholeWord, item.matchCase, item.regex, /*dotMatchesNL=*/false, /*isReplaceAll=*/false) });
+            patterns.back().findShared = std::make_shared<const std::wstring>(item.findText);
+        }
+    }
+    const bool columnMode = (IsDlgButtonChecked(_hSelf, IDC_COLUMN_MODE_RADIO) == BST_CHECKED);
+
+    // Open documents are searched live; the files on disk can be loaded ahead on worker threads
+    auto liveDoc = [&openDocs](const std::filesystem::path& fp) -> const OpenScanDoc* {
+        if (openDocs.empty()) return nullptr;
+        const auto od = openDocs.find(openDocPathKey(fp.wstring()));
+        return (od != openDocs.end() && od->second.docPtr) ? &od->second : nullptr;
+    };
+    std::unique_ptr<FileLoadPool> pool;
+    if (const unsigned workers = FileLoadPool::workersFor(_loadThreads, wDir)) {
+        std::vector<std::filesystem::path> onDisk;
+        for (const auto& fp : files)
+            if (!liveDoc(fp)) onDisk.push_back(fp);
+        std::vector<FileLoadPool::Pattern> prefilter;
+        for (FilePattern& pattern : patterns) {
+            FileLoadPool::Pattern bytes;
+            bytes.ansi = patternBytes(pattern, 0);
+            bytes.utf8 = patternBytes(pattern, SC_CP_UTF8);
+            bytes.searchFlags = pattern.searchFlags;
+            prefilter.push_back(std::move(bytes));
+        }
+        pool = startLoadPool(std::move(onDisk), guard.loadOptions(), std::move(prefilter), workers);
+    }
+
+    std::wstring placeholder = _useListEnabled
+        ? LM.get(L"dock_list_header", { L"0", L"0" })
+        : LM.get(L"dock_single_header", { singleLabel, L"0", L"0" });
+
+    dock.startSearchBlock(placeholder, _useListEnabled ? _groupResultsEnabled : false, false);
+
+    int idx = 0;
+    const int total = static_cast<int>(files.size());
+    showStatusMessage(LM.get(L"status_scan_progress", { L"0" }), MessageStatus::Info);
+    ScanStatusThrottle progress;
+    ScanMessagePump pump;
+
+    bool aborted = false;
+    std::string content;   // file after file loads into the same string
+    FileLoadPool::File loaded;
+    auto stopRequested = [this] { return _isShuttingDown || _isCancelRequested; };
+    const std::function<LRESULT(UINT, WPARAM, LPARAM)> sciFn = [this](UINT m, WPARAM w, LPARAM l)->LRESULT { return send(m, w, l); };
+
+    for (const auto& fp : files) {
+        pump.run();
+        if (_isShuttingDown || _isCancelRequested) { aborted = true; break; }
+
+        ++idx;
+        if (progress.due())
+            showScanProgress(idx, total, fp.wstring());
+
+        const OpenScanDoc* openDoc = liveDoc(fp);
+        const bool ahead = pool && !openDoc;
+
+        Encoding::EncodingInfo enc;
+        HiddenSciGuard::LoadKind loadKind = HiddenSciGuard::LoadKind::Text;
+        if (ahead) {
+            if (!takeLoaded(*pool, loaded, pump, stopRequested)) { --idx; aborted = true; break; }   // canceled before the file arrived
+            if (loaded.result.skip != HiddenSciGuard::SkipReason::None) { guard.noteSkip(loaded.result.skip); continue; }
+            enc = loaded.result.enc;
+            loadKind = loaded.result.kind;
+            if (loaded.handOver) {
+                content.swap(loaded.text);
+                pool->recycle(std::move(loaded.text));
+            }
+        }
+        else if (!openDoc && guard.loadTextFile(fp, content, enc, loadKind) != HiddenSciGuard::SkipReason::None) continue;
+
+        // A file on disk goes into Scintilla only if one of the patterns can match in it
+        const int fileCodepage = openDoc ? 0 : FileLoad::codepageFor(loadKind, enc);
+        bool anyPossible = false;
+        LiteralPrefilter prefilter(content);
+        for (size_t i = 0; i < patterns.size(); ++i) {
+            FilePattern& pattern = patterns[i];
+            pattern.possible = ahead ? (i < loaded.mayMatch.size() && loaded.mayMatch[i])
+                : (openDoc || prefilter.mayMatch(patternBytes(pattern, static_cast<UINT>(fileCodepage)), pattern.searchFlags));
+            anyPossible = anyPossible || pattern.possible;
+        }
+        if (!anyPossible) continue;
+
+        SciBindingGuard bind(this, guard);
+        HiddenSciGuard::AttachedDoc attached;
+        if (openDoc) {
+            // Live document instead of disk content. It brings its own text
+            // and codepage; no document-mutating call may run while attached.
+            attached.attach(guard, openDoc->docPtr);
+            const size_t maxBytes = guard.getEffectiveMaxFileSize();
+            if (maxBytes > 0 && static_cast<size_t>(send(SCI_GETLENGTH, 0, 0)) > maxBytes) {
+                guard.noteSkip(HiddenSciGuard::SkipReason::TooLarge);
+                continue;
+            }
+        }
+        else if (!guard.setText(content, fileCodepage)) {
+            guard.noteSkip(HiddenSciGuard::SkipReason::TooLarge); continue;
+        }
+
+        if (columnMode && !loadDelimitersForScan()) { aborted = true; break; }
+
+        const std::wstring wPath = fp.wstring();
+        const std::string  u8Path = Encoding::wstringToUTF8(wPath);
+        const LRESULT docLength = send(SCI_GETLENGTH);
+        const UINT codepage = getCurrentDocCodePage();
+
+        ResultDock::FileMap fileMap;
+        int hitsInFile = 0;
+
+        auto collect = [&](const FilePattern& pattern, SearchContext& ctx) {
+            std::vector<ResultDock::RawHit> raw;
+            LRESULT pos = 0;
+            while (true) {
+                SearchResult r = performSearchForward(ctx, pos);
+                if (r.pos < 0) break;
+                pos = advanceAfterMatch(r);
+                ResultDock::RawHit h{ static_cast<Sci_Position>(r.pos), static_cast<Sci_Position>(r.length),
+                    static_cast<int>(send(SCI_LINEFROMPOSITION, r.pos, 0)) };
+                this->trimHitToFirstLine(sciFn, h, ctx.searchFlags);
+                raw.push_back(h);
+            }
+            const int n = static_cast<int>(raw.size());
+            if (n == 0) return;
+            auto& agg = fileMap[u8Path];
+            agg.wPath = wPath;
+            agg.hitCount += n;
+            agg.crits.push_back({ pattern.label, pattern.findShared, pattern.searchFlags, pattern.colorIndex, std::move(raw) });
+            hitsInFile += n;
+            totalHits += n;
+            if (_useListEnabled && pattern.critIdx < listHitTotals.size()) listHitTotals[pattern.critIdx] += n;
+            };
+
+        for (FilePattern& pattern : patterns) {
+            if (!pattern.possible) continue;
+            SearchContext ctx{};
+            ctx.docLength = docLength; ctx.isColumnMode = columnMode; ctx.isSelectionMode = false;
+            ctx.findText = patternBytes(pattern, codepage);
+            ctx.searchFlags = pattern.searchFlags;
+            send(SCI_SETSEARCHFLAGS, ctx.searchFlags, 0);
+            collect(pattern, ctx);
+        }
+
+        if (hitsInFile > 0) {
+            auto sciSend = [this](UINT m, WPARAM w = 0, LPARAM l = 0)->LRESULT { return send(m, w, l); };
+
+            // For Find in Files we skip eager tracking-indicator placement
+            // (both for unopened and already-open files) to avoid tab
+            // flicker. Placement happens lazily on navigation; position
+            // may drift if the file is edited first - same as built-in N++.
+            dock.appendFileBlock(fileMap, sciSend);
+            uniqueFiles.insert(u8Path);
+        }
+    }
+    pool.reset();   // a canceled run stops its workers here
+    if (_isShuttingDown) return;   // Notepad++ is closing: its views may already be gone
+
+    // NOW show the dock (after search is complete, like Notepad++ does)
+    dock.ensureCreatedAndVisible(g_nppData);
+    if (ResultDock::purgeEnabled()) dock.clear();
+
+    discardDelimiterSnapshot();
+
+    // Report what was actually searched: files the loop reached (idx falls short
+    // of files.size() when canceled), minus everything the guard skipped.
+    const size_t reachedFiles = static_cast<size_t>((std::max)(idx, 0));
+    const size_t skippedFiles = guard.getSkippedTotalCount();
+    const size_t searchedFiles = (reachedFiles > skippedFiles) ? (reachedFiles - skippedFiles) : 0;
+
+    dock.closeSearchBlock(totalHits, static_cast<int>(uniqueFiles.size()), buildScanSuffix(guard, searchedFiles));
+
+    if (_useListEnabled) {
+        for (size_t i = 0; i < listHitTotals.size(); ++i) {
+            if (!_replaceListData[i].isEnabled || _replaceListData[i].findText.empty()) continue;
+            updateCountColumns(i, listHitTotals[i]);
+        }
+        refreshUIListView();
+    }
+    const bool wasCanceled = (_isCancelRequested || aborted);
+    const std::wstring canceledSuffix = wasCanceled ? (L" - " + LM.get(L"status_canceled")) : L"";
+    std::wstring msg = (totalHits == 0) ? LM.get(L"status_no_matches_found") : LM.get(L"status_occurrences_found", { StringUtils::formatNumber(totalHits) });
+    if (skippedDuplicates > 0) msg += LM.get(L"status_duplicates_skipped", { std::to_wstring(skippedDuplicates) });
+    MessageStatus ms = wasCanceled ? MessageStatus::Info : (totalHits == 0 ? MessageStatus::Error : MessageStatus::Success);
+
+    showStatusMessage(msg + canceledSuffix, ms);
+    _isCancelRequested = false;
+}
+#pragma endregion
+
+#pragma region Find
+
+void MultiReplace::handleFindNextButton() {
+
+    if (!validateDelimiterData()) {
+        return;
+    }
+
+    // Safety: Selection mode with no selection and no stored scope -> do nothing.
+    // hasAnyNonEmptySelection() is rectangular-safe.
+    if (IsDlgButtonChecked(_hSelf, IDC_SELECTION_RADIO) == BST_CHECKED) {
+        if (!hasAnyNonEmptySelection() && !hasSelectionScope()) {
+            showStatusMessage(LM.get(L"status_no_selection"), MessageStatus::Error, true);
+            return;
+        }
+    }
+
+    updateSelectionScope();
+
+    // Selection mode requires valid scope
+    if (IsDlgButtonChecked(_hSelf, IDC_SELECTION_RADIO) == BST_CHECKED && _selectionScope.empty()) {
+        showStatusMessage(LM.get(L"status_select_area_first"), MessageStatus::Error, true);
+        return;
+    }
+
+    size_t matchIndex = std::numeric_limits<size_t>::max();
+    bool wrapAroundEnabled = (IsDlgButtonChecked(_hSelf, IDC_WRAP_AROUND_CHECKBOX) == BST_CHECKED);
+    SelectionInfo selection = getSelectionInfo(false);
+
+    // Determine the starting search position for forward search
+    Sci_Position searchPos;
+    if (IsDlgButtonChecked(_hSelf, IDC_SELECTION_RADIO) == BST_CHECKED && selection.length > 0) {
+        bool isFollowUpSearch = (static_cast<LRESULT>(selection.startPos) == _lastFindResult.start &&
+            static_cast<LRESULT>(selection.endPos) == _lastFindResult.end);
+        // Follow-up search: start AFTER last find. New selection: start at BEGINNING.
+        searchPos = isFollowUpSearch ? selection.endPos : selection.startPos;
+    }
+    else {
+        // The search continues behind selected text
+        searchPos = getCurrentSelectionInfo().endPos;
+    }
+
+    // Initialize SearchContext
+    SearchContext context;
+    context.docLength = send(SCI_GETLENGTH, 0, 0);
+    context.isColumnMode = (IsDlgButtonChecked(_hSelf, IDC_COLUMN_MODE_RADIO) == BST_CHECKED);
+    context.isSelectionMode = (IsDlgButtonChecked(_hSelf, IDC_SELECTION_RADIO) == BST_CHECKED);
+    context.useStoredSelections = context.isSelectionMode;
+    context.retrieveFoundText = true;
+    context.highlightMatch = true;
+
+    if (_useListEnabled) {
+        if (_replaceListData.empty()) {
+            showStatusMessage(LM.get(L"status_add_values_or_uncheck"), MessageStatus::Error);
+            return;
+        }
+        if (!hasAnySelectedEntry()) {
+            showStatusMessage(LM.get(L"status_no_entries_selected"), MessageStatus::Error);
+            return;
+        }
+
+        // The next hit of the list, with the complete SearchContext
+        SearchResult result = walkListHits(true, searchPos, false, false, matchIndex, context);
+        if (result.pos < 0 && wrapAroundEnabled) {
+            result = walkListHits(true, 0, false, true, matchIndex, context);
+            if (result.pos >= 0) {
+                updateCountColumns(matchIndex, 1);
+                refreshUIListView();
+                selectListItem(matchIndex);
+                showStatusMessage(LM.get(L"status_wrapped_to_first") + getSelectionScopeSuffix(), MessageStatus::Success);
+                return;
+            }
+        }
+        if (result.pos >= 0) {
+            showStatusMessage(L"", MessageStatus::Success);
+            updateCountColumns(matchIndex, 1);
+            refreshUIListView();
+            selectListItem(matchIndex);
+        }
+        else {
+            showStatusMessage(LM.get(L"status_no_matches_found"), MessageStatus::Error, true);
+        }
+    }
+    else {
+        // Read search text and check search options
+        std::wstring findText = getTextFromDialogItem(_hSelf, IDC_FIND_EDIT);
+        addStringToComboBoxHistory(GetDlgItem(_hSelf, IDC_FIND_EDIT), findText);
+
+        // Determine if extended mode is active
+        bool isExtended = (IsDlgButtonChecked(_hSelf, IDC_EXTENDED_RADIO) == BST_CHECKED);
+        context.findText = convertAndExtendW(findText, isExtended);
+
+        // Set search flags
+        context.searchFlags = buildSearchFlags(
+            IsDlgButtonChecked(_hSelf, IDC_WHOLE_WORD_CHECKBOX) == BST_CHECKED,
+            IsDlgButtonChecked(_hSelf, IDC_MATCH_CASE_CHECKBOX) == BST_CHECKED,
+            IsDlgButtonChecked(_hSelf, IDC_REGEX_RADIO) == BST_CHECKED,
+            /*dotMatchesNL=*/false, /*isReplaceAll=*/false);
+
+        // Set search flags before calling `performSearchForward`
+        send(SCI_SETSEARCHFLAGS, context.searchFlags);
+
+        // Perform forward search
+        SearchResult result = performSearchForward(context, searchPos);
+        if (result.pos < 0 && wrapAroundEnabled) {
+            result = performSearchForward(context, 0);
+            if (result.pos >= 0) {
+                showStatusMessage(LM.get(L"status_wrapped_to_first") + getSelectionScopeSuffix(), MessageStatus::Success);
+                return;
+            }
+        }
+        if (result.pos >= 0) {
+            showStatusMessage(L"", MessageStatus::Success);
+        }
+        else {
+            showStatusMessage(LM.get(L"status_no_matches_found_for", { findText }), MessageStatus::Error, true);
+        }
+    }
+}
+
+void MultiReplace::handleFindPrevButton() {
+
+    if (!validateDelimiterData()) {
+        return;
+    }
+
+    // Safety: Selection mode with no selection and no stored scope -> do nothing.
+    // hasAnyNonEmptySelection() is rectangular-safe.
+    if (IsDlgButtonChecked(_hSelf, IDC_SELECTION_RADIO) == BST_CHECKED) {
+        if (!hasAnyNonEmptySelection() && !hasSelectionScope()) {
+            showStatusMessage(LM.get(L"status_no_selection"), MessageStatus::Error, true);
+            return;
+        }
+    }
+
+    updateSelectionScope();
+
+    // Selection mode requires valid scope
+    if (IsDlgButtonChecked(_hSelf, IDC_SELECTION_RADIO) == BST_CHECKED && _selectionScope.empty()) {
+        showStatusMessage(LM.get(L"status_select_area_first"), MessageStatus::Error, true);
+        return;
+    }
+
+    bool wrapAroundEnabled = (IsDlgButtonChecked(_hSelf, IDC_WRAP_AROUND_CHECKBOX) == BST_CHECKED);
+
+    SelectionInfo selection = getSelectionInfo(true);
+    Sci_Position searchPos;
+    bool isNewSelection = false;
+
+    // Mirror of Find Next: a follow-up search in the Selection scope starts BEFORE the last find, a new
+    // selection at its END; otherwise before the current selection, so the marked hit is never found again
+    if (selection.length > 0 && (IsDlgButtonChecked(_hSelf, IDC_SELECTION_RADIO) == BST_CHECKED)) {
+        bool isFollowUpSearch = (static_cast<LRESULT>(selection.startPos) == _lastFindResult.start &&
+            static_cast<LRESULT>(selection.endPos) == _lastFindResult.end);
+        searchPos = isFollowUpSearch ? selection.startPos : selection.endPos;
+        isNewSelection = !isFollowUpSearch;
+    }
+    else {
+        searchPos = getCurrentSelectionInfo().startPos;
+    }
+
+    // Create a fully initialized `SearchContext`
+    SearchContext context;
+    context.docLength = send(SCI_GETLENGTH, 0, 0);
+    context.isColumnMode = (IsDlgButtonChecked(_hSelf, IDC_COLUMN_MODE_RADIO) == BST_CHECKED);
+    context.isSelectionMode = (IsDlgButtonChecked(_hSelf, IDC_SELECTION_RADIO) == BST_CHECKED);
+    context.useStoredSelections = context.isSelectionMode;
+    context.retrieveFoundText = true;
+    context.highlightMatch = true;
+    // An empty hit at the start is the current position itself, except at the end of a new selection
+    context.skipEmptyAt = isNewSelection ? -1 : searchPos;
+
+    if (_useListEnabled) {
+        size_t matchIndex = std::numeric_limits<size_t>::max();
+        if (_replaceListData.empty()) {
+            showStatusMessage(LM.get(L"status_add_values_or_uncheck"), MessageStatus::Error);
+            return;
+        }
+        if (!hasAnySelectedEntry()) {
+            showStatusMessage(LM.get(L"status_no_entries_selected"), MessageStatus::Error);
+            return;
+        }
+        SearchResult result = walkListHits(false, searchPos, context.skipEmptyAt < 0, false, matchIndex, context);
+        if (result.pos < 0 && wrapAroundEnabled) {
+            searchPos = send(SCI_GETLENGTH, 0, 0);
+            context.skipEmptyAt = -1;
+            result = walkListHits(false, searchPos, true, true, matchIndex, context);
+            if (result.pos >= 0) {
+                updateCountColumns(matchIndex, 1);
+                refreshUIListView();
+                selectListItem(matchIndex);
+                showStatusMessage(LM.get(L"status_wrapped_to_last") + getSelectionScopeSuffix(), MessageStatus::Success);
+                return;
+            }
+        }
+        if (result.pos >= 0) {
+            showStatusMessage(L"", MessageStatus::Success);
+            updateCountColumns(matchIndex, 1);
+            refreshUIListView();
+            selectListItem(matchIndex);
+        }
+        else {
+            showStatusMessage(LM.get(L"status_no_matches_found"), MessageStatus::Error, true);
+        }
+    }
+    else {
+        // Single mode: read input -> history -> flags -> search
+        std::wstring findText = getTextFromDialogItem(_hSelf, IDC_FIND_EDIT);
+        addStringToComboBoxHistory(GetDlgItem(_hSelf, IDC_FIND_EDIT), findText);
+
+        context.findText = convertAndExtendW(findText, IsDlgButtonChecked(_hSelf, IDC_EXTENDED_RADIO) == BST_CHECKED);
+        context.searchFlags = buildSearchFlags(
+            IsDlgButtonChecked(_hSelf, IDC_WHOLE_WORD_CHECKBOX) == BST_CHECKED,
+            IsDlgButtonChecked(_hSelf, IDC_MATCH_CASE_CHECKBOX) == BST_CHECKED,
+            IsDlgButtonChecked(_hSelf, IDC_REGEX_RADIO) == BST_CHECKED,
+            /*dotMatchesNL=*/false, /*isReplaceAll=*/false);
+
+        // Set search flags before calling 'performSearchBackward'
+        send(SCI_SETSEARCHFLAGS, context.searchFlags);
+
+        SearchResult result = performSearchBackward(context, searchPos);
+        if (result.pos < 0 && wrapAroundEnabled) {
+            searchPos = send(SCI_GETLENGTH, 0, 0);
+            context.skipEmptyAt = -1;
+            result = performSearchBackward(context, searchPos);
+            if (result.pos >= 0) {
+                showStatusMessage(LM.get(L"status_wrapped_to_last") + getSelectionScopeSuffix(), MessageStatus::Success);
+                return;
+            }
+        }
+        if (result.pos >= 0) {
+            showStatusMessage(L"", MessageStatus::Success);
+        }
+        else {
+            showStatusMessage(LM.get(L"status_no_matches_found_for", { findText }),
+                MessageStatus::Error, true);
+        }
+    }
+}
+
+// Forward-scan fallback: SCI_SEARCHINTARGET forces forward direction under
+// SCFIND_REGEXP, so we scan forward and keep the rightmost match, validating
+// each one against a re-search to the end of its region (selection range, column,
+// else the document) to reject greedy hits clipped at the start position.
+SearchResult MultiReplace::performRegexBackwardFallback(const SearchContext& context, SelectionRange range, LRESULT regionEnd)
+{
+    const LRESULT scanEnd = range.start;
+    const LRESULT checkEnd = (regionEnd >= 0) ? regionEnd : context.docLength;
+    LRESULT pos = range.end;
+    SearchResult lastMatch;
+
+    SearchContext probeCtx = context;
+    probeCtx.retrieveFoundText = false;
+    probeCtx.highlightMatch = false;
+
+    // The walk steps on its own, so the bridge must not hold back an empty hit as a continuation;
+    // it also looks at scanEnd itself, where only an empty hit can lie
+    send(SCI_SETSEARCHFLAGS, context.searchFlags | SCFIND_REGEXP_EMPTYMATCH_ALLOWATSTART);
+
+    while (pos <= scanEnd) {
+        SearchResult r = performSingleSearch(probeCtx, { pos, scanEnd });
+        if (r.pos < 0) break;
+
+        // Reject clipped greedy matches by comparing against the re-search to the region end.
+        SearchResult unclipped = performSingleSearch(probeCtx, { r.pos, checkEnd });
+        if (unclipped.pos != r.pos || unclipped.length != r.length) break;
+        if (unclipped.pos + unclipped.length > scanEnd) break;
+
+        lastMatch = r;
+
+        Sci_Position next = advanceAfterMatch(r);
+        if (next <= pos) next = pos + 1;
+        pos = next;
+    }
+    send(SCI_SETSEARCHFLAGS, context.searchFlags);
+
+    if (lastMatch.pos < 0) return lastMatch;
+
+    if (context.retrieveFoundText) {
+        send(SCI_SETTARGETRANGE, lastMatch.pos, lastMatch.pos + lastMatch.length);
+        const int codepage = (context.cachedCodepage >= 0)
+            ? context.cachedCodepage
+            : static_cast<int>(send(SCI_GETCODEPAGE));
+        const size_t bytesPerChar = (codepage == SC_CP_UTF8) ? 4u : 1u;
+        const size_t cap = static_cast<size_t>(lastMatch.length) * bytesPerChar + 1;
+        std::string buf(cap, '\0');
+        LRESULT textLength = send(SCI_GETTARGETTEXT, 0, reinterpret_cast<LPARAM>(buf.data()));
+        if (textLength < 0) textLength = 0;
+        if (static_cast<size_t>(textLength) >= cap) textLength = static_cast<LRESULT>(cap - 1);
+        buf.resize(static_cast<size_t>(textLength));
+        lastMatch.foundText = std::move(buf);
+    }
+
+    if (context.highlightMatch) {
+        displayResultCentered(lastMatch.pos, lastMatch.pos + lastMatch.length, true);
+    }
+
+    return lastMatch;
+}
+
+SearchResult MultiReplace::performSingleSearch(const SearchContext& context, SelectionRange range, LRESULT regionEnd, bool isBackward)
+{
+    if (context.findText.empty()) {
+        return {};
+    }
+
+    // Route backward+regex through forward-scan fallback (SCI_SEARCHINTARGET
+    // can't search regex backwards), an empty range searched backward too.
+    if ((range.start > range.end || (isBackward && range.start == range.end)) && (context.searchFlags & SCFIND_REGEXP)) {
+        return performRegexBackwardFallback(context, range, regionEnd);
+    }
+
+    // Set the target range and search flags via Scintilla
+    send(SCI_SETTARGETRANGE, range.start, range.end);
+
+    // Perform the search using SCI_SEARCHINTARGET
+    Sci_Position pos = send(SCI_SEARCHINTARGET, context.findText.size(), reinterpret_cast<sptr_t>(context.findText.c_str()));
+    Sci_Position matchEnd = send(SCI_GETTARGETEND);
+
+    // Accept zero-length matches so anchors/lookarounds can be replaced.
+    if (pos < 0 || matchEnd < pos || matchEnd > context.docLength) {
+        // -2 invalid regex, -3 an exception in the Boost bridge, and a match ending before it
+        // starts (the bridge can return one on malformed UTF-8): the engine did not answer, so
+        // this is not the same as "there is nothing here". The one-pass walk needs the difference.
+        if (pos < -1 || (pos >= 0 && matchEnd < pos)) _searchRefused = true;
+        return {};  // Return empty result if no match is found
+    }
+    if (range.start <= range.end && matchEnd > range.end) {
+        return {};  // A plain search can run past the range end (Scintilla's fast path): such a match lies outside
+    }
+    if (pos == matchEnd && pos == context.skipEmptyAt) {
+        return {};  // Find Previous: an empty hit at the current position is that position itself
+    }
+
+    // Construct the search result
+    SearchResult result;
+    result.pos = pos;
+    result.length = matchEnd - pos;
+
+    // Retrieve found text only when requested
+    if (context.retrieveFoundText) {
+        const int codepage = (context.cachedCodepage >= 0)
+            ? context.cachedCodepage
+            : static_cast<int>(send(SCI_GETCODEPAGE));
+        const size_t bytesPerChar = (codepage == SC_CP_UTF8) ? 4u : 1u;
+
+        const size_t charsInTarget = static_cast<size_t>(result.length);
+        const size_t cap = charsInTarget * bytesPerChar + 1;
+
+        std::string buf(cap, '\0');
+        LRESULT textLength = send(SCI_GETTARGETTEXT, 0, reinterpret_cast<LPARAM>(buf.data()));
+
+        if (textLength < 0) textLength = 0;
+        if (static_cast<size_t>(textLength) >= cap)
+            textLength = static_cast<LRESULT>(cap - 1);
+
+        buf.resize(static_cast<size_t>(textLength));
+        result.foundText = std::move(buf);
+    }
+
+    // Highlight the match if required by context
+    if (context.highlightMatch) {
+        displayResultCentered(pos, matchEnd, true);
+    }
+
+    return result;
+}
+
+SearchResult MultiReplace::performSearchForward(const SearchContext& context, LRESULT start)
+{
+    bool isBackward = false;
+    SelectionRange targetRange;
+    SearchResult result;
+
+    // Use cached mode states from the context to decide the search method
+    if (context.isColumnMode && _columnDelimiterData.isValid()) {
+        result = performSearchColumn(context, start, isBackward);
+    }
+    else if (context.isSelectionMode) {
+        result = performSearchSelection(context, start, isBackward);
+    }
+    else {
+        targetRange.start = start;
+        targetRange.end = context.docLength;
+        result = performSingleSearch(context, targetRange);
+    }
+    return result;
+}
+
+SearchResult MultiReplace::performSearchBackward(const SearchContext& context, LRESULT start)
+{
+    bool isBackward = true;
+    SelectionRange targetRange;
+    SearchResult result;
+
+    if (context.isColumnMode && _columnDelimiterData.isValid()) {
+        result = performSearchColumn(context, start, isBackward);
+    }
+    else if (context.isSelectionMode) {
+        result = performSearchSelection(context, start, isBackward);
+    }
+    else {
+        targetRange.start = start;
+        targetRange.end = 0; // Beginning of the document for backward search
+        result = performSingleSearch(context, targetRange, context.docLength, isBackward);
+    }
+    return result;
+}
+
+SearchResult MultiReplace::performSearchSelection(const SearchContext& context, LRESULT start, bool isBackward) {
+    SearchResult result;
+    SelectionRange targetRange;
+    std::vector<SelectionRange> selections;
+
+    if (context.useStoredSelections && !_selectionScope.empty()) {
+        selections = _selectionScope;
+    }
+    else {
+        LRESULT selectionCount = send(SCI_GETSELECTIONS, 0, 0);
+        if (selectionCount == 0) {
+            return SearchResult();
+        }
+        selections.resize(selectionCount);
+        for (int i = 0; i < selectionCount; ++i) {
+            selections[i].start = send(SCI_GETSELECTIONNSTART, i, 0);
+            selections[i].end = send(SCI_GETSELECTIONNEND, i, 0);
+        }
+    }
+
+    // Sort selections based on the search direction
+    if (isBackward) {
+        std::sort(selections.begin(), selections.end(), [](const SelectionRange& a, const SelectionRange& b) { return a.start > b.start; });
+    }
+    else {
+        std::sort(selections.begin(), selections.end(), [](const SelectionRange& a, const SelectionRange& b) { return a.start < b.start; });
+    }
+
+    // Iterate through each selection range based on the search direction
+    for (const auto& selection : selections) {
+        if ((isBackward && start < selection.start) || (!isBackward && start > selection.end)) {
+            continue; // Skip selections outside the current search range
+        }
+
+        // Set the target range within the selection
+        targetRange.start = isBackward ? std::min(start, selection.end) : std::max(start, selection.start);
+        targetRange.end = isBackward ? selection.start : selection.end;
+
+        // Skip if the range is invalid
+        if (targetRange.start == targetRange.end) continue;
+
+        // Perform the search within the target range; a backward regex hit ends inside the range
+        result = performSingleSearch(context, targetRange, selection.end, isBackward);
+        if (result.pos >= 0) return result;
+
+        // Go on at this range's edge, the next range may touch it
+        start = isBackward ? selection.start : selection.end;
+    }
+
+    return result; // No match found
+}
+
+SearchResult MultiReplace::performSearchColumn(const SearchContext& context, LRESULT start, bool isBackward)
+{
+    SearchResult result;
+    SelectionRange targetRange;
+
+    // Identify column start information based on the starting position
+    ColumnInfo columnInfo = getColumnInfo(start);
+    LRESULT startLine = columnInfo.startLine;
+    SIZE_T startColumnIndex = columnInfo.startColumnIndex;
+    LRESULT totalLines = columnInfo.totalLines;
+
+    // Set line iteration based on search direction
+    LRESULT line = startLine;
+    while (isBackward ? (line >= 0) : (line < totalLines)) {
+        // Avoid out-of-bounds access in _lineDelimiterPositions
+        if (line >= static_cast<LRESULT>(_lineDelimiterPositions.size())) {
+            break;
+        }
+
+        // Retrieve local info for the line
+        const auto& lineInfo = _lineDelimiterPositions[line];
+        const auto& linePositions = lineInfo.positions;
+        SIZE_T totalColumns = linePositions.size() + 1;
+
+        // Calculate absolute line start and end
+        LRESULT lineStartPos = send(SCI_POSITIONFROMLINE, line, 0);
+        LRESULT lineEndPos = lineStartPos + lineInfo.lineLength;
+
+        // Set column iteration range and step based on direction
+        SIZE_T column = isBackward ? (line == startLine ? startColumnIndex : totalColumns) : startColumnIndex;
+        SIZE_T endColumnIdx = isBackward ? 1 : totalColumns;
+        int columnStep = isBackward ? -1 : 1;
+
+        // Iterate over columns in the specified direction
+        for (; (isBackward ? (column >= endColumnIdx) : (column <= endColumnIdx)); column += columnStep) {
+            // Skip columns not in _columnDelimiterData (before bounds calculation)
+            if (_columnDelimiterData.columns.find(static_cast<int>(column)) == _columnDelimiterData.columns.end()) {
+                continue;
+            }
+
+            LRESULT startColumn = 0;
+            LRESULT endColumn = 0;
+
+            // Define absolute start of this column
+            if (column == 1) {
+                startColumn = lineStartPos;
+            }
+            else {
+                startColumn = lineStartPos
+                    + lineInfo.positions[column - 2].offsetInLine
+                    + _columnDelimiterData.delimiterLength;
+            }
+
+            // Define absolute end of this column
+            if (column == totalColumns) {
+                endColumn = lineEndPos;
+            }
+            else {
+                endColumn = lineStartPos + lineInfo.positions[column - 1].offsetInLine;
+            }
+
+            // A backward regex hit ends inside its column
+            const LRESULT columnEnd = endColumn;
+
+            // Backward from inside a multi-character delimiter: the column behind it starts after the cursor
+            if (isBackward && start < startColumn) {
+                continue;
+            }
+
+            // Adjust the target range based on start position and search direction
+            if (isBackward && start >= startColumn && start <= endColumn) {
+                endColumn = start;
+            }
+            else if (!isBackward && start >= startColumn && start <= endColumn) {
+                startColumn = start;
+            }
+
+            // Define target range for the search
+            targetRange.start = isBackward ? endColumn : startColumn;
+            targetRange.end = isBackward ? startColumn : endColumn;
+
+            // Perform search within the target range
+            result = performSingleSearch(context, targetRange, columnEnd, isBackward);
+
+            // Return immediately if a match is found
+            if (result.pos >= 0) {
+                return result;
+            }
+        }
+
+        // Move to the next line based on search direction
+        line += (isBackward ? -1 : 1);
+
+        // Reset column index for subsequent lines
+        startColumnIndex = isBackward ? totalColumns : 1;
+    }
+
+    return result; // No match found in column mode
+}
+
+SearchResult MultiReplace::performListSearchForward(const std::vector<ReplaceItemData>& list, LRESULT cursorPos, size_t& closestMatchIndex, const SearchContext& context) {
+    SearchResult closestMatch;
+    closestMatch.pos = -1;
+    closestMatch.length = 0;
+    closestMatch.foundText = "";
+
+    closestMatchIndex = std::numeric_limits<size_t>::max();
+
+    for (size_t i = 0; i < list.size(); ++i) {
+        if (!list[i].isEnabled) {
+            continue;
+        }
+
+        SearchContext localContext = context;
+        localContext.findText = convertAndExtendW(list[i].findText, list[i].extended);
+        localContext.searchFlags = buildSearchFlags(list[i].wholeWord, list[i].matchCase, list[i].regex,
+            /*dotMatchesNL=*/false, /*isReplaceAll=*/false);
+
+        // Disable text retrieval during search - we'll get it only for the final result
+        localContext.retrieveFoundText = false;
+        localContext.highlightMatch = false;
+
+        send(SCI_SETSEARCHFLAGS, localContext.searchFlags);
+
+        SearchResult result = performSearchForward(localContext, cursorPos);
+
+        if (result.pos >= 0) {
+            if (closestMatch.pos < 0 || result.pos < closestMatch.pos) {
+                closestMatch.pos = result.pos;
+                closestMatch.length = result.length;
+                closestMatchIndex = i;
+            }
+        }
+    }
+
+    // retrieve text and highlight only for the final closest match
+    if (closestMatch.pos >= 0) {
+        if (context.retrieveFoundText) {
+            send(SCI_SETTARGETRANGE, closestMatch.pos, closestMatch.pos + closestMatch.length);
+            const int codepage = static_cast<int>(send(SCI_GETCODEPAGE));
+            const size_t bytesPerChar = (codepage == SC_CP_UTF8) ? 4u : 1u;
+            const size_t cap = static_cast<size_t>(closestMatch.length) * bytesPerChar + 1;
+            std::string buf(cap, '\0');
+            LRESULT textLength = send(SCI_GETTARGETTEXT, 0, reinterpret_cast<LPARAM>(buf.data()));
+            if (textLength < 0) textLength = 0;
+            if (static_cast<size_t>(textLength) >= cap) textLength = static_cast<LRESULT>(cap - 1);
+            buf.resize(static_cast<size_t>(textLength));
+            closestMatch.foundText = std::move(buf);
+        }
+
+        if (context.highlightMatch) {
+            displayResultCentered(closestMatch.pos, closestMatch.pos + closestMatch.length, true);
+        }
+    }
+
+    return closestMatch;
+}
+
+// One step of Find Next or Find Previous through the hits of the list. The walk gets the editor's selection and
+// the state it depends on, and decides whether it goes on or begins anew; the stop it returns is selected.
+SearchResult MultiReplace::walkListHits(bool forward, Sci_Position anchor, bool emptyAtAnchorBefore, bool restart, size_t& matchIndex, const SearchContext& context)
+{
+    matchIndex = std::numeric_limits<size_t>::max();
+
+    std::vector<size_t> entries;
+    for (size_t i = 0; i < _replaceListData.size(); ++i) {
+        if (_replaceListData[i].isEnabled && !_replaceListData[i].findText.empty()) entries.push_back(i);
+    }
+
+    const SelectionInfo selection = getCurrentSelectionInfo();
+    ListHitWalk::Walk::From from;
+    from.anchor = anchor;
+    from.emptyAtAnchorBefore = emptyAtAnchorBefore;
+    from.selStart = selection.startPos;
+    from.selLength = selection.length;
+    from.state = listWalkState(context);
+    from.restart = restart;
+
+    const ListHitWalk::Hit hit = _listWalk.step(listWalkSource(context), forward, from, entries);
+    if (!hit.found()) return {};
+
+    matchIndex = hit.entry;
+    if (context.highlightMatch) {
+        displayResultCentered(static_cast<size_t>(hit.pos), static_cast<size_t>(hit.pos + hit.len), forward);
+    }
+
+    SearchResult result;
+    result.pos = hit.pos;
+    result.length = hit.len;
+    return result;
+}
+
+// The document as the walk sees it: every entry searched with its own options, inside the search scope
+ListHitWalk::Source MultiReplace::listWalkSource(const SearchContext& context)
+{
+    auto prepare = [this](SearchContext& ctx, size_t entry) {
+        const ReplaceItemData& item = _replaceListData[entry];
+        ctx.findText = convertAndExtendW(item.findText, item.extended);
+        ctx.searchFlags = buildSearchFlags(item.wholeWord, item.matchCase, item.regex,
+            /*dotMatchesNL=*/false, /*isReplaceAll=*/false);
+        // The walk steps on its own, so an empty hit counts where a search starts
+        if (item.regex) ctx.searchFlags |= static_cast<int>(SCFIND_REGEXP_EMPTYMATCH_ALLOWATSTART);
+        ctx.retrieveFoundText = false;
+        ctx.highlightMatch = false;
+        send(SCI_SETSEARCHFLAGS, ctx.searchFlags);
+    };
+
+    ListHitWalk::Source doc;
+    doc.forward = [this, prepare, ctx = context](size_t entry, Sci_Position from) mutable {
+        prepare(ctx, entry);
+        ctx.skipEmptyAt = -1;
+        const SearchResult r = performSearchForward(ctx, from);
+        return ListHitWalk::Hit{ static_cast<Sci_Position>(r.pos), static_cast<Sci_Position>(r.length), entry };
+    };
+    doc.backward = [this, prepare, ctx = context](size_t entry, Sci_Position before, bool emptyAtBound) mutable {
+        prepare(ctx, entry);
+        ctx.skipEmptyAt = emptyAtBound ? -1 : before;
+        const SearchResult r = performSearchBackward(ctx, before);
+        return ListHitWalk::Hit{ static_cast<Sci_Position>(r.pos), static_cast<Sci_Position>(r.length), entry };
+    };
+    doc.behind = [this](const ListHitWalk::Hit& hit) {
+        SearchResult r;
+        r.pos = hit.pos;
+        r.length = hit.len;
+        return advanceAfterMatch(r);
+    };
+    return doc;
+}
+
+// All a walk through the list's hits depends on, as one value: the view, the document and its text, the active
+// entries with their options, the search scope. While the value stays the same, the walk may go on.
+std::uint64_t MultiReplace::listWalkState(const SearchContext& context)
+{
+    // FNV-1a
+    std::uint64_t state = 14695981039346656037ULL;
+    auto mix = [&state](const void* data, size_t size) {
+        const unsigned char* bytes = static_cast<const unsigned char*>(data);
+        for (size_t i = 0; i < size; ++i) {
+            state ^= bytes[i];
+            state *= 1099511628211ULL;
+        }
+    };
+    auto mixValue = [&mix](long long value) { mix(&value, sizeof(value)); };
+
+    mixValue(static_cast<long long>(reinterpret_cast<std::intptr_t>(_hScintilla)));
+    mixValue(::SendMessage(g_nppData._nppHandle, NPPM_GETCURRENTBUFFERID, 0, 0));
+    mixValue(send(SCI_GETLENGTH));
+    mixValue(static_cast<long long>(_textEdits));
+    // Notepad++'s own Replace All reports no changes, the undo history shows them
+    mixValue(send(SCI_GETUNDOACTIONS));
+    mixValue(send(SCI_GETUNDOCURRENT));
+
+    for (size_t i = 0; i < _replaceListData.size(); ++i) {
+        const ReplaceItemData& item = _replaceListData[i];
+        if (!item.isEnabled || item.findText.empty()) continue;
+        mixValue(static_cast<long long>(i));
+        mixValue((item.wholeWord ? 1 : 0) | (item.matchCase ? 2 : 0) | (item.regex ? 4 : 0) | (item.extended ? 8 : 0));
+        mix(item.findText.data(), item.findText.size() * sizeof(wchar_t));
+        mixValue(-1);
+    }
+
+    const bool columnScope = context.isColumnMode && _columnDelimiterData.isValid();
+    mixValue(columnScope ? -4 : (context.isSelectionMode ? -3 : -2));
+    if (columnScope) {
+        for (int column : _columnDelimiterData.columns) mixValue(column);
+        mixValue(-1);
+        mix(_columnDelimiterData.extendedDelimiter.data(), _columnDelimiterData.extendedDelimiter.size());
+        mixValue(-1);
+        mix(_columnDelimiterData.quoteChar.data(), _columnDelimiterData.quoteChar.size());
+    }
+    else if (context.isSelectionMode) {
+        for (const SelectionRange& range : _selectionScope) {
+            mixValue(range.start);
+            mixValue(range.end);
+        }
+    }
+    return state;
+}
+
+void MultiReplace::displayResultCentered(size_t posStart, size_t posEnd, bool isDownwards)
+{
+    // Make sure target lines are unfolded
+    send(SCI_ENSUREVISIBLE, send(SCI_LINEFROMPOSITION, posStart, 0), 0);
+    send(SCI_ENSUREVISIBLE, send(SCI_LINEFROMPOSITION, posEnd, 0), 0);
+
+    // Jump-scroll to center, if current position is out of view
+    send(SCI_SETVISIBLEPOLICY, CARET_JUMPS | CARET_EVEN, 0);
+    send(SCI_ENSUREVISIBLEENFORCEPOLICY, send(SCI_LINEFROMPOSITION, isDownwards ? posEnd : posStart, 0), 0);
+
+    // Searching up: the result start matters; scrolling down: the end
+    send(SCI_GOTOPOS, isDownwards ? posEnd : posStart, 0);
+    send(SCI_SETVISIBLEPOLICY, CARET_EVEN, 0);
+    send(SCI_ENSUREVISIBLEENFORCEPOLICY, send(SCI_LINEFROMPOSITION, isDownwards ? posEnd : posStart, 0), 0);
+
+    // Adjust so that we see the entire match; primarily horizontally
+    send(SCI_SCROLLRANGE, posStart, posEnd);
+
+    // Move cursor to end of result and select result
+    send(SCI_GOTOPOS, posEnd, 0);
+    send(SCI_SETANCHOR, posStart, 0);
+
+    // Update Scintilla's knowledge about what column the caret is in, so that if user
+    // does up/down arrow as first navigation after the search result is selected,
+    // the caret doesn't jump to an unexpected column
+    send(SCI_CHOOSECARETX, 0, 0);
+
+    _lastFindResult = { static_cast<LRESULT>(posStart), static_cast<LRESULT>(posEnd) };
+
+}
+
+void MultiReplace::selectListItem(size_t matchIndex) {
+    if (!_highlightMatchEnabled) {
+        return;
+    }
+    if (_bulkReplaceInProgress) {
+        return; // one-pass walk: no per-hit highlight
+    }
+
+    HWND hListView = GetDlgItem(_hSelf, IDC_REPLACE_LIST);
+    if (hListView && matchIndex != std::numeric_limits<size_t>::max()) {
+        // Deselect all items
+        ListView_SetItemState(hListView, -1, 0, LVIS_SELECTED);
+
+        // Select the item at matchIndex
+        ListView_SetItemState(hListView, static_cast<int>(matchIndex), LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+
+        // Ensure the item is visible, but only scroll if absolutely necessary
+        ListView_EnsureVisible(hListView, static_cast<int>(matchIndex), TRUE);
+    }
+}
+
+// Select, focus and scroll to a list row. Unlike selectListItem this is not
+// gated by the match-highlight toggle: it is used to jump to the offending
+// rule when a formula error dialog is shown, so the user sees the row the
+// dialog refers to without counting entries.
+void MultiReplace::focusListRow(size_t rowIndex) {
+    HWND hListView = GetDlgItem(_hSelf, IDC_REPLACE_LIST);
+    if (!hListView) return;
+    if (rowIndex == SIZE_MAX) return;
+    if (rowIndex >= _replaceListData.size()) return;
+
+    ListView_SetItemState(hListView, -1, 0, LVIS_SELECTED | LVIS_FOCUSED);
+    ListView_SetItemState(hListView, static_cast<int>(rowIndex),
+        LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+    ListView_EnsureVisible(hListView, static_cast<int>(rowIndex), FALSE);
+}
+
+void MultiReplace::updateSelectionScope() {
+    if (IsDlgButtonChecked(_hSelf, IDC_SELECTION_RADIO) != BST_CHECKED) {
+        return;
+    }
+
+    loadScopeFromFrame();
+
+    Sci_Position selStart = static_cast<Sci_Position>(send(SCI_GETSELECTIONSTART, 0, 0));
+    Sci_Position selEnd = static_cast<Sci_Position>(send(SCI_GETSELECTIONEND, 0, 0));
+    if (selStart > selEnd) std::swap(selStart, selEnd);
+
+    bool isStaleSelection = (static_cast<LRESULT>(selStart) == _lastFindResult.start &&
+        static_cast<LRESULT>(selEnd) == _lastFindResult.end);
+    // Any selected range counts, also when the main selection is only an added caret
+    const bool hasSelectedText = hasAnyNonEmptySelection();
+    bool hasUserSelection = hasSelectedText && !isStaleSelection;
+
+    // Case 1: Scope already exists (follow-up search)
+    if (!_selectionScope.empty()) {
+        if (isStaleSelection) {
+            return;  // Normal follow-up, keep scope
+        }
+        if (hasUserSelection) {
+            captureCurrentSelectionAsScope();  // User selected new area
+            return;
+        }
+        // Click only (no selection) - check if inside scope
+        Sci_Position currentPos = static_cast<Sci_Position>(send(SCI_GETCURRENTPOS, 0, 0));
+        Sci_Position scopeStart = static_cast<Sci_Position>(_selectionScope.front().start);
+        Sci_Position scopeEnd = static_cast<Sci_Position>(_selectionScope.back().end);
+        if (currentPos < scopeStart || currentPos > scopeEnd) {
+            releaseSelectionScope();  // Click outside - discard scope
+        }
+        return;
+    }
+
+    // Case 2: No scope yet - need new user selection
+    if (hasSelectedText) {
+        captureCurrentSelectionAsScope();
+    }
+    // Case 3: no selected text - no valid scope (stays empty)
+}
+
+void MultiReplace::captureCurrentSelectionAsScope() {
+    _selectionScope.clear();
+    LRESULT count = send(SCI_GETSELECTIONS, 0, 0);
+    for (LRESULT i = 0; i < count; ++i) {
+        SelectionRange range;
+        range.start = send(SCI_GETSELECTIONNSTART, i, 0);
+        range.end = send(SCI_GETSELECTIONNEND, i, 0);
+        if (range.start > range.end) std::swap(range.start, range.end);
+        if (range.end > range.start) {
+            _selectionScope.push_back(range);
+        }
+    }
+    std::sort(_selectionScope.begin(), _selectionScope.end(),
+        [](const SelectionRange& a, const SelectionRange& b) { return a.start < b.start; });
+    frameSelectionScope();
+}
+
+void MultiReplace::adjustSelectionScope(Sci_Position replacePos, Sci_Position oldLen, Sci_Position newLen) {
+    if (_selectionScope.empty()) return;
+
+    Sci_Position delta = newLen - oldLen;
+    if (delta == 0) return;
+
+    Sci_Position replaceEnd = replacePos + oldLen;
+
+    for (auto& range : _selectionScope) {
+        if (replaceEnd <= range.start) {
+            range.start += delta;
+            range.end += delta;
+        }
+        else if (replacePos < range.end) {
+            range.end += delta;
+        }
+    }
+}
+
+bool MultiReplace::hasSelectionScope() {
+    loadScopeFromFrame();
+    return !_selectionScope.empty();
+}
+
+// The frame lives in the documents of the two editor views; runs over several documents leave it alone
+bool MultiReplace::scopeFrameApplies() const {
+    return _scopeFrame.indicator() >= 0 && !DocCycleGuard::active()
+        && (_hScintilla == g_nppData._scintillaMainHandle || _hScintilla == g_nppData._scintillaSecondHandle);
+}
+
+// The remembered area as the document keeps it, moved by the edits since the last search
+void MultiReplace::loadScopeFromFrame() {
+    if (!scopeFrameApplies()) return;
+    _selectionScope.clear();
+    for (const SelectionFrame::Span& span : _scopeFrame.read(docSend())) {
+        _selectionScope.push_back({ span.start, span.end });
+    }
+}
+
+void MultiReplace::frameSelectionScope() {
+    if (!_selectionScope.empty()) indicatorFor(EditorIndicators::Kind::ScopeFrame);   // asked for with the first frame
+    if (!scopeFrameApplies()) return;
+    std::vector<SelectionFrame::Span> spans;
+    spans.reserve(_selectionScope.size());
+    for (const SelectionRange& range : _selectionScope) {
+        spans.push_back({ range.start, range.end });
+    }
+    _scopeFrame.draw(docSend(), spans);
+    if (!_scopeFrameAnnounced) {
+        _scopeFrameAnnounced = true;  // from the first frame on, the views report deletions beforehand
+        ensureModEventMask();
+    }
+}
+
+// Gives up the remembered area of the current document
+void MultiReplace::releaseSelectionScope() {
+    _selectionScope.clear();
+    if (scopeFrameApplies()) _scopeFrame.erase(docSend());
+}
+
+// Gives up the areas of all documents: frames in view are erased, the others drop out on activation
+void MultiReplace::releaseAllSelectionScopes() {
+    _selectionScope.clear();
+    if (_scopeFrame.indicator() < 0) return;
+    _scopeFrame.retire();
+    for (HWND hSci : { g_nppData._scintillaMainHandle, g_nppData._scintillaSecondHandle }) {
+        if (hSci) _scopeFrame.dropStale(viewSend(hSci));
+    }
+}
+
+void MultiReplace::applyScopeFrameStyle() {
+    for (HWND hSci : { g_nppData._scintillaMainHandle, g_nppData._scintillaSecondHandle }) {
+        if (hSci) _scopeFrame.applyStyle(viewSend(hSci), NppStyleKit::ThemeUtils::editorTheme(hSci));
+    }
+}
+
+SelectionFrame::Send MultiReplace::docSend() const {
+    return [this](unsigned int msg, std::uintptr_t wParam, std::intptr_t lParam) {
+        return static_cast<std::intptr_t>(send(msg, wParam, lParam));
+    };
+}
+
+SelectionFrame::Send MultiReplace::viewSend(HWND hSci) {
+    return [hSci](unsigned int msg, std::uintptr_t wParam, std::intptr_t lParam) {
+        return static_cast<std::intptr_t>(::SendMessage(hSci, msg, wParam, lParam));
+    };
+}
+
+std::wstring MultiReplace::getSelectionScopeSuffix() {
+    if (IsDlgButtonChecked(_hSelf, IDC_SELECTION_RADIO) == BST_CHECKED && !_selectionScope.empty()) {
+        return LM.get(L"status_scope_in_selection");
+    }
+    return L"";
+}
+
+#pragma endregion
+
+#pragma region Replacement Marks
+
+// Replacements in the editor views are marked, not those in the hidden buffer of Replace in Files; the first one asks
+// Notepad++ for the indicator
+bool MultiReplace::replaceMarksApply() {
+    return _markReplacementsEnabled
+        && (_hScintilla == g_nppData._scintillaMainHandle || _hScintilla == g_nppData._scintillaSecondHandle)
+        && indicatorFor(EditorIndicators::Kind::ReplaceMarks) >= 0;
+}
+
+// The list entry that makes the following replacements, for the calltip of their marks: its list tab and its id, the
+// input fields have none. Only a regex shows its pattern there, a plain find text would repeat the original.
+void MultiReplace::setReplaceMarkSource(const ReplaceItemData& item) {
+    if (!replaceMarksApply()) return;
+    if (item.id == 0 || _activeTabIndex < 0 || _activeTabIndex >= static_cast<int>(_tabs.size())) {
+        _replaceMarks.setSource({});
+        return;
+    }
+    const std::string pattern = item.regex ? Encoding::wstringToUTF8(item.findText) : std::string();
+    _replaceMarks.setSource({ _tabs[_activeTabIndex]->id, item.id, pattern });
+}
+
+// The new text keeps what it replaced; the first mark of a document is remembered for its closing
+void MultiReplace::markReplacement(Sci_Position newLength) {
+    if (!_replaceMarks.afterReplace(docSend(), newLength)) return;
+    const auto bufferID = static_cast<UINT_PTR>(::SendMessage(g_nppData._nppHandle, NPPM_GETCURRENTBUFFERID, 0, 0));
+    _replaceMarkDocs[bufferID] = static_cast<std::intptr_t>(send(SCI_GETDOCPOINTER, 0, 0));
+    if (!_replaceMarksAnnounced) {
+        _replaceMarksAnnounced = true;   // undo brings back the marks of deleted text: the views report deletions beforehand
+        ensureModEventMask();   // a Replace All does it once its run is over
+    }
+}
+
+void MultiReplace::applyReplaceMarksStyle() {
+    for (HWND hSci : { g_nppData._scintillaMainHandle, g_nppData._scintillaSecondHandle }) {
+        if (hSci) _replaceMarks.applyStyle(viewSend(hSci), NppStyleKit::ThemeUtils::editorTheme(hSci));
+    }
+}
+
+// Zoom, fonts and DPI change the line height: the dots follow it
+void MultiReplace::applyReplaceMarksStroke() {
+    for (HWND hSci : { g_nppData._scintillaMainHandle, g_nppData._scintillaSecondHandle }) {
+        if (hSci) _replaceMarks.applyStroke(viewSend(hSci));
+    }
+}
+
+// Off drops the marks of all documents: those in view at once, the others when they show again
+void MultiReplace::setMarkReplacements(bool enabled) {
+    _markReplacementsEnabled = enabled;
+    CFG.writeBool(optSec(L"MarkReplacements"), L"MarkReplacements", enabled);
+    CFG.save(configFilePath());   // the plugin menu toggles it also with the panel never opened
+    applyReplaceMarksDwell(enabled);
+    if (enabled) {
+        showStatusMessage(LM.get(L"status_mark_replacements_on"), MessageStatus::Info);
+        return;
+    }
+    cancelReplaceMarkTip();
+    _replaceMarks.retire();
+    for (HWND hSci : { g_nppData._scintillaMainHandle, g_nppData._scintillaSecondHandle }) {
+        if (hSci) _replaceMarks.dropStale(viewSend(hSci));
+    }
+}
+
+bool MultiReplace::isMarkReplacementsEnabled() {
+    return CFG.readBool(optSec(L"MarkReplacements"), L"MarkReplacements", false);
+}
+
+// Clear all marks: the replacement marks of the documents in view as well
+void MultiReplace::clearReplaceMarks() {
+    cancelReplaceMarkTip();
+    for (HWND hSci : { g_nppData._scintillaMainHandle, g_nppData._scintillaSecondHandle }) {
+        if (hSci) _replaceMarks.clear(viewSend(hSci));
+    }
+}
+
+// The current document shows replacement marks: their commands in the plugin menu are enabled
+bool MultiReplace::hasReplaceMarks() const {
+    const HWND view = currentEditorView();
+    return view && _replaceMarks.any(directSend(view));
+}
+
+// From the selection to the next or previous replacement, around the document end
+void MultiReplace::gotoReplacement(bool forward) {
+    if (const HWND view = currentEditorView()) {
+        const auto from = static_cast<std::intptr_t>(::SendMessage(view, SCI_GETSELECTIONSTART, 0, 0));
+        const auto to = static_cast<std::intptr_t>(::SendMessage(view, SCI_GETSELECTIONEND, 0, 0));
+        jumpToReplacement(view, { from, to }, forward);
+    }
+}
+
+// The mark is selected like a search result; its calltip tells where it is and what it replaced
+void MultiReplace::jumpToReplacement(HWND view, ReplaceMarks::Span from, bool forward) {
+    const ReplaceMarks::Stop stop = _replaceMarks.step(directSend(view), from.start, from.end, forward);
+    if (!stop.span.found()) return;
+    pointerToScintilla();
+    if (_hScintilla != view) return;
+    displayResultCentered(static_cast<size_t>(stop.span.start), static_cast<size_t>(stop.span.end), forward);
+    showReplaceMarkTip(view, stop.span, &stop);
+}
+
+// The marks in the selection, or the one at the caret, get back the text they replaced
+void MultiReplace::revertReplacement() {
+    const HWND view = currentEditorView();
+    if (!view) return;
+    const auto from = static_cast<std::intptr_t>(::SendMessage(view, SCI_GETSELECTIONSTART, 0, 0));
+    const auto to = static_cast<std::intptr_t>(::SendMessage(view, SCI_GETSELECTIONEND, 0, 0));
+    if (from < to) revertReplacements(view, { from, to }, true);
+    else revertReplacements(view, _replaceMarks.atCaret(directSend(view), to), false);
+}
+
+// In one undo step; the selection then covers the restored text. No mark there or a read-only document: a beep
+void MultiReplace::revertReplacements(HWND view, ReplaceMarks::Span span, bool selection) {
+    const bool writable = !::SendMessage(view, SCI_GETREADONLY, 0, 0);
+    const auto sci = directSend(view);
+    const ReplaceMarks::Span restored = (span.found() && writable)
+        ? (selection ? _replaceMarks.revert(sci, span.start, span.end) : _replaceMarks.revert(sci, span)) : ReplaceMarks::Span{};
+    if (!restored.found()) {
+        if (!_muteSounds) ::MessageBeep(MB_ICONASTERISK);
+        return;
+    }
+    cancelReplaceMarkTip();
+    ::SendMessage(view, SCI_SETSEL, static_cast<WPARAM>(restored.start), static_cast<LPARAM>(restored.end));
+}
+
+// Where a list entry is now; the active tab's list is the live one
+MultiReplace::ListPlace MultiReplace::findListEntry(int tabID, size_t entryID) const {
+    if (entryID == 0) return {};
+    for (int tab = 0; tab < static_cast<int>(_tabs.size()); ++tab) {
+        if (!_tabs[tab] || _tabs[tab]->id != tabID) continue;
+        const std::vector<ReplaceItemData>& list = (tab == _activeTabIndex) ? _replaceListData : _tabs[tab]->data;
+        for (size_t row = 0; row < list.size(); ++row) {
+            if (list[row].id == entryID) return { tab, row };
+        }
+        break;
+    }
+    return {};
+}
+
+// The list entry behind a mark, or behind the first mark in a selection
+MultiReplace::ListPlace MultiReplace::listPlaceOf(HWND view, ReplaceMarks::Span span, bool selection) const {
+    const auto sci = directSend(view);
+    if (selection) {
+        const std::vector<ReplaceMarks::Span> marks = _replaceMarks.within(sci, span.start, span.end);
+        span = marks.empty() ? ReplaceMarks::Span{} : marks.front();
+    }
+    const ReplaceMarks::Source source = _replaceMarks.sourceOf(sci, span);
+    return findListEntry(source.list, source.entry);
+}
+
+// The calltip's line for the list entry of a mark: its number now, with the tab's name when it is in another tab;
+// empty when the entry is gone
+std::wstring MultiReplace::listEntryLabel(const ReplaceMarks::Source& source) const {
+    const ListPlace place = findListEntry(source.list, source.entry);
+    if (!place.found()) return {};
+    const bool pattern = !source.find.empty();
+    const std::wstring number = std::to_wstring(place.row + 1);
+    if (place.tab == _activeTabIndex) {
+        return LM.get(pattern ? L"tooltip_replaced_by_pattern" : L"tooltip_replaced_by", { number });
+    }
+    return LM.get(pattern ? L"tooltip_replaced_by_tab_pattern" : L"tooltip_replaced_by_tab", { number, _tabs[place.tab]->name });
+}
+
+// The list entry of the mark at the caret, or of the first mark in the selection
+void MultiReplace::gotoListEntry() {
+    const HWND view = currentEditorView();
+    if (!view) return;
+    const auto from = static_cast<std::intptr_t>(::SendMessage(view, SCI_GETSELECTIONSTART, 0, 0));
+    const auto to = static_cast<std::intptr_t>(::SendMessage(view, SCI_GETSELECTIONEND, 0, 0));
+    if (from < to) gotoListEntry(view, { from, to }, true);
+    else gotoListEntry(view, _replaceMarks.atCaret(directSend(view), to), false);
+}
+
+// The panel shows the entry selected in its tab, the keyboard goes to the list. No entry there: a beep
+void MultiReplace::gotoListEntry(HWND view, ReplaceMarks::Span span, bool selection) {
+    // A running replace holds its list entries: no tab switch while it waits for the user or a batch runs
+    if ((_hSelf && !IsWindowEnabled(_hSelf)) || _keepOnTopDuringBatch) {
+        if (!_muteSounds) ::MessageBeep(MB_ICONASTERISK);
+        return;
+    }
+    const ListPlace place = listPlaceOf(view, span, selection);
+    if (!place.found()) {
+        if (!_muteSounds) ::MessageBeep(MB_ICONASTERISK);
+        return;
+    }
+    cancelReplaceMarkTip();
+    if (!isVisible()) display(true);
+    switchToTab(place.tab);
+    if (!_useListEnabled && !_keepListVisible) {
+        expandReplaceList();
+        showStatusMessage(buildListEnableStatus(), MessageStatus::Info);
+    }
+    focusListRow(place.row);
+    ::SetFocus(_replaceListView);
+}
+
+// The middle dot in a document's code page shows spaces the calltip would hide; a stand-in where the code page has none
+static std::string visibleSpace(UINT codepage)
+{
+    if (codepage == CP_UTF8) return "\xC2\xB7";
+    char dot[8] = {};
+    BOOL lost = FALSE;
+    const int length = ::WideCharToMultiByte(codepage, WC_NO_BEST_FIT_CHARS, L"\u00B7", 1, dot, static_cast<int>(sizeof(dot)), nullptr, &lost);
+    return (length > 0 && !lost) ? std::string(dot, static_cast<size_t>(length)) : std::string("_");
+}
+
+// The calltip at a mark: what it replaced and, below, the list entry that did; after a jump also its place among the
+// marks, between arrows to go on
+void MultiReplace::showReplaceMarkTip(HWND view, ReplaceMarks::Span mark, const ReplaceMarks::Stop* stop) {
+    if (!mark.found()) return;
+    const auto sciCodepage = static_cast<UINT>(::SendMessage(view, SCI_GETCODEPAGE, 0, 0));
+    const UINT codepage = sciCodepage ? sciCodepage : CP_ACP;
+    const std::string place = stop ? Encoding::wstringToBytes(LM.get(L"tooltip_replacement_position",
+        { std::to_wstring(stop->index), std::to_wstring(stop->count) }), codepage) : std::string();
+    const ReplaceMarks::Source source = _replaceMarks.sourceOf(viewSend(view), mark);   // its list entry, if any
+    const std::string entry = Encoding::wstringToBytes(listEntryLabel(source), codepage);
+    const std::string find = entry.empty() ? std::string()
+        : Encoding::wstringToBytes(Encoding::utf8ToWString(std::string(source.find)), codepage);
+    const ReplaceMarks::Tip tip = ReplaceMarks::tipText(
+        Encoding::wstringToBytes(LM.get(L"tooltip_replaced_before"), codepage),
+        Encoding::wstringToBytes(LM.get(L"tooltip_replaced_empty"), codepage),
+        visibleSpace(codepage), _replaceMarks.originalOf(viewSend(view), mark), codepage == CP_UTF8, place, entry, find);
+    ::SendMessage(view, SCI_CALLTIPSHOW, static_cast<WPARAM>(mark.start), reinterpret_cast<LPARAM>(tip.text.c_str()));
+    ::SendMessage(view, SCI_CALLTIPSETHLT, static_cast<WPARAM>(tip.start), static_cast<LPARAM>(tip.end));   // the original stands out
+    _replaceTipView = view;
+    _replaceTipPos = ::SendMessage(view, SCI_CALLTIPPOSSTART, 0, 0);
+    _replaceTipJump = stop != nullptr;
+}
+
+// A view has one calltip: MR's is still shown while one is active where MR's started (where the caret was), Notepad++'s
+// function calltip and those of other plugins come after typing elsewhere
+bool MultiReplace::replaceTipShown(HWND view) const {
+    return view && view == _replaceTipView && ::SendMessage(view, SCI_CALLTIPACTIVE, 0, 0)
+        && ::SendMessage(view, SCI_CALLTIPPOSSTART, 0, 0) == _replaceTipPos;
+}
+
+// The calltip of a mark goes with it; one shown since by someone else stays
+void MultiReplace::cancelReplaceMarkTip() {
+    if (replaceTipShown(_replaceTipView))
+        ::SendMessage(_replaceTipView, SCI_CALLTIPCANCEL, 0, 0);
+    _replaceTipView = nullptr;
+    _replaceTipJump = false;
+}
+
+// Right-click in the editor: on a replacement mark, or in a selection holding some, the context menu offers their commands
+void MultiReplace::prepareReplaceMarksMenu(HWND view, LPARAM screenPos) {
+    _replaceMarksMenu = {};
+    if (_replaceMarks.empty() || (view != g_nppData._scintillaMainHandle && view != g_nppData._scintillaSecondHandle)) return;
+    const auto sci = directSend(view);
+    const std::intptr_t from = sci(SCI_GETSELECTIONSTART, 0, 0);
+    const std::intptr_t to = sci(SCI_GETSELECTIONEND, 0, 0);
+    POINT pt{ GET_X_LPARAM(screenPos), GET_Y_LPARAM(screenPos) };
+    std::intptr_t pos = -1;   // the clicked character; the keyboard opens the menu at the caret
+    if (pt.x != -1 || pt.y != -1) {
+        ::ScreenToClient(view, &pt);
+        pos = sci(SCI_CHARPOSITIONFROMPOINTCLOSE, static_cast<std::uintptr_t>(pt.x), pt.y);
+        if (pos < 0) return;
+    }
+    ReplaceMarks::Span span;
+    const bool selection = from < to && (pos < 0 || (pos >= from && pos < to));
+    if (selection) {
+        if (!_replaceMarks.within(sci, from, to).empty()) span = { from, to };
+    }
+    else if (pos >= 0) {   // the clicked character, or a deletion next to it
+        span = _replaceMarks.at(sci, pos);
+        if (!span.found()) span = _replaceMarks.deletionAt(sci, sci(SCI_POSITIONFROMPOINTCLOSE, static_cast<std::uintptr_t>(pt.x), pt.y));
+    }
+    else {
+        span = _replaceMarks.atCaret(sci, to);
+    }
+    if (span.found()) _replaceMarksMenu = { view, sci(SCI_GETDOCPOINTER, 0, 0), span, selection, true };
+}
+
+// The context menu opens: the commands for the marks lead it, named as in the plugin menu
+void MultiReplace::fillReplaceMarksMenu(HMENU menu) {
+    if (!_replaceMarksMenu.pending) return;
+    _replaceMarksMenu.pending = false;
+    constexpr UINT COUNT = static_cast<UINT>(MarkCommand::Count);
+    if (!_replaceMarksMenuID) {
+        int first = 0;
+        if (!::SendMessage(g_nppData._nppHandle, NPPM_ALLOCATECMDID, COUNT, reinterpret_cast<LPARAM>(&first))) return;
+        _replaceMarksMenuID = static_cast<UINT>(first);
+    }
+    const ReplaceMarksMenu& target = _replaceMarksMenu;
+    const bool hasEntry = listPlaceOf(target.view, target.span, target.selection).found();
+    for (UINT position = 0; position < COUNT; ++position) {
+        const auto command = static_cast<MarkCommand>(position);
+        const UINT state = (command == MarkCommand::GotoListEntry && !hasEntry) ? MF_GRAYED : MF_ENABLED;
+        ::InsertMenuW(menu, position, MF_BYPOSITION | MF_STRING | state, _replaceMarksMenuID + position,
+            markCommandText(command).c_str());
+    }
+    ::InsertMenuW(menu, COUNT, MF_BYPOSITION | MF_SEPARATOR, 0, nullptr);
+}
+
+// A command from the context menu works on the clicked mark or the selection
+bool MultiReplace::runReplaceMarksMenu(UINT id) {
+    if (!_replaceMarksMenuID || id < _replaceMarksMenuID || id >= _replaceMarksMenuID + static_cast<UINT>(MarkCommand::Count)) return false;
+    const ReplaceMarksMenu target = _replaceMarksMenu;
+    if (!target.view || static_cast<std::intptr_t>(::SendMessage(target.view, SCI_GETDOCPOINTER, 0, 0)) != target.document) return true;
+    switch (static_cast<MarkCommand>(id - _replaceMarksMenuID)) {
+    case MarkCommand::Next:          jumpToReplacement(target.view, target.span, true); break;
+    case MarkCommand::Previous:      jumpToReplacement(target.view, target.span, false); break;
+    case MarkCommand::Revert:        revertReplacements(target.view, target.span, target.selection); break;
+    case MarkCommand::GotoListEntry: gotoListEntry(target.view, target.span, target.selection); break;
+    case MarkCommand::Count:         break;
+    }
+    return true;
+}
+
+// The views report a resting mouse while marks can show what they replaced; a dwell time set elsewhere stays
+void MultiReplace::applyReplaceMarksDwell(bool enabled) {
+    constexpr int DWELL_MS = 500;
+    static bool dwellSet[2] = {};   // the views whose dwell time MR set
+    const HWND views[2] = { g_nppData._scintillaMainHandle, g_nppData._scintillaSecondHandle };
+    for (int i = 0; i < 2; ++i) {
+        if (!views[i]) continue;
+        if (enabled && !dwellSet[i] && ::SendMessage(views[i], SCI_GETMOUSEDWELLTIME, 0, 0) == SC_TIME_FOREVER) {
+            ::SendMessage(views[i], SCI_SETMOUSEDWELLTIME, DWELL_MS, 0);
+            dwellSet[i] = true;
+        }
+        else if (!enabled && dwellSet[i]) {
+            ::SendMessage(views[i], SCI_SETMOUSEDWELLTIME, SC_TIME_FOREVER, 0);
+            dwellSet[i] = false;
+        }
+    }
+}
+
+#pragma endregion
+
+#pragma region Mark
+
+// N++'s bookmark marker id via NPPM_GETBOOKMARKID (8.4.1+); the guarded
+// fallback to 20 mirrors MARK_BOOKMARK for versions without the message.
+int resolveBookmarkMarkerID()
+{
+    constexpr UINT LOCAL_NPPM_GETBOOKMARKID = (WM_USER + 1000) + 113;
+    const LRESULT id = ::SendMessage(g_nppData._nppHandle, LOCAL_NPPM_GETBOOKMARKID, 0, 0);
+    return (id > 0 && id < 32) ? static_cast<int>(id) : 20;
+}
+
+void MultiReplace::handleMarkMatchesButton() {
+    if (!validateDelimiterData()) return;
+
+    // Safety: Selection mode with no selection and no stored scope -> do nothing.
+    // hasAnyNonEmptySelection() is rectangular-safe.
+    if (IsDlgButtonChecked(_hSelf, IDC_SELECTION_RADIO) == BST_CHECKED) {
+        if (!hasAnyNonEmptySelection() && !hasSelectionScope()) {
+            showStatusMessage(LM.get(L"status_no_selection"), MessageStatus::Error, true);
+            return;
+        }
+    }
+
+    updateSelectionScope();
+
+    // Selection mode requires valid scope
+    if (IsDlgButtonChecked(_hSelf, IDC_SELECTION_RADIO) == BST_CHECKED && _selectionScope.empty()) {
+        showStatusMessage(LM.get(L"status_select_area_first"), MessageStatus::Error, true);
+        return;
+    }
+
+    if (indicatorFor(EditorIndicators::Kind::MarkMatches) < 0) {
+        showStatusMessage(LM.get(L"status_no_free_indicator"), MessageStatus::Error);
+        return;
+    }
+
+    int totalMatchCount = 0;
+    size_t skippedDuplicates = 0;
+    _markedStringsCount = 0;
+
+    const bool wrapAroundEnabled = (IsDlgButtonChecked(_hSelf, IDC_WRAP_AROUND_CHECKBOX) == BST_CHECKED);
+
+    // Bookmark companion mode: when "+ Bookmarks" is ticked, resolve N++'s
+    // bookmark marker id once and forward it to every markString call so
+    // match lines are bookmarked too. Negative markerID = bookmarking off.
+    int bookmarkMarkerID = -1;
+    if (IsDlgButtonChecked(_hSelf, IDC_BOOKMARK_MATCHES_CHECKBOX) == BST_CHECKED) {
+        bookmarkMarkerID = resolveBookmarkMarkerID();
+    }
+
+    if (_useListEnabled) {
+        if (_replaceListData.empty()) {
+            showStatusMessage(LM.get(L"status_add_values_or_uncheck"), MessageStatus::Error);
+            return;
+        }
+        if (!hasAnySelectedEntry()) {
+            showStatusMessage(LM.get(L"status_no_entries_selected"), MessageStatus::Error);
+            return;
+        }
+
+        UniqueEnabledItems uniqueItems = getIndicesOfUniqueEnabledItems(true);
+        std::vector<size_t>& workIndices = uniqueItems.indices;
+        skippedDuplicates = uniqueItems.skippedDuplicates;
+
+        // Like Notepad++'s Mark All: no modification notices while marking, every fill would call all plugins
+        const LRESULT savedEventMask = send(SCI_GETMODEVENTMASK, 0, 0);
+        send(SCI_SETMODEVENTMASK, 0, 0);
+
+        // Clean Loop over validated unique items
+        for (size_t i : workIndices) {
+            const auto& item = _replaceListData[i];
+
+            SearchContext context;
+            context.findText = convertAndExtendW(item.findText, item.extended);
+            context.searchFlags = buildSearchFlags(item.wholeWord, item.matchCase, item.regex,
+                /*dotMatchesNL=*/false, /*isReplaceAll=*/false);
+            context.docLength = send(SCI_GETLENGTH, 0, 0);
+            context.isColumnMode = (IsDlgButtonChecked(_hSelf, IDC_COLUMN_MODE_RADIO) == BST_CHECKED);
+            context.isSelectionMode = (IsDlgButtonChecked(_hSelf, IDC_SELECTION_RADIO) == BST_CHECKED);
+            context.useStoredSelections = context.isSelectionMode;
+            context.retrieveFoundText = false;
+            context.highlightMatch = false;
+
+            const Sci_Position startPos = computeAllStartPos(context, wrapAroundEnabled, _allFromCursorEnabled);
+            const int matchCount = markString(context, startPos, item.findText, bookmarkMarkerID);
+            if (matchCount > 0) {
+                totalMatchCount += matchCount;
+                updateCountColumns(i, matchCount);
+            }
+        }
+        send(SCI_SETMODEVENTMASK, savedEventMask, 0);
+        refreshUIListView();
+    }
+    else {
+        // Single mode
+        const std::wstring findText = getTextFromDialogItem(_hSelf, IDC_FIND_EDIT);
+        SearchContext context;
+        context.findText = convertAndExtendW(findText, IsDlgButtonChecked(_hSelf, IDC_EXTENDED_RADIO) == BST_CHECKED);
+        context.searchFlags = buildSearchFlags(
+            IsDlgButtonChecked(_hSelf, IDC_WHOLE_WORD_CHECKBOX) == BST_CHECKED,
+            IsDlgButtonChecked(_hSelf, IDC_MATCH_CASE_CHECKBOX) == BST_CHECKED,
+            IsDlgButtonChecked(_hSelf, IDC_REGEX_RADIO) == BST_CHECKED,
+            /*dotMatchesNL=*/false, /*isReplaceAll=*/false);
+        context.docLength = send(SCI_GETLENGTH, 0, 0);
+        context.isColumnMode = (IsDlgButtonChecked(_hSelf, IDC_COLUMN_MODE_RADIO) == BST_CHECKED);
+        context.isSelectionMode = (IsDlgButtonChecked(_hSelf, IDC_SELECTION_RADIO) == BST_CHECKED);
+        context.useStoredSelections = context.isSelectionMode;
+
+        const Sci_Position startPos = computeAllStartPos(context, wrapAroundEnabled, _allFromCursorEnabled);
+        const LRESULT savedEventMask = send(SCI_GETMODEVENTMASK, 0, 0);
+        send(SCI_SETMODEVENTMASK, 0, 0);
+        totalMatchCount = markString(context, startPos, findText, bookmarkMarkerID);
+        send(SCI_SETMODEVENTMASK, savedEventMask, 0);
+        addStringToComboBoxHistory(GetDlgItem(_hSelf, IDC_FIND_EDIT), findText);
+    }
+
+    // The theme the marks were drawn for: a later theme change gives them its colors
+    const auto bufferID = static_cast<UINT_PTR>(::SendMessage(g_nppData._nppHandle, NPPM_GETCURRENTBUFFERID, 0, 0));
+    _matchMarkDocs[bufferID] = { static_cast<std::intptr_t>(send(SCI_GETDOCPOINTER, 0, 0)), NppStyleKit::ThemeUtils::editorTheme(_hScintilla) };
+    std::wstring msg = LM.get(L"status_occurrences_marked", { std::to_wstring(totalMatchCount) });
+    if (skippedDuplicates > 0) msg += LM.get(L"status_duplicates_skipped", { std::to_wstring(skippedDuplicates) });
+    showStatusMessage(msg, MessageStatus::Info);
+}
+
+// Search-and-mark loop: a match carries its text's list color, else the single color; a non-negative bookmarkMarkerID
+// also bookmarks each match line (driven by the "+ Bookmarks" checkbox).
+int MultiReplace::markString(const SearchContext& context, Sci_Position initialStart, const std::wstring& findText, int bookmarkMarkerID)
+{
+    if (context.findText.empty()) return 0;
+    const int indicator = EditorIndicators::shared().peek(EditorIndicators::Kind::MarkMatches);
+    if (indicator < 0) return 0;
+
+    const bool listColor = _useListEnabled && _useListColorsForMarking && !findText.empty();
+    if (listColor) _matchMarkTexts.insert(findText);
+    const EditorPalette::Color color = matchMarkColor(listColor ? findText : std::wstring(), NppStyleKit::ThemeUtils::editorTheme(_hScintilla));
+    const MarkMatches::Send doc = docSend();
+    MarkMatches::Painter paint(doc, indicator);
+
+    int markCount = 0;
+    LRESULT pos = initialStart;
+    send(SCI_SETSEARCHFLAGS, context.searchFlags);
+
+    for (SearchResult r = performSearchForward(context, pos);
+        r.pos >= 0;
+        r = performSearchForward(context, pos))
+    {
+        if (r.length > 0) {
+            paint.fill(r.pos, r.length, color);
+            // Companion bookmark on the match's line. SCI_MARKERADD is
+            // a no-op when the line already carries the marker, so
+            // multiple matches on the same line collapse to one
+            // bookmark naturally and repeated Mark Matches calls on
+            // the same line do not stack markers.
+            if (bookmarkMarkerID >= 0) {
+                const LRESULT lineIdx = send(SCI_LINEFROMPOSITION, r.pos, 0);
+                send(SCI_MARKERADD,
+                    static_cast<uptr_t>(lineIdx),
+                    static_cast<sptr_t>(bookmarkMarkerID));
+            }
+            ++markCount;
+        }
+        pos = advanceAfterMatch(r);
+
+        if (pos >= context.docLength) break;
+    }
+
+    if (_useListEnabled && markCount > 0) ++_markedStringsCount;
+    return markCount;
+}
+
+// List entries beyond the Result Dock's colors share its last one
+int MultiReplace::calcMaxListSlots() const
+{
+    return ResultDock::MAX_ENTRY_COLORS - 1;
+}
+
+// The fill a match carries: its text's list color or the single color, fitted to the theme at the shared alpha
+EditorPalette::Color MultiReplace::matchMarkColor(const std::wstring& text, const EditorPalette::Theme& theme)
+{
+    const COLORREF base = text.empty() ? static_cast<COLORREF>(theme.dark ? MARKER_COLOR_DARK : MARKER_COLOR_LIGHT)
+        : ResultDock::generateColorFromText(text, theme.dark);
+    return EditorPalette::fillColor(base, theme.dark ? EDITOR_MARK_ALPHA_DARK : EDITOR_MARK_ALPHA_LIGHT, theme);
+}
+
+// Mark Matches in both views: one alpha per theme, the colors come with the matches
+void MultiReplace::applyMatchMarksStyle()
+{
+    const int id = EditorIndicators::shared().peek(EditorIndicators::Kind::MarkMatches);
+    if (id < 0) return;
+    for (HWND hSci : { g_nppData._scintillaMainHandle, g_nppData._scintillaSecondHandle }) {
+        if (!hSci) continue;
+        const EditorPalette::Theme theme = NppStyleKit::ThemeUtils::editorTheme(hSci);
+        MarkMatches::applyStyle(viewSend(hSci), id, theme.dark ? EDITOR_MARK_ALPHA_DARK : EDITOR_MARK_ALPHA_LIGHT,
+            theme.dark ? EDITOR_OUTLINE_ALPHA_DARK : EDITOR_OUTLINE_ALPHA_LIGHT);
+    }
+}
+
+// The document in a view gets the colors of the view's theme for marks drawn for another theme
+void MultiReplace::recolorMatchMarks(HWND view)
+{
+    const int id = EditorIndicators::shared().peek(EditorIndicators::Kind::MarkMatches);
+    if (id < 0 || !view) return;
+    const auto document = static_cast<std::intptr_t>(::SendMessage(view, SCI_GETDOCPOINTER, 0, 0));
+    for (auto& entry : _matchMarkDocs) {
+        MatchMarkDoc& marked = entry.second;
+        if (marked.document != document) continue;
+        const EditorPalette::Theme theme = NppStyleKit::ThemeUtils::editorTheme(view);
+        if (marked.theme.background == theme.background && marked.theme.text == theme.text) return;
+        std::unordered_map<EditorPalette::Color, EditorPalette::Color> colors{ { matchMarkColor({}, marked.theme), matchMarkColor({}, theme) } };
+        for (const std::wstring& text : _matchMarkTexts) colors[matchMarkColor(text, marked.theme)] = matchMarkColor(text, theme);
+        MarkMatches::recolor(viewSend(view), id, colors);
+        marked.theme = theme;
+        return;
+    }
+}
+
+void MultiReplace::handleClearTextMarksButton()
+{
+    // The marks of Mark Matches in the documents of both views, not the duplicates
+    const int id = EditorIndicators::shared().peek(EditorIndicators::Kind::MarkMatches);
+    for (HWND hSci : { g_nppData._scintillaMainHandle, g_nppData._scintillaSecondHandle }) {
+        if (!hSci || id < 0) continue;
+        MarkMatches::clear(viewSend(hSci), id);
+        const auto document = static_cast<std::intptr_t>(::SendMessage(hSci, SCI_GETDOCPOINTER, 0, 0));
+        for (auto it = _matchMarkDocs.begin(); it != _matchMarkDocs.end();) {
+            it = it->second.document == document ? _matchMarkDocs.erase(it) : std::next(it);
+        }
+    }
+    if (_matchMarkDocs.empty()) _matchMarkTexts.clear();   // no marks left for a theme change to recolor
+
+    // N++ parity (FindReplaceDlg::clearMarks): with the bookmark option
+    // checked, bookmarks are cleared too - all of them, N++ has one shared
+    // bookmark marker. Both views, matching the indicator clearing above.
+    if (IsDlgButtonChecked(_hSelf, IDC_BOOKMARK_MATCHES_CHECKBOX) == BST_CHECKED) {
+        const int markerID = resolveBookmarkMarkerID();
+        for (HWND hSci : { g_nppData._scintillaMainHandle, g_nppData._scintillaSecondHandle }) {
+            if (!hSci) continue;
+            ::SendMessage(hSci, SCI_MARKERDELETEALL, markerID, 0);
+        }
+    }
+
+    _markedStringsCount = 0;
+}
+
+// The marked text of the document, a line per piece: the duplicate rows first, then the matches of each list entry in
+// the order of the list, the others in the order of the document
+void MultiReplace::handleCopyMarkedTextToClipboardButton()
+{
+    if (!validateDelimiterData()) {
+        return;
+    }
+
+    using EditorIndicators::Kind;
+    const EditorIndicators::Pool& indicators = EditorIndicators::shared();
+    const MarkMatches::Send doc = docSend();
+    std::vector<MarkMatches::Run> pieces;
+
+    if (const int duplicates = indicators.peek(Kind::Duplicates); duplicates >= 0) {
+        SciIndicators::forEachRun(doc, duplicates, [&](std::intptr_t start, std::intptr_t end, std::intptr_t value) {
+            if (value) pieces.push_back({ start, end, 0 });
+        });
+    }
+    if (const int marks = indicators.peek(Kind::MarkMatches); marks >= 0) {
+        // Grouped by color in list order: a color's place is its first list entry
+        const EditorPalette::Theme theme = NppStyleKit::ThemeUtils::editorTheme(_hScintilla);
+        std::vector<EditorPalette::Color> order;
+        order.reserve(_replaceListData.size());
+        for (const ReplaceItemData& item : _replaceListData) order.push_back(matchMarkColor(item.findText, theme));
+        const std::vector<MarkMatches::Run> runs = MarkMatches::byColor(MarkMatches::runs(doc, marks), order);
+        pieces.insert(pieces.end(), runs.begin(), runs.end());
+    }
+
+    std::string markedText;
+    const std::string eol = getEOLStyle();
+    for (size_t i = 0; i < pieces.size(); ++i) {
+        if (i > 0) markedText += eol;
+        const Sci_Position length = pieces[i].end - pieces[i].start;
+        if (const auto* text = reinterpret_cast<const char*>(send(SCI_GETRANGEPOINTER, pieces[i].start, length))) {
+            markedText.append(text, static_cast<size_t>(length));
+        }
+    }
+
+    const std::wstring wstr = Encoding::bytesToWString(markedText, getCurrentDocCodePage());
+    copyTextToClipboard(wstr, static_cast<int>(pieces.size()));
+}
+
+void MultiReplace::copyTextToClipboard(const std::wstring& text, int textCount)
+{
+    if (text.empty()) {
+        showStatusMessage(LM.get(L"status_no_text_to_copy"), MessageStatus::Error);
+        return;
+    }
+
+    if (!OpenClipboard(nullptr))
+        return;
+    EmptyClipboard();
+
+    const size_t byteSize = (text.size() + 1) * sizeof(wchar_t);
+    HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, byteSize);
+    if (!hMem) {
+        CloseClipboard();
+        showStatusMessage(LM.get(L"status_failed_allocate_memory"), MessageStatus::Error);
+        return;
+    }
+
+    void* p = GlobalLock(hMem);
+    if (!p) {
+        GlobalFree(hMem);
+        CloseClipboard();
+        showStatusMessage(LM.get(L"status_failed_allocate_memory"), MessageStatus::Error);
+        return;
+    }
+
+    memcpy(p, text.c_str(), byteSize);
+    GlobalUnlock(hMem);
+
+    if (SetClipboardData(CF_UNICODETEXT, hMem) == nullptr) {
+        GlobalFree(hMem);
+        CloseClipboard();
+        showStatusMessage(LM.get(L"status_failed_to_copy"), MessageStatus::Error);
+        return;
+    }
+
+    CloseClipboard();
+    showStatusMessage(LM.get(L"status_items_copied_to_clipboard", { std::to_wstring(textCount) }), MessageStatus::Success);
+}
+
+// A theme change: the Result Dock's list colors, Mark Matches and duplicates in both views, and the marks of the
+// documents in view get the new theme's colors
+void MultiReplace::updateTextMarkerStyles()
+{
+    // List Mode colors of the ResultDock, which follows the theme of the main view
+    if (_useListEnabled) {
+        ResultDock& dock = ResultDock::instance();
+        const bool dockDark = ResultDock::contentTheme().dark;
+
+        int maxListSlots = calcMaxListSlots();
+
+        // Update ResultDock slots
+        for (size_t i = 0; i < _replaceListData.size(); ++i) {
+            if (!_replaceListData[i].isEnabled) continue;
+
+            int slot = static_cast<int>(i);
+            if (slot >= maxListSlots) slot = maxListSlots - 1;
+
+            COLORREF c = ResultDock::generateColorFromText(_replaceListData[i].findText, dockDark);
+            dock.defineSlotColor(slot, c);
+        }
+    }
+
+    applyMatchMarksStyle();
+    applyDuplicateStyle();
+    for (HWND hSci : { g_nppData._scintillaMainHandle, g_nppData._scintillaSecondHandle }) {
+        recolorMatchMarks(hSci);
+    }
+}
+
+// The fill of duplicate rows in both views, fitted to each view's theme
+void MultiReplace::applyDuplicateStyle()
+{
+    const int id = EditorIndicators::shared().peek(EditorIndicators::Kind::Duplicates);
+    if (id < 0) return;
+    for (HWND hSci : { g_nppData._scintillaMainHandle, g_nppData._scintillaSecondHandle }) {
+        if (!hSci) continue;
+        const EditorPalette::Theme theme = NppStyleKit::ThemeUtils::editorTheme(hSci);
+        applyFillIndicator(hSci, id, INDIC_FULLBOX, theme.dark ? DUPLICATE_MARKER_COLOR_DARK : DUPLICATE_MARKER_COLOR_LIGHT, theme);
+    }
+}
+
+// A fill under the text: the alpha of light or dark themes, lowered where the theme's text would lose contrast
+void MultiReplace::applyFillIndicator(HWND hSci, int id, int style, COLORREF color, const EditorPalette::Theme& theme)
+{
+    if (!hSci || id < 0) return;
+    const int alpha = theme.dark ? EDITOR_MARK_ALPHA_DARK : EDITOR_MARK_ALPHA_LIGHT;
+    ::SendMessage(hSci, SCI_INDICSETSTYLE, id, style);
+    ::SendMessage(hSci, SCI_INDICSETFORE, id, color);
+    ::SendMessage(hSci, SCI_INDICSETALPHA, id, EditorPalette::fillAlpha(color, alpha, theme));
+    ::SendMessage(hSci, SCI_INDICSETOUTLINEALPHA, id, theme.dark ? EDITOR_OUTLINE_ALPHA_DARK : EDITOR_OUTLINE_ALPHA_LIGHT);
+    ::SendMessage(hSci, SCI_INDICSETUNDER, id, TRUE);
+}
+
+MultiReplace::UniqueEnabledItems MultiReplace::getIndicesOfUniqueEnabledItems(bool removeDuplicates) const
+{
+    UniqueEnabledItems result;
+    result.indices.reserve(_replaceListData.size());
+
+    std::unordered_set<std::wstring> seenSignatures;
+
+    for (size_t i = 0; i < _replaceListData.size(); ++i) {
+        const auto& item = _replaceListData[i];
+
+        // 1. Basic Check: Enabled & Not Empty?
+        if (!item.isEnabled || item.findText.empty()) continue;
+
+        // 2. Smart Deduplication
+        if (removeDuplicates) {
+            // Build unique signature: Text + Options
+            std::wstring signature;
+            signature.reserve(item.findText.size() + 8);
+
+            signature += item.findText;
+            signature += L"|"; signature += (item.regex ? L"1" : L"0");
+            signature += L"|"; signature += (item.extended ? L"1" : L"0");
+            signature += L"|"; signature += (item.matchCase ? L"1" : L"0");
+            signature += L"|"; signature += (item.wholeWord ? L"1" : L"0");
+
+            if (seenSignatures.find(signature) != seenSignatures.end()) {
+                ++result.skippedDuplicates;
+                continue; // Skip exact duplicate
+            }
+            seenSignatures.insert(signature);
+        }
+
+        result.indices.push_back(i);
+    }
+    return result;
+}
+
+#pragma endregion
+
+// The CSV functions live in MultiReplacePanel_CSV.cpp.
+
+#pragma region Utilities
+
+std::string MultiReplace::convertAndExtendW(const std::wstring& input, bool extended, UINT targetCodepage) const
+{
+    if (!extended)                          // fast path - no escapes
+        return Encoding::wstringToBytes(input, targetCodepage);
+
+    return Encoding::wstringToBytes(ExtendedEscapes::expand(input), targetCodepage);
+}
+
+std::string MultiReplace::convertAndExtendW(const std::wstring& input, bool extended)
+{
+    UINT cp = getCurrentDocCodePage();
+    return convertAndExtendW(input, extended, cp);
+}
+
+// Replacement text on its way into the document. Under _strictReplaceCodepage
+// (Replace in Files on an open document) a conversion that does not round-trip
+// through the target codepage is reported in lossy; the caller flags the
+// insertion so the document can be rolled back instead of keeping substitutes.
+std::string MultiReplace::convertReplacementW(const std::wstring& input, bool extended, UINT targetCodepage, bool& lossy) const
+{
+    std::string bytes = convertAndExtendW(input, extended, targetCodepage);
+    lossy = false;
+    if (_strictReplaceCodepage && targetCodepage != CP_UTF8) {
+        const std::wstring expanded = Encoding::utf8ToWString(convertAndExtendW(input, extended, CP_UTF8));
+        lossy = (Encoding::bytesToWString(bytes, targetCodepage) != expanded);
+    }
+    return bytes;
+}
+
+void MultiReplace::addStringToComboBoxHistory(HWND hComboBox, const std::wstring& str, int maxItems)
+{
+    if (str.length() == 0)
+    {
+        // Skip adding empty strings to the combo box history
+        return;
+    }
+
+    // Check if the string is already in the combo box
+    int index = static_cast<int>(SendMessage(hComboBox, CB_FINDSTRINGEXACT, static_cast<WPARAM>(-1), reinterpret_cast<LPARAM>(str.c_str())));
+
+    // If the string is not found, insert it at the beginning
+    if (index == CB_ERR)
+    {
+        SendMessage(hComboBox, CB_INSERTSTRING, 0, reinterpret_cast<LPARAM>(str.c_str()));
+
+        // Remove the last item if the list exceeds maxItems
+        if (SendMessage(hComboBox, CB_GETCOUNT, 0, 0) > maxItems)
+        {
+            SendMessage(hComboBox, CB_DELETESTRING, maxItems, 0);
+        }
+    }
+    else
+    {
+        // If the string is found, move it to the beginning
+        SendMessage(hComboBox, CB_DELETESTRING, index, 0);
+        SendMessage(hComboBox, CB_INSERTSTRING, 0, reinterpret_cast<LPARAM>(str.c_str()));
+    }
+
+    // Select the newly added string
+    SendMessage(hComboBox, CB_SETCURSEL, 0, 0);
+}
+
+std::wstring MultiReplace::getTextFromDialogItem(HWND hwnd, int itemID) const
+{
+    HWND hCtrl = GetDlgItem(hwnd, itemID);
+    if (!hCtrl) return L"";
+
+    int len = GetWindowTextLengthW(hCtrl);
+    if (len <= 0) return L"";
+
+    std::wstring wbuf(static_cast<size_t>(len) + 1, L'\0');
+    int written = GetDlgItemTextW(hwnd, itemID, &wbuf[0], len + 1);
+    if (written < 0) written = 0;
+    if (!wbuf.empty() && wbuf.back() == L'\0') wbuf.pop_back();
+    wbuf.resize(static_cast<size_t>(written));
+    return wbuf;
+}
+
+void MultiReplace::setSelections(bool select, bool onlySelected) {
+    if (_replaceListData.empty()) {
+        return;
+    }
+
+    // Store the original data for all affected items
+    std::vector<std::pair<size_t, ReplaceItemData>> originalDataList;
+    for (size_t i = 0; i < _replaceListData.size(); ++i) {
+        if (!onlySelected || ListView_GetItemState(_replaceListView, static_cast<int>(i), LVIS_SELECTED)) {
+            originalDataList.emplace_back(i, _replaceListData[i]);
+            _replaceListData[i].isEnabled = select;
+        }
+    }
+
+    // Update the _allSelected flag if all items were selected/deselected
+    if (!onlySelected) {
+        _allSelected = select;
+    }
+
+    // Update the header after changing the selection status of the items
+    updateHeaderSelection();
+
+    // Update the ListView
+    for (const auto& [index, _] : originalDataList) {
+        updateListViewItem(index);
+    }
+    markActiveTabDirty();
+
+    // Create Undo/Redo actions
+    UndoRedoAction action;
+
+    // Undo action: Restore the original data
+    action.undoAction = [this, originalDataList]() {
+        for (const auto& [index, data] : originalDataList) {
+            _replaceListData[index] = data;
+            updateListViewItem(index);
+        }
+        updateHeaderSelection();
+        markActiveTabDirty();
+        };
+
+    // Redo action: Apply the new selection status
+    action.redoAction = [this, originalDataList, select]() {
+        for (const auto& [index, _] : originalDataList) {
+            _replaceListData[index].isEnabled = select;
+            updateListViewItem(index);
+        }
+        updateHeaderSelection();
+        markActiveTabDirty();
+        };
+
+    // Push the action onto the undoStack
+    URM.push(action.undoAction, action.redoAction, L"Set enabled");
+
+    // Show Select Statisics
+}
+
+void MultiReplace::setOptionForSelection(SearchOption option, bool value) {
+    if (_replaceListData.empty()) return;
+
+    std::vector<std::pair<size_t, ReplaceItemData>> originalDataList;
+    for (size_t i = 0; i < _replaceListData.size(); ++i) {
+        if (ListView_GetItemState(_replaceListView, static_cast<int>(i), LVIS_SELECTED)) {
+            originalDataList.emplace_back(i, _replaceListData[i]);
+            switch (option) {
+            case SearchOption::WholeWord:  _replaceListData[i].wholeWord = value; break;
+            case SearchOption::MatchCase:  _replaceListData[i].matchCase = value; break;
+            case SearchOption::FormulaSupport:  _replaceListData[i].formulaSupport = value; break;
+            case SearchOption::Extended:
+                _replaceListData[i].extended = value;
+                if (value) _replaceListData[i].regex = false;
+                break;
+            case SearchOption::Regex:
+                _replaceListData[i].regex = value;
+                if (value) _replaceListData[i].extended = false;
+                break;
+            }
+            _replaceListData[i].isDirty = true;
+            _replaceListData[i].lastModified = getCurrentTimestamp();
+        }
+    }
+    if (originalDataList.empty()) return;
+
+    for (const auto& [index, _] : originalDataList) updateListViewItem(index);
+    markActiveTabDirty();
+
+    std::wstring optionName;
+    switch (option) {
+    case SearchOption::WholeWord: optionName = L"Whole Word"; break;
+    case SearchOption::MatchCase: optionName = L"Match Case"; break;
+    case SearchOption::FormulaSupport: optionName = L"Formula Support"; break;
+    case SearchOption::Extended:  optionName = L"Extended"; break;
+    case SearchOption::Regex:     optionName = L"Regex"; break;
+    }
+
+    UndoRedoAction action;
+    action.undoAction = [this, originalDataList]() {
+        for (const auto& [index, data] : originalDataList) {
+            _replaceListData[index] = data;
+            updateListViewItem(index);
+        }
+        markActiveTabDirty();
+        };
+    action.redoAction = [this, originalDataList, option, value]() {
+        for (const auto& [index, _] : originalDataList) {
+            switch (option) {
+            case SearchOption::WholeWord:  _replaceListData[index].wholeWord = value; break;
+            case SearchOption::MatchCase:  _replaceListData[index].matchCase = value; break;
+            case SearchOption::FormulaSupport:  _replaceListData[index].formulaSupport = value; break;
+            case SearchOption::Extended:
+                _replaceListData[index].extended = value;
+                if (value) _replaceListData[index].regex = false;
+                break;
+            case SearchOption::Regex:
+                _replaceListData[index].regex = value;
+                if (value) _replaceListData[index].extended = false;
+                break;
+            }
+            updateListViewItem(index);
+        }
+        markActiveTabDirty();
+        };
+    URM.push(action.undoAction, action.redoAction, (value ? L"Set " : L"Clear ") + optionName);
+}
+
+std::wstring MultiReplace::buildListEnableStatus() const
+{
+    if (_replaceListData.empty()) {
+        return LM.get(L"status_enable_list_empty");
+    }
+    size_t enabled = 0;
+    for (const auto& e : _replaceListData) {
+        if (e.isEnabled) ++enabled;
+    }
+    return LM.get(L"status_enable_list_count",
+        { std::to_wstring(enabled), std::to_wstring(_replaceListData.size()) });
+}
+
+void MultiReplace::showStatusMessage(const std::wstring& messageText, MessageStatus status, bool isNotFound, bool isTransient)
+{
+    // Plugin menu commands also run before the panel exists: without it InvalidateRect below would repaint every window
+    if (!_hSelf) return;
+
+    // No display-length limit here on purpose. The status control is owner-drawn
+    // with DT_END_ELLIPSIS, which fits the text to the control's *current* width
+    // on every repaint - and the control grows with the panel. Cutting by
+    // character count would throw away text the control could show once the user
+    // widens the panel, and the loss would be permanent. This bound is only a
+    // guard against a pathological string reaching the control at all.
+    const size_t MAX_MESSAGE_LENGTH = 4096;
+
+    // Any non-transient status message disables "Actual Position" tracking
+    // User must toggle Highlight off/on to re-enable position display
+    if (!isTransient && _isCaretPositionEnabled) {
+        _isCaretPositionEnabled = false;
+    }
+
+    std::wstring strMessage;
+    strMessage.reserve(messageText.length());
+    for (wchar_t ch : messageText) {
+        if (iswprint(ch)) {
+            strMessage += ch;
+        }
+    }
+
+    if (strMessage.size() > MAX_MESSAGE_LENGTH) {
+        strMessage.resize(MAX_MESSAGE_LENGTH);
+    }
+
+    // Store the TYPE of the message for later theme switches
+    _lastMessageStatus = status;
+
+    // Set the active color based on the new status
+    switch (status) {
+    case MessageStatus::Success:
+        _statusMessageColor = _colorSuccess;
+        break;
+    case MessageStatus::Error:
+        _statusMessageColor = _colorError;
+        break;
+    case MessageStatus::Info:
+    default:
+        _statusMessageColor = _colorInfo;
+        break;
+    }
+
+    HWND hStatusMessage = GetDlgItem(_hSelf, IDC_STATUS_MESSAGE);
+    SetWindowText(hStatusMessage, strMessage.c_str());
+
+    // Invalidate the parent window's area behind the control so the themed
+    // dialog repaints the background with the correct color.
+    RECT rect;
+    GetWindowRect(hStatusMessage, &rect);
+    MapWindowPoints(HWND_DESKTOP, GetParent(hStatusMessage), (LPPOINT)&rect, 2);
+    InvalidateRect(GetParent(hStatusMessage), &rect, TRUE); // TRUE means "erase background"
+    UpdateWindow(GetParent(hStatusMessage));
+
+    if (isNotFound)
+    {
+        FLASHWINFO fwInfo = {};
+        fwInfo.cbSize = sizeof(FLASHWINFO);
+        fwInfo.hwnd = _hSelf;
+        fwInfo.dwFlags = FLASHW_ALL;
+        fwInfo.uCount = 2;
+        fwInfo.dwTimeout = 100;
+        FlashWindowEx(&fwInfo);
+        if (!_muteSounds) {
+            ::MessageBeep(MB_ICONASTERISK);
+        }
+    }
+}
+
+void MultiReplace::applyThemePalette()
+{
+    // Check if Notepad++ is currently in dark mode
+    const bool isDark = NppStyleKit::ThemeUtils::isDarkMode(g_nppData._nppHandle);
+
+    // Assign colours from the predefined palettes in the header file
+    if (isDark) {
+        _colorSuccess = DMODE_SUCCESS;
+        _colorError = DMODE_ERROR;
+        _colorInfo = DMODE_INFO;
+    }
+    else {
+        _colorSuccess = LMODE_SUCCESS;
+        _colorError = LMODE_ERROR;
+        _colorInfo = LMODE_INFO;
+    }
+
+    // Markers and disabled owner-drawn controls follow Notepad++'s own dialog colors
+    _linkColor = NppStyleKit::ThemeUtils::linkTextColor(g_nppData._nppHandle);
+    _disabledColor = NppStyleKit::ThemeUtils::disabledTextColor(g_nppData._nppHandle);
+
+    // Update the active colour based on the last message status
+    switch (_lastMessageStatus) {
+    case MessageStatus::Success: _statusMessageColor = _colorSuccess; break;
+    case MessageStatus::Error:   _statusMessageColor = _colorError;   break;
+    default:                     _statusMessageColor = _colorInfo;    break;
+    }
+
+    // Repaint owner-drawn controls so they pick up the new palette:
+    // status message, filter "(?)" marker, and engine selector "(L)/(E)".
+    InvalidateRect(GetDlgItem(_hSelf, IDC_STATUS_MESSAGE), nullptr, TRUE);
+    InvalidateRect(GetDlgItem(_hSelf, IDC_FILTER_HELP), nullptr, TRUE);
+    InvalidateRect(GetDlgItem(_hSelf, IDC_FORMULA_SUPPORT_ENGINE), nullptr, TRUE);
+
+    // Re-theme tooltip windows so they switch their dark/light skin
+    // alongside Notepad++. Tooltips originally pick up a theme via
+    // SetWindowTheme at creation time, but the skin doesn't follow
+    // later theme switches unless we reapply it explicitly.
+    //
+    // Light mode: pass nullptr to drop any DarkMode_Explorer override
+    //             and fall back to the default (light) appearance.
+    // Dark mode:  apply DarkMode_Explorer like at creation.
+    auto retheme = [isDark](HWND hTip) {
+        if (!hTip) return;
+        SetWindowTheme(hTip,
+            isDark ? L"DarkMode_Explorer" : nullptr,
+            nullptr);
+        };
+
+    for (HWND hTip : _ctrlTooltips) {
+        retheme(hTip);
+    }
+    retheme(_hHeaderTooltip);
+    retheme(_hUseListButtonTooltip);
+    retheme(_hTabTooltip);
+}
+
+// A theme resets the styles of both views: each one showing a highlighted document gets its column colors again
+void MultiReplace::refreshColumnStylesIfNeeded()
+{
+    for (const int view : { MAIN_VIEW, SUB_VIEW }) {
+        const HWND hSci = (view == MAIN_VIEW) ? g_nppData._scintillaMainHandle : g_nppData._scintillaSecondHandle;
+        if (!hSci || !::IsWindowVisible(hSci)) continue;
+        const LRESULT index = ::SendMessage(g_nppData._nppHandle, NPPM_GETCURRENTDOCINDEX, 0, view);
+        if (index < 0) continue;
+        const auto buffer = static_cast<CSVDocState::Buffer>(::SendMessage(g_nppData._nppHandle, NPPM_GETBUFFERIDFROMPOS, index, view));
+        if (hSci == _hScintilla ? _isColumnHighlighted : _csvDocs.highlighted(buffer))
+            applyColumnStyleColors(hSci);
+    }
+}
+
+// "Progress: [42%] C:\...\file.txt" for the status line during a file scan.
+// The path is shortened to the width the prefix leaves free in the status
+// control, measured with that control's own font.
+std::wstring MultiReplace::buildProgressStatus(const std::wstring& prefix, const std::wstring& path)
+{
+    HWND hStatus = GetDlgItem(_hSelf, IDC_STATUS_MESSAGE);
+    if (!hStatus) return prefix + path;
+
+    HDC hdc = GetDC(hStatus);
+    if (!hdc) return prefix + path;
+
+    HFONT hFont = reinterpret_cast<HFONT>(SendMessage(hStatus, WM_GETFONT, 0, 0));
+    HGDIOBJ oldFont = hFont ? SelectObject(hdc, hFont) : nullptr;
+
+    SIZE sz{};
+    GetTextExtentPoint32W(hdc, prefix.c_str(), static_cast<int>(prefix.length()), &sz);
+    RECT rc{};
+    GetClientRect(hStatus, &rc);
+    // Both operands must be int: RECT/SIZE members are LONG, and mixing the two
+    // leaves std::max's template parameter ambiguous.
+    const int avail = (std::max)(0, static_cast<int>(rc.right - rc.left) - static_cast<int>(sz.cx));
+
+    std::wstring shortPath = getShortenedFilePath(path, avail, hdc);
+
+    if (oldFont) SelectObject(hdc, oldFont);
+    ReleaseDC(hStatus, hdc);
+    return prefix + shortPath;
+}
+
+// Progress line for the file a Find/Replace in Files scan is at
+void MultiReplace::showScanProgress(int done, int total, const std::wstring& path)
+{
+    const int percent = static_cast<int>((static_cast<double>(done) / (std::max)(1, total)) * 100.0);
+    showStatusMessage(buildProgressStatus(LM.get(L"status_scan_progress", { std::to_wstring(percent) }) + L" ", path), MessageStatus::Info);
+}
+
+std::wstring MultiReplace::getShortenedFilePath(const std::wstring& path, int maxLength, HDC hDC) {
+    bool hdcProvided = true;
+
+    // If no HDC is provided, get the one for the main window (_hSelf)
+    if (hDC == nullptr) {
+        hDC = GetDC(_hSelf);  // Get the device context for _hSelf (less accurate)
+        hdcProvided = false;  // Mark that HDC was not provided externally
+    }
+
+    double dotWidth = 0.0;
+    SIZE charSize;
+    std::vector<double> characterWidths;
+
+    // Calculate the width of each character in the path and the width of the dots ("...")
+    for (wchar_t ch : path) {
+        GetTextExtentPoint32(hDC, &ch, 1, &charSize);
+        characterWidths.push_back(static_cast<double>(charSize.cx));
+        if (ch == L'.') {
+            dotWidth = static_cast<double>(charSize.cx);  // Store width of '.' separately
+        }
+    }
+
+    double totalDotsWidth = dotWidth * 3;  // Width for "..."
+
+    // Split the directory and filename
+    size_t lastSlashPos = path.find_last_of(L"\\/");
+    std::wstring directoryPart = (lastSlashPos != std::wstring::npos) ? path.substr(0, lastSlashPos + 1) : L"";
+    std::wstring fileName = (lastSlashPos != std::wstring::npos) ? path.substr(lastSlashPos + 1) : path;
+
+    // Calculate widths for directory and file name
+    double directoryWidth = 0.0, fileNameWidth = 0.0;
+
+    for (size_t i = 0; i < directoryPart.size(); ++i) {
+        directoryWidth += characterWidths[i];
+    }
+
+    for (size_t i = directoryPart.size(); i < path.size(); ++i) {
+        fileNameWidth += characterWidths[i];
+    }
+
+    std::wstring displayPath;
+    double currentWidth = 0.0;
+
+    // Shorten the file name if necessary
+    if (fileNameWidth + totalDotsWidth > maxLength) {
+        for (size_t i = directoryPart.size(); i < path.size(); ++i) {
+            if (currentWidth + characterWidths[i] + totalDotsWidth > maxLength) {
+                break;
+            }
+            displayPath += path[i];
+            currentWidth += characterWidths[i];
+        }
+        displayPath += L"...";
+    }
+    // Shorten the directory part if necessary
+    else if (directoryWidth + fileNameWidth > maxLength) {
+        for (size_t i = 0; i < directoryPart.size(); ++i) {
+            if (currentWidth + characterWidths[i] + totalDotsWidth + fileNameWidth > maxLength) {
+                break;
+            }
+            displayPath += directoryPart[i];
+            currentWidth += characterWidths[i];
+        }
+        displayPath += L"...";
+        displayPath += fileName;
+    }
+    else {
+        displayPath = path; // No shortening needed
+    }
+
+    // If we obtained HDC ourselves, release it
+    if (!hdcProvided) {
+        ReleaseDC(_hSelf, hDC);
+    }
+
+    return displayPath;
+}
+
+std::wstring MultiReplace::escapeForExtendedMode(const std::wstring& s)
+{
+    std::wstring out;
+    out.reserve(s.size() + 16);
+    for (wchar_t c : s) {
+        switch (c) {
+        case L'\\': out += L"\\\\"; break;
+        case L'\n': out += L"\\n";  break;
+        case L'\r': out += L"\\r";  break;
+        case L'\t': out += L"\\t";  break;
+        case L'\0': out += L"\\0";  break;
+        default:    out += c;       break;
+        }
+    }
+    return out;
+}
+
+std::wstring MultiReplace::escapeForRegexMode(const std::wstring& s)
+{
+    std::wstring out;
+    out.reserve(s.size() + 32);
+    for (size_t i = 0; i < s.size(); ++i) {
+        wchar_t c = s[i];
+        switch (c) {
+        case L'\\': case L'.': case L'+': case L'*': case L'?':
+        case L'(':  case L')': case L'[': case L']': case L'{': case L'}':
+        case L'|':  case L'^': case L'$':
+            out += L'\\';
+            out += c;
+            break;
+        case L'\r':
+            out += L"\\R";
+            if (i + 1 < s.size() && s[i + 1] == L'\n') ++i;
+            break;
+        case L'\n':
+            out += L"\\R";
+            break;
+        case L'\t':
+            out += L"\\t";
+            break;
+        default:
+            out += c;
+            break;
+        }
+    }
+    return out;
+}
+
+void MultiReplace::pickupSelectionIntoFindEdit()
+{
+    if (!_pickupSelection) return;
+    // Frozen while a Files run is going: it reads the field again for every file
+    if (!IsWindowEnabled(GetDlgItem(_hSelf, IDC_FIND_EDIT))) return;
+
+    std::wstring sel = getSelectedText();
+    if (sel.empty()) return;
+
+    if (_autoEscapeForFindInput) {
+        if (IsDlgButtonChecked(_hSelf, IDC_REGEX_RADIO) == BST_CHECKED) {
+            sel = escapeForRegexMode(sel);
+        }
+        else if (IsDlgButtonChecked(_hSelf, IDC_EXTENDED_RADIO) == BST_CHECKED) {
+            sel = escapeForExtendedMode(sel);
+        }
+    }
+
+    HWND hFind = GetDlgItem(_hSelf, IDC_FIND_EDIT);
+    SetWindowTextW(hFind, sel.c_str());
+
+    // After pickup: panel to the foreground, focus in the Find edit with
+    // its content selected - type to replace, Tab to move on, Enter to
+    // search (mirrors N++'s own S&R dialog). SetForegroundWindow matters
+    // for the Ctrl+Shift+H path: the editor owns the foreground at that
+    // moment, and a bare SetFocus would leave keyboard input flowing
+    // into the editor.
+    ::SetForegroundWindow(_hSelf);
+    ::SetFocus(hFind);
+    ::SendMessageW(hFind, EM_SETSEL, 0, -1);
+}
+
+void MultiReplace::activateAndFocusFindEdit()
+{
+    if (!_hSelf) return;
+    ::SetForegroundWindow(_hSelf);
+    if (HWND hFind = ::GetDlgItem(_hSelf, IDC_FIND_EDIT)) {
+        ::SetFocus(hFind);
+    }
+}
+
+std::wstring MultiReplace::getSelectedText()
+{
+    const HWND hView = currentEditorView();
+    if (!hView) return L"";
+
+    Sci_Position lengthWithNUL = static_cast<Sci_Position>(SendMessage(hView, SCI_GETSELTEXT, 0, 0));
+    if (lengthWithNUL <= 0) return L"";
+
+    std::string buffer(static_cast<size_t>(lengthWithNUL), '\0');
+    SendMessage(hView, SCI_GETSELTEXT, 0,
+        reinterpret_cast<LPARAM>(buffer.data()));
+
+    if (!buffer.empty() && buffer.back() == '\0') buffer.pop_back();
+
+    // Code page of the same view: the bound one may hold another document
+    const UINT sciCp = static_cast<UINT>(SendMessage(hView, SCI_GETCODEPAGE, 0, 0));
+    return Encoding::bytesToWString(buffer, sciCp);
+}
+
+LRESULT MultiReplace::getEOLLengthForLine(LRESULT line) {
+    LRESULT lineLen = send(SCI_LINELENGTH, line, 0);
+    if (lineLen == 0) {
+        return 0; // Empty line, no EOL
+    }
+
+    // We'll check up to the last 2 chars only:
+    LRESULT lineStart = send(SCI_POSITIONFROMLINE, line, 0);
+    LRESULT checkCount = (lineLen >= 2) ? 2 : 1;
+
+    // Read those chars via SCI_GETCHARAT
+    char last[2] = { 0, 0 };
+    for (LRESULT i = 0; i < checkCount; ++i) {
+        last[i] = static_cast<char>(
+            send(SCI_GETCHARAT, lineStart + lineLen - checkCount + i, 0)
+            );
+    }
+
+    // If we have 2 chars and they are '\r\n', that's EOL=2
+    if (checkCount == 2 && last[0] == '\r' && last[1] == '\n') {
+        return 2;
+    }
+    // Otherwise check if the last char is '\r' or '\n'
+    else if (last[checkCount - 1] == '\r' || last[checkCount - 1] == '\n') {
+        return 1;
+    }
+    return 0;
+}
+
+std::string MultiReplace::getEOLStyle() {
+    LRESULT eolMode = static_cast<LRESULT>(send(SCI_GETEOLMODE));
+    switch (eolMode) {
+    case SC_EOL_CRLF:
+        return "\r\n";
+    case SC_EOL_CR:
+        return "\r";
+    case SC_EOL_LF:
+        return "\n";
+    default:
+        return "\n";  // Defaulting to LF
+    }
+}
+
+sptr_t MultiReplace::send(unsigned int iMessage, uptr_t wParam, sptr_t lParam, bool useDirect) const {
+    // On exit Notepad++ destroys its views: a direct call could reach a deleted one, a message cannot
+    if (useDirect && _pSciMsg && !_isShuttingDown) {
+        return _pSciMsg(_pSciWndData, iMessage, wParam, lParam);
+    }
+    else {
+        return ::SendMessage(_hScintilla, iMessage, wParam, lParam);
+    }
+}
+
+bool MultiReplace::normalizeAndValidateNumber(std::string& str) {
+    // Trim spaces/tabs before classifying
+    auto isSpace = [](unsigned char c) noexcept { return c == ' ' || c == '\t'; };
+    std::size_t n = str.size(), t0 = 0, t1 = n;
+    while (t0 < n && isSpace((unsigned char)str[t0])) ++t0;
+    while (t1 > t0 && isSpace((unsigned char)str[t1 - 1])) --t1;
+    if (t1 <= t0) return false;
+
+    std::string_view trimmed(str.data() + t0, t1 - t0);
+
+    NumericToken::Token tok;
+    if (!NumericToken::classifyNumericField(trimmed, tok))
+        return false;
+
+    // Keep only the normalized numeric token ('.' normalized etc.)
+    str = tok.normalized;
+    return true;
+}
+
+int MultiReplace::getFontHeight(HWND hwnd, HFONT hFont) {
+    // Get the font size from the specified font and window
+    TEXTMETRIC tm;
+    HDC hdc = GetDC(hwnd);  // Get the device context for the specified window
+    SelectObject(hdc, hFont);  // Select the specified font into the DC
+    GetTextMetrics(hdc, &tm);  // Retrieve the text metrics for the font
+    int fontHeight = tm.tmHeight;  // Extract the font height
+    ReleaseDC(hwnd, hdc);  // Release the device context
+    return fontHeight;  // Return the font height
+}
+
+// The ranges typed in a panel field; reports errorMessage if the text is no valid list
+std::vector<NumberRanges::Range> MultiReplace::parseNumberRanges(const std::wstring& input, int maxValue, const std::wstring& errorMessage)
+{
+    std::vector<NumberRanges::Range> ranges;
+    if (!NumberRanges::parse(input, maxValue, ranges) || ranges.empty()) {
+        showStatusMessage(errorMessage, MessageStatus::Error);
+        ranges.clear();
+    }
+    return ranges;
+}
+
+UINT MultiReplace::getCurrentDocCodePage()
+{
+    // Ask Scintilla for the current code page (always non-negative)
+    LRESULT cp = send(SCI_GETCODEPAGE, 0, 0);
+
+    // If Scintilla ever returned 0 (undefined), fall back to ANSI
+    return static_cast<UINT>(cp != 0 ? cp : CP_ACP);
+}
+
+Sci_Position MultiReplace::advanceAfterMatch(const SearchResult& r) {
+    if (r.length > 0) return r.pos + r.length;
+    const Sci_Position after = static_cast<Sci_Position>(send(SCI_POSITIONAFTER, r.pos, 0));
+    const Sci_Position next = (after > r.pos) ? after : (r.pos + 1);
+    const Sci_Position docLen = static_cast<Sci_Position>(send(SCI_GETLENGTH, 0, 0));
+    return (next > docLen) ? docLen : next;
+}
+
+Sci_Position MultiReplace::ensureForwardProgress(Sci_Position candidate, const SearchResult& last) {
+    if (candidate > last.pos) return candidate;
+    const Sci_Position after = static_cast<Sci_Position>(send(SCI_POSITIONAFTER, last.pos, 0));
+    const Sci_Position next = (after > last.pos) ? after : (last.pos + 1);
+    const Sci_Position docLen = static_cast<Sci_Position>(send(SCI_GETLENGTH, 0, 0));
+    return (next > docLen) ? docLen : next;
+}
+
+void MultiReplace::setTextInDialogItem(HWND hDlg, int itemID, const std::wstring& text) {
+    ::SetDlgItemTextW(hDlg, itemID, text.c_str());
+}
+
+void MultiReplace::forceWrapRecalculation() {
+    int originalWrapMode = static_cast<int>(send(SCI_GETWRAPMODE));
+    if (originalWrapMode != SC_WRAP_NONE) {
+        send(SCI_SETWRAPMODE, SC_WRAP_NONE, 0);
+        send(SCI_SETWRAPMODE, originalWrapMode, 0);
+    }
+}
+
+#pragma endregion
+
+#pragma region FileOperations
+
+std::wstring MultiReplace::promptSaveListToFile(const TabState* tabHint) {
+    std::wstring mrlDescription = LM.get(L"filetype_mrl");        // "MultiReplace List (*.mrl)"
+    std::wstring csvExcelDescription = LM.get(L"filetype_csv_excel");  // "CSV (Excel) (*.csv)"
+
+    // Filter 0 = .mrl (internal, with settings block); 1 = plain Excel .csv.
+    // The picked extension drives the format (see resolveFormat).
+    FileDialogUtil::Params dlg;
+    dlg.owner = _hSelf;
+    dlg.title = LM.get(L"panel_save_list");
+    dlg.filters = {
+        { mrlDescription,      L"*.mrl" },
+        { csvExcelDescription, L"*.csv" }
+    };
+
+    // Resolve which tab's identity drives the default filename.
+    const TabState* tab = tabHint;
+    if (!tab && _activeTabIndex >= 0 &&
+        _activeTabIndex < static_cast<int>(_tabs.size())) {
+        tab = _tabs[_activeTabIndex].get();
+    }
+    const std::wstring tabPath = tab ? tab->filePath : _listFilePath;
+
+    if (!tabPath.empty()) {
+        dlg.defaultPath = tabPath;
+    }
+    else if (tab && !tab->name.empty()) {
+        // Save filename mirrors the tab label so what the user sees in
+        // the tab is what they get on disk.
+        dlg.defaultPath = tab->name + L".mrl";
+    }
+    else {
+        dlg.defaultPath = LM.get(L"tab_untitled") + L".mrl";
+    }
+
+    // Pre-select the filter that matches the current file's extension, so a
+    // Save As on an open .csv defaults to the CSV filter instead of .mrl
+    // (which, with the filter-wins rule below, would silently turn it into
+    // .mrl). defaultExtension follows the filter so a typed bare name picks
+    // up the right suffix; OnTypeChange keeps both in sync after that.
+    const std::wstring defExt = lowerExtension(dlg.defaultPath);
+    if (defExt == L"csv") {
+        dlg.initialFilterIndex = 1;        // CSV (Excel)
+        dlg.defaultExtension = L"csv";
+    }
+    else {
+        dlg.initialFilterIndex = 0;        // .mrl
+        dlg.defaultExtension = L"mrl";
+    }
+    dlg.pathMustExist = true;
+
+    // OnTypeChange already follows the filter live in the edit box, but
+    // applyExtensionForFilter is still the source of truth after OK in
+    // case the user manually typed a mismatched extension.
+    FileDialogUtil::Result picked = FileDialogUtil::showSave(dlg);
+    if (!picked.ok) return std::wstring();
+
+    // Force the extension to match the picked filter (Word-style): the
+    // chosen file type wins over a mismatched typed extension.
+    std::wstring filePath = applyExtensionForFilter(picked.path, picked.filterIndex + 1);
+
+    // Confirm overwrite against the FINAL path so the prompt always names
+    // the file that is actually written.
+    std::error_code ec;
+    if (std::filesystem::exists(filePath, ec)) {
+        std::wstring shortPath = getShortenedFilePath(filePath, 500);
+        int answer = MessageBox(g_nppData._nppHandle,
+            LM.get(L"msgbox_confirm_overwrite_file", { shortPath }).c_str(),
+            LM.get(L"msgbox_title_confirm").c_str(),
+            MB_ICONWARNING | MB_YESNO);
+        if (answer != IDYES) return std::wstring();
+    }
+
+    return filePath;
+}
+
+namespace {
+    // Settings block format is line-based Key=Value, bracketed by the
+    // header "[MultiReplace-Settings]" and terminator "[End]". Placed
+    // at the very top of a CSV, before the header row. User-Save writes
+    // it; snapshots/exports do not. Missing keys fall back to plugin
+    // defaults, matching how [Tabs]/Tab_N_* keys are read from the INI.
+
+    // RAII guard for _suppressLiveWidthSync (SuppressWidthSyncGuard) now
+    // lives in MultiReplacePanel.h as a MultiReplace nested type, shared
+    // with MultiReplacePanel_FlowTabs.cpp.
+
+    // Helper: emit one raw Key=Value line (no escaping).
+    void writeRawSettingsLine(std::ostream& out, const wchar_t* key, const std::wstring& rawValue) {
+        std::wstring line = std::wstring(key) + L"=" + rawValue + L"\n";
+        out << Encoding::wstringToUTF8(line);
+    }
+
+    // String values are CSV-escaped so they roundtrip safely through
+    // the preamble parser even if they contain '=', '\n', '"' or '\\'.
+    // Matches the string-handling convention used in the INI.
+    void writeSettingsLineUTF8(std::ostream& out, const wchar_t* key, const std::wstring& value) {
+        writeRawSettingsLine(out, key, StringUtils::escapeQuoted(value));
+    }
+
+    // Numeric values are written raw (no quotes). Same convention as the INI.
+    void writeSettingsLineUTF8(std::ostream& out, const wchar_t* key, int value) {
+        writeRawSettingsLine(out, key, std::to_wstring(value));
+    }
+
+    void writeSettingsLineUTF8(std::ostream& out, const wchar_t* key, bool value) {
+        writeRawSettingsLine(out, key, std::wstring(value ? L"1" : L"0"));
+    }
+
+    // Local helpers mirroring CFG.readXxx(section, key, default).
+    bool readMapBool(const std::map<std::wstring, std::wstring>& m, const wchar_t* key, bool def) {
+        auto it = m.find(key);
+        if (it == m.end()) return def;
+        return it->second == L"1";
+    }
+
+    int readMapInt(const std::map<std::wstring, std::wstring>& m, const wchar_t* key, int def) {
+        auto it = m.find(key);
+        if (it == m.end()) return def;
+        try { return std::stoi(it->second); }
+        catch (...) { return def; }
+    }
+
+    std::wstring readMapString(const std::map<std::wstring, std::wstring>& m, const wchar_t* key, const std::wstring& def) {
+        auto it = m.find(key);
+        if (it == m.end()) return def;
+        return it->second;
+    }
+
+    // Bumped when the settings/CSV schema changes incompatibly.
+    // Adding optional columns does NOT require a bump.
+    constexpr int SETTINGS_FORMAT_VERSION = 1;
+
+    // Write the per-list settings block into an open CSV stream.
+    // Contains only LIST semantics (search mode, scope). Workspace
+    // preferences like column widths / visibility / locks / order
+    // are persisted per-tab in the INI - writing them here would
+    // leak one user's layout to another when the CSV is shared.
+    void writeSettingsBlock(std::ostream& out, const TabState& tab) {
+        out << "[MultiReplace-Settings]\n";
+
+        writeSettingsLineUTF8(out, L"FormatVersion", SETTINGS_FORMAT_VERSION);
+
+        writeSettingsLineUTF8(out, L"SearchMode", tab.searchMode);
+        writeSettingsLineUTF8(out, L"WholeWord", tab.wholeWord);
+        writeSettingsLineUTF8(out, L"MatchCase", tab.matchCase);
+        writeSettingsLineUTF8(out, L"FormulaSupport", tab.formulaSupport);
+        writeSettingsLineUTF8(out, L"WrapAround", tab.wrapAround);
+        writeSettingsLineUTF8(out, L"ReplaceAtMatches", tab.replaceAtMatches);
+        writeSettingsLineUTF8(out, L"ReplaceAtMatchesEdit", tab.replaceAtMatchesEdit);
+        writeSettingsLineUTF8(out, L"OnePass", tab.onePass);
+
+        writeSettingsLineUTF8(out, L"Scope", tab.scope);
+        writeSettingsLineUTF8(out, L"CSVCols", tab.csvCols);
+        writeSettingsLineUTF8(out, L"CSVDelim", tab.csvDelim);
+        writeSettingsLineUTF8(out, L"CSVQuote", tab.csvQuote);
+
+        // Formula engine choice. Recipients of a shared list need to
+        // run it on the engine the author intended; without this line
+        // an ExprTk-targeted list would silently run on Lua and vice
+        // versa, raising confusing parser errors.
+        writeSettingsLineUTF8(out, L"Engine",
+            std::wstring(MultiReplaceEngine::engineTypeToString(tab.engine)));
+
+        out << "[End]\n";
+    }
+
+    // Peek the first line; if it is the settings block header, parse
+    // the block into the map and return true. Otherwise rewind the
+    // stream so the caller can read the CSV header row normally.
+    // String values are unescaped here so map consumers work with the
+    // final value. unescapeCsvValue is safe on unquoted numeric values
+    // (passes them through unchanged).
+    bool tryReadSettingsBlock(std::wstringstream& in, std::map<std::wstring, std::wstring>& out) {
+        std::streampos start = in.tellg();
+        std::wstring line;
+        if (!std::getline(in, line)) return false;
+
+        // Trim trailing CR (binary reads on Windows).
+        if (!line.empty() && line.back() == L'\r') line.pop_back();
+
+        if (line != L"[MultiReplace-Settings]") {
+            in.clear();
+            in.seekg(start);
+            return false;
+        }
+
+        while (std::getline(in, line)) {
+            if (!line.empty() && line.back() == L'\r') line.pop_back();
+            if (line == L"[End]") return true;
+
+            const size_t eq = line.find(L'=');
+            if (eq == std::wstring::npos) continue; // skip malformed
+            out[line.substr(0, eq)] = StringUtils::unescapeQuoted(line.substr(eq + 1));
+        }
+
+        // Missing [End] - treat as malformed: keep what we parsed so
+        // far; caller will still proceed to the CSV header.
+        return true;
+    }
+
+    // Apply a parsed settings map onto a TabState. Same rationale as
+    // writeSettingsBlock: only list-semantic fields are read; layout
+    // fields are ignored (older CSVs may still contain them).
+    void applySettingsMapToTab(const std::map<std::wstring, std::wstring>& s, TabState& tab) {
+        // Reserved for future schema branching; old files default to 1.
+        const int version = readMapInt(s, L"FormatVersion", 1);
+        (void)version;
+
+        // TabName entries from older files are intentionally ignored:
+        // tab labels are always derived from the file name now.
+
+        tab.searchMode = readMapInt(s, L"SearchMode", 0);
+        tab.wholeWord = readMapBool(s, L"WholeWord", false);
+        tab.matchCase = readMapBool(s, L"MatchCase", false);
+        tab.formulaSupport = readMapBool(s, L"FormulaSupport",
+            readMapBool(s, L"UseVariables", false));
+        tab.wrapAround = readMapBool(s, L"WrapAround", false);
+        tab.replaceAtMatches = readMapBool(s, L"ReplaceAtMatches", false);
+        tab.replaceAtMatchesEdit = readMapString(s, L"ReplaceAtMatchesEdit", L"1");
+        tab.onePass = readMapBool(s, L"OnePass", false);
+
+        tab.scope = readMapInt(s, L"Scope", 0);
+        tab.csvCols = readMapString(s, L"CSVCols", L"1-50");
+        tab.csvDelim = readMapString(s, L"CSVDelim", L",");
+        tab.csvQuote = readMapString(s, L"CSVQuote", L"\"");
+
+        // Formula engine. Files written by older builds have no
+        // Engine= line; for those we default to Lua, matching the
+        // pre-ExprTk world where every list was implicitly Lua. Newer
+        // files write the field explicitly so a recipient runs the
+        // list on the same engine the author intended. Drop any
+        // cached engine instance because the type may have changed -
+        // getActiveEngine() will lazily rebuild it.
+        const std::wstring engineStr = readMapString(s, L"Engine", L"Lua");
+        const auto newEngine = MultiReplaceEngine::engineTypeFromString(engineStr);
+        if (tab.engine != newEngine) {
+            tab.engine = newEngine;
+            tab.engineInstance.reset();
+        }
+    }
+} // namespace
+
+bool MultiReplace::saveTabToFile(const std::wstring& filePath, const std::vector<ReplaceItemData>& list, const TabState& tab) {
+    const FileFormat fmt = resolveFormat(filePath);
+
+    std::ostringstream content;
+    content.write("\xEF\xBB\xBF", 3);
+
+    if (fmt.hasSettingsBlock) {
+        writeSettingsBlock(content, tab);
+    }
+
+    std::string utf8Header = Encoding::wstringToUTF8(ListCodec::headerLine(fmt.delimiter) + L"\n");
+    content << utf8Header;
+
+    for (const ReplaceItemData& item : list) {
+        std::wstring line = ListCodec::itemToRow(item, true, fmt.dialect, fmt.delimiter) + L"\n";
+        std::string utf8Line = Encoding::wstringToUTF8(line);
+        content << utf8Line;
+    }
+
+    // Through a temp file beside the target: a crash or write error mid-save
+    // leaves the original file intact instead of a truncated / preamble-less one
+    return AtomicFile::write(std::filesystem::path(filePath), content.str());
+}
+
+bool MultiReplace::saveListToFile(const std::wstring& filePath, const std::vector<ReplaceItemData>& list) {
+    const FileFormat fmt = resolveFormat(filePath);
+    const bool active = (_activeTabIndex >= 0 && _activeTabIndex < static_cast<int>(_tabs.size()));
+
+    if (fmt.hasSettingsBlock && active) {
+        captureStateIntoTab(*_tabs[_activeTabIndex]);
+    }
+
+    // emptyTab is only consumed by saveTabToFile when no active tab exists.
+    static const TabState emptyTab;
+    const TabState* tabForBlock = active ? _tabs[_activeTabIndex].get() : nullptr;
+    const bool ok = saveTabToFile(filePath, list, tabForBlock ? *tabForBlock : emptyTab);
+
+    if (!ok) {
+        showStatusMessage(LM.get(L"status_unable_to_save_file"), MessageStatus::Error);
+        return false;
+    }
+
+    const wchar_t* savedKey = (fmt.dialect == CSVListFormat::Dialect::MR)
+        ? L"status_saved_items_to_mrl"
+        : L"status_saved_items_to_csv";
+    showStatusMessage(LM.get(savedKey, { std::to_wstring(list.size()) }), MessageStatus::Success);
+
+    // Update the file path and original hash after a successful save
+    _listFilePath = filePath;
+    _originalListHash = ListHash::baselineOf(list);
+
+    // Clear dirty flags - list is now in sync with file
+    for (auto& item : _replaceListData) {
+        if (item.isDirty) {
+            item.isDirty = false;
+        }
+    }
+    InvalidateRect(_replaceListView, nullptr, TRUE);
+
+    // Mirror the clean state onto the active tab's snapshot so it
+    // stays coherent with the live list, even before a tab-switch
+    // capture.
+    if (active) {
+        TabState& tab = *_tabs[_activeTabIndex];
+        tab.filePath = filePath;
+        tab.originalHash = _originalListHash;
+        for (auto& item : tab.data) item.isDirty = false;
+
+        try {
+            std::wstring stem = std::filesystem::path(filePath).stem().wstring();
+            if (!stem.empty()) tab.name = stem;
+        }
+        catch (...) {}
+
+        clearTabDirty(_activeTabIndex);
+        rebuildTabControl();
+    }
+    return true;
+}
+
+// Save-All: writes every dirty tab. Tabs with a path are saved
+// silently; tabs without a path show a Save As dialog per tab
+// (user can cancel individually, like Notepad++).
+void MultiReplace::saveAllTabs()
+{
+    if (_tabs.empty()) return;
+
+    // Bring the active tab's live state into its TabState so the
+    // dirty check and the settings block we write are current.
+    if (_activeTabIndex >= 0 && _activeTabIndex < static_cast<int>(_tabs.size())) {
+        if (_hwndEdit) closeEditField(true);
+        captureStateIntoTab(*_tabs[_activeTabIndex]);
+    }
+
+    int savedCount = 0;
+    int skippedCount = 0;
+    int errorCount = 0;
+
+    for (size_t i = 0; i < _tabs.size(); ++i) {
+        TabState& tab = *_tabs[i];
+        const bool isActive = (static_cast<int>(i) == _activeTabIndex);
+
+        // Data source: live list for active tab, stored data otherwise.
+        const std::vector<ReplaceItemData>& data = isActive ? _replaceListData : tab.data;
+
+        // Not dirty - skip.
+        if (tab.originalHash.matches(data)) continue;
+
+        std::wstring targetPath = tab.filePath;
+
+        // Untitled / AutoCache: prompt the user per tab, exactly like
+        // Notepad++ does. Cancelling the dialog skips this tab.
+        if (targetPath.empty()) {
+            targetPath = promptSaveListToFile(&tab);
+            if (targetPath.empty()) {
+                ++skippedCount;
+                continue;
+            }
+        }
+
+        if (!saveTabToFile(targetPath, data, tab)) {
+            ++errorCount;
+            continue;
+        }
+
+        tab.filePath = targetPath;
+        tab.originalHash = ListHash::baselineOf(data);
+
+        try {
+            std::wstring stem = std::filesystem::path(targetPath).stem().wstring();
+            if (!stem.empty()) tab.name = stem;
+        }
+        catch (...) {}
+
+        if (isActive) {
+            _listFilePath = targetPath;
+            _originalListHash = tab.originalHash;
+            // Clear per-item dirty flags on the live list.
+            for (auto& item : _replaceListData) item.isDirty = false;
+            InvalidateRect(_replaceListView, nullptr, TRUE);
+        }
+        else {
+            // Non-active tab: clear dirty flags on its stored data so
+            // the flags do not linger when the user switches back.
+            for (auto& item : tab.data) item.isDirty = false;
+        }
+
+        clearTabDirty(static_cast<int>(i));
+        ++savedCount;
+    }
+
+    // Tab labels may have changed (untitled -> named) and dirty markers
+    // should disappear for saved tabs.
+    rebuildTabControl();
+
+    if (savedCount == 0 && skippedCount == 0 && errorCount == 0) {
+        showStatusMessage(LM.get(L"status_save_all_nothing"), MessageStatus::Info);
+    }
+    else if (errorCount > 0) {
+        showStatusMessage(
+            LM.get(L"status_save_all_errors",
+                { std::to_wstring(savedCount), std::to_wstring(errorCount) }),
+            MessageStatus::Error);
+    }
+    else {
+        showStatusMessage(
+            LM.get(L"status_save_all_done", { std::to_wstring(savedCount) }),
+            MessageStatus::Success);
+    }
+}
+
+// 3-button Save/Don't save/Cancel prompt for the tab at tabIndex.
+int MultiReplace::checkForUnsavedChanges(int tabIndex) {
+    if (tabIndex < 0 || tabIndex >= static_cast<int>(_tabs.size())) return IDYES;
+    TabState* tab = _tabs[tabIndex].get();
+
+    // For the active tab the live data holds the most recent edits;
+    // for inactive tabs the stored tab.data is authoritative.
+    const bool isActive = (tabIndex == _activeTabIndex);
+
+    if (tab->originalHash.matches(isActive ? _replaceListData : tab->data)) return IDYES;  // not dirty, proceed
+
+    // Message identifies the tab by filePath, or by tab name for
+    // untitled tabs, so the user knows which tab is being asked about.
+    std::wstring message;
+    if (!tab->filePath.empty()) {
+        std::wstring shortened = getShortenedFilePath(tab->filePath, 500);
+        message = LM.get(L"msgbox_unsaved_changes_file", { shortened });
+    }
+    else {
+        message = LM.get(L"msgbox_unsaved_changes_tab", { tab->name });
+    }
+
+    int result = MessageBox(
+        g_nppData._nppHandle,
+        message.c_str(),
+        LM.get(L"msgbox_title_save_list").c_str(),
+        MB_ICONWARNING | MB_YESNOCANCEL
+    );
+
+    if (result == IDNO)     return IDNO;      // discard changes
+    if (result == IDCANCEL) return IDCANCEL;  // abort outer action
+
+    // IDYES: save. Any save failure returns IDCANCEL so the caller's
+    // destructive action (close/clear/load) aborts without data loss.
+    if (isActive) {
+        if (!_listFilePath.empty()) {
+            if (!saveListToFile(_listFilePath, _replaceListData)) return IDCANCEL;
+            return IDYES;
+        }
+        std::wstring filePath = promptSaveListToFile();
+        if (filePath.empty()) return IDCANCEL;
+        if (!saveListToFile(filePath, _replaceListData)) return IDCANCEL;
+        return IDYES;
+    }
+
+    // Inactive untitled tab: switch to it so the Save-As prompt runs
+    // in the right tab's context and the save lands there.
+    if (tab->filePath.empty()) {
+        switchToTab(tabIndex);
+        std::wstring filePath = promptSaveListToFile();
+        if (filePath.empty()) return IDCANCEL;
+        if (!saveListToFile(filePath, _replaceListData)) return IDCANCEL;
+        return IDYES;
+    }
+
+    // Named inactive tab: same pattern as saveAllTabs - format follows the
+    // file extension, mirror baseline/dirty state onto the tab.
+    if (saveTabToFile(tab->filePath, tab->data, *tab)) {
+        tab->originalHash = ListHash::baselineOf(tab->data);
+        for (auto& item : tab->data) item.isDirty = false;
+        clearTabDirty(tabIndex);
+        rebuildTabControl();
+        return IDYES;
+    }
+
+    // Save failed: surface the error, abort the outer action.
+    showStatusMessage(LM.get(L"status_unable_to_save_file"), MessageStatus::Error);
+    return IDCANCEL;
+}
+
+void MultiReplace::loadListFromFileSilent(const std::wstring& filePath, std::vector<ReplaceItemData>& list, TabState* tabForSettings, bool raiseLegacyDialog) {
+    // Open the CSV file
+    std::ifstream inFile(std::filesystem::path(filePath), std::ios::binary);
+    if (!inFile.is_open()) {
+        std::wstring shortenedFilePathW = getShortenedFilePath(filePath, 500);
+        throw ListLoadException(Encoding::wstringToUTF8(LM.get(L"status_unable_to_open_file", { shortenedFilePathW })));
+    }
+
+    // Read raw bytes
+    std::string raw((std::istreambuf_iterator<char>(inFile)), std::istreambuf_iterator<char>());
+    inFile.close();
+
+    // [BOM REMOVAL] strip BOM bytes if present
+    size_t offset = 0;
+    UINT cp = CP_UTF8;                                    // assume UTF-8
+    if (raw.size() >= 3
+        && static_cast<unsigned char>(raw[0]) == 0xEF
+        && static_cast<unsigned char>(raw[1]) == 0xBB
+        && static_cast<unsigned char>(raw[2]) == 0xBF)
+    {
+        offset = 3;                                       // skip BOM
+    }
+    else if (!Encoding::isValidUTF8(raw.data(), raw.size())) {
+        cp = CP_ACP;                                      // fallback to ANSI
+    }
+
+    // Convert UTF-8 or ANSI bytes to std::wstring
+    int wlen = MultiByteToWideChar(cp, 0, raw.c_str() + offset, static_cast<int>(raw.size() - offset), nullptr, 0);
+    std::wstring content(wlen, L'\0');
+    MultiByteToWideChar(cp, 0, raw.c_str() + offset, static_cast<int>(raw.size() - offset), &content[0], wlen);
+
+    std::wstringstream contentStream(content);
+
+    // Settings block only for .mrl; .mrtab and plain CSV start with data.
+    const FileFormat fmt = resolveFormat(filePath);
+
+    if (fmt.hasSettingsBlock) {
+        std::map<std::wstring, std::wstring> blockMap;
+        if (tryReadSettingsBlock(contentStream, blockMap) && tabForSettings) {
+            applySettingsMapToTab(blockMap, *tabForSettings);
+        }
+    }
+
+    // Read the remaining CSV text (after the optional settings block)
+    // and split it quote-aware so multi-line quoted fields stay intact.
+    // Record 0 is the header; the rest are data rows.
+    std::wstring csvText(
+        (std::istreambuf_iterator<wchar_t>(contentStream)),
+        std::istreambuf_iterator<wchar_t>());
+
+    // [v5-legacy] A V5 list under a non-.mrl name (e.g. .csv or the pre-v6
+    // .ini) carries the old "Use Variables" header and is the internal
+    // format. Recognize it up front so it decodes as Mr on the first read -
+    // no second pass, no garbled intermediate. The dialog path below still
+    // prompts a rename instead of adopting it silently.
+    CSVListFormat::Dialect dialect = fmt.dialect;
+    if (!raiseLegacyDialog && dialect == CSVListFormat::Dialect::RFC4180 &&
+        firstLineHasLegacyUseVariablesHeader(csvText)) {
+        dialect = CSVListFormat::Dialect::MR;
+    }
+
+    // Plain CSV may use comma or semicolon; sniff it from the header.
+    // The internal escaped format is always comma-separated.
+    const wchar_t delimiter = (dialect == CSVListFormat::Dialect::RFC4180)
+        ? CSVListFormat::detectDelimiter(csvText)
+        : L',';
+    std::vector<std::vector<std::wstring>> records =
+        CSVListFormat::readRecords(csvText, dialect, delimiter);
+    if (records.empty()) {
+        throw ListLoadException(Encoding::wstringToUTF8(LM.get(L"status_invalid_column_count")));
+    }
+
+    const std::vector<std::wstring>& headerCells = records.front();
+    const CSVListFormat::HeaderIndex hdr = CSVListFormat::buildIndex(headerCells);
+    const bool nameBased = hdr.looksLikeNames;
+
+    // Legacy v5 list under non-.mrl name: prompt rename instead of mangling.
+    if (raiseLegacyDialog &&
+        lowerExtension(filePath) != L"mrl" &&
+        ListCodec::hasLegacyUseVariablesHeader(headerCells)) {
+        throw LegacyMRLCSVException();
+    }
+
+    // Legacy pre-V5 header: UseVariables column placed Regex before
+    // Extended; swap the two flags on read. Kept as the migration path for
+    // old lists renamed to .mrl (see the Use-Variables guard above).
+    const bool swapRegexExtended = nameBased && ListCodec::needsRegexExtendedSwap(hdr, headerCells);
+
+    // Find is required; everything else has a default.
+    if (nameBased && !hdr.hasFind) {
+        throw ListLoadException(Encoding::wstringToUTF8(LM.get(L"status_invalid_column_count")));
+    }
+
+    // Temporary list to hold parsed items
+    std::vector<ReplaceItemData> tempList;
+
+    // Process each data record (skip record 0, the header).
+    for (size_t r = 1; r < records.size(); ++r) {
+        const std::vector<std::wstring>& columns = records[r];
+
+        try {
+            ReplaceItemData item;
+            if (nameBased) {
+                item = ListCodec::rowToItem(hdr, columns, swapRegexExtended);
+            }
+            else {
+                // Legacy positional: 8=pre-comment, 9=+Comments, 10=+LastModified.
+                // Column-count guard stays here to keep the localized message.
+                if (columns.size() < 8 || columns.size() > 10) {
+                    throw ListLoadException(Encoding::wstringToUTF8(LM.get(L"status_invalid_column_count")));
+                }
+                item = ListCodec::rowToItemPositional(columns);
+            }
+            tempList.push_back(item);
+        }
+        catch (const ListLoadException&) {
+            throw;
+        }
+        catch (const std::exception&) {
+            throw ListLoadException(Encoding::wstringToUTF8(LM.get(L"status_invalid_data_in_columns")));
+        }
+    }
+
+    // Loaded entries are new to the list, also when it is loaded again
+    for (ReplaceItemData& item : tempList) item.id = generateUniqueID();
+
+    // Transfer parsed data to the target list. An empty list (header
+    // row only, no data rows) is a VALID state - for example, the
+    // snapshot of an untitled tab the user never added anything to.
+    // Callers that treat "empty" as an error condition do so via a
+    // post-load check on the list, not an exception here.
+    list = std::move(tempList);
+}
+
+void MultiReplace::loadListFromFileIntoNewTab(const std::wstring& filePath)
+{
+    // Commit an in-progress list cell edit before we move away, and
+    // capture live UI state (column widths, search options, etc.)
+    // into the outgoing tab so the incoming tab's layout inheritance
+    // sees up-to-date values.
+    if (_hwndEdit) {
+        closeEditField(true);
+    }
+    if (_activeTabIndex >= 0 && _activeTabIndex < static_cast<int>(_tabs.size())) {
+        captureStateIntoTab(*_tabs[_activeTabIndex]);
+    }
+
+    // Build the new tab. If the load fails we discard it before pushing.
+    auto tab = std::make_unique<TabState>();
+
+    // Inherit layout from the (now up-to-date) outgoing tab.
+    inheritLayoutFromActiveTab(*tab);
+
+    std::vector<ReplaceItemData> loaded;
+    try {
+        loadListFromFileSilent(filePath, loaded, tab.get(), /*raiseLegacyDialog=*/true);
+    }
+    catch (const LegacyMRLCSVException&) {
+        // Old MultiReplace list opened via the .csv (Excel) path. Guide the
+        // user with a TaskDialog: the rename action is the main instruction
+        // (large, emphasized), the reason follows as plain content.
+        TASKDIALOGCONFIG tdc = { sizeof(TASKDIALOGCONFIG) };
+        tdc.hwndParent = g_nppData._nppHandle;
+        tdc.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW | TDF_SIZE_TO_CONTENT;
+        tdc.pszWindowTitle = LM.getLPCW(L"legacy_csv_title");
+        tdc.pszMainInstruction = LM.getLPCW(L"legacy_csv_instruction");
+        tdc.pszContent = LM.getLPCW(L"legacy_csv_message");
+        tdc.pszMainIcon = TD_INFORMATION_ICON;
+        tdc.dwCommonButtons = TDCBF_OK_BUTTON;
+        TaskDialogIndirect(&tdc, nullptr, nullptr, nullptr);
+        return;
+    }
+    catch (const ListLoadException& ex) {
+        showStatusMessage(Encoding::utf8ToWString(ex.what()), MessageStatus::Error);
+        return;
+    }
+
+    // Tab name follows the file stem; the preamble no longer carries one.
+    std::wstring tabName;
+    try {
+        tabName = std::filesystem::path(filePath).stem().wstring();
+    }
+    catch (...) {}
+    if (tabName.empty()) tabName = LM.get(L"tab_untitled");
+    tab->name = tabName;
+
+    tab->id = _nextTabID++;
+    tab->filePath = filePath;
+    tab->data = std::move(loaded);
+    tab->originalHash = ListHash::baselineOf(tab->data);
+
+    _tabs.push_back(std::move(tab));
+    _activeTabIndex = static_cast<int>(_tabs.size()) - 1;
+
+    URM.setActiveTab(_tabs[_activeTabIndex]->id);
+
+    SuppressWidthSyncGuard widthGuard(_suppressLiveWidthSync);
+
+    restoreStateFromTab(*_tabs[_activeTabIndex]);
+
+    rebuildTabControl();
+
+    // Full UI refresh to reflect settings merged from the file's block.
+    // Respects the lazy-relayout flag: if the window was resized while
+    // this tab was inactive, the stored widths no longer fit and a
+    // full Redistribute pass is needed; otherwise the stored widths
+    // stand as they were captured.
+    if (_replaceListView) {
+        const bool needsRelayout = _tabs[_activeTabIndex]->needsRelayout;
+        const WidthMode mode = needsRelayout
+            ? WidthMode::Redistribute : WidthMode::UseStored;
+
+        SendMessage(_replaceListView, WM_SETREDRAW, FALSE, 0);
+        createListViewColumns(mode);
+        autoShowCommentsColumn();
+        ListView_SetItemCountEx(_replaceListView,
+            static_cast<int>(_replaceListData.size()), LVSICF_NOINVALIDATEALL);
+        SendMessage(_replaceListView, WM_SETREDRAW, TRUE, 0);
+        InvalidateRect(_replaceListView, nullptr, TRUE);
+
+        _tabs[_activeTabIndex]->needsRelayout = false;
+    }
+    setUIElementVisibility();
+    updateHeaderSelection();
+
+    if (_replaceListData.empty()) {
+        showStatusMessage(LM.get(L"status_no_valid_items_in_csv"), MessageStatus::Error);
+    }
+    else {
+        const wchar_t* loadedKey = (resolveFormat(filePath).dialect == CSVListFormat::Dialect::MR)
+            ? L"status_items_loaded_from_mrl"
+            : L"status_items_loaded_from_csv";
+        showStatusMessage(LM.get(loadedKey,
+            { std::to_wstring(_replaceListData.size()) }), MessageStatus::Success);
+    }
+}
+
+void MultiReplace::autoShowCommentsColumn() {
+    if (_isCommentsColumnVisible) return;
+
+    bool hasComments = std::any_of(_replaceListData.begin(), _replaceListData.end(),
+        [](const ReplaceItemData& item) { return !item.comments.empty(); });
+
+    if (hasComments) {
+        _isCommentsColumnVisible = true;
+        if (_replaceListView) {
+            createListViewColumns();
+            InvalidateRect(_replaceListView, nullptr, TRUE);
+        }
+    }
+}
+
+void MultiReplace::checkForFileChangesAtStartup() {
+    // Walk all tabs and prompt per tab if its file has changed.
+    // Non-active tabs have their data updated in-place; the active
+    // tab also needs its live state (_replaceListData / _originalListHash)
+    // refreshed so the ListView reflects the new content.
+    for (size_t i = 0; i < _tabs.size(); ++i) {
+        TabState& tab = *_tabs[i];
+        if (tab.filePath.empty()) continue;
+
+        const bool isActive = (static_cast<int>(i) == _activeTabIndex);
+
+        checkSingleTabForFileChange(static_cast<int>(i));
+
+        if (isActive) {
+            // Mirror the (possibly updated) tab state back into the
+            // live working members.
+            _replaceListData = tab.data;
+            _listFilePath = tab.filePath;
+            _originalListHash = tab.originalHash;
+            autoShowCommentsColumn();
+            ListView_SetItemCountEx(_replaceListView, _replaceListData.size(), LVSICF_NOINVALIDATEALL);
+            InvalidateRect(_replaceListView, nullptr, TRUE);
+        }
+    }
+
+    // No status message here: snapshot loading is plumbing, not a
+    // user-initiated load. Success/error messages would be noise.
+}
+
+#pragma endregion
+
+// Settings, tab state, Tandem and the tab commands live in MultiReplacePanel_Settings.cpp,
+// MultiReplacePanel_TabState.cpp, MultiReplacePanel_Tandem.cpp and MultiReplacePanel_FlowTabs.cpp.
+
+#pragma region Event Handling -- triggered in beNotified() in MultiReplace.cpp
+
+void MultiReplace::processTextChange(SCNotification* notifyCode) {
+    if (_instance) _instance->followLineOrder(notifyCode);
+    if (!_isLoggingEnabled) {
+        return;
+    }
+
+    Sci_Position cursorPosition = notifyCode->position;
+    Sci_Position addedLines = notifyCode->linesAdded;
+    Sci_Position notifyLength = notifyCode->length;
+
+    Sci_Position lineNumber = ::SendMessage(getScintillaHandle(), SCI_LINEFROMPOSITION, cursorPosition, 0);
+    if (notifyCode->modificationType & SC_MOD_INSERTTEXT) {
+        if (addedLines != 0) {
+            _logChanges.push_back({ ChangeType::Modify, lineNumber });
+            Sci_Position lineStart = ::SendMessage(getScintillaHandle(), SCI_POSITIONFROMLINE, lineNumber, 0);
+            Sci_Position insertLineNumber = (cursorPosition == lineStart) ? lineNumber : lineNumber + 1;
+            LogEntry insertEntry;
+            insertEntry.changeType = ChangeType::Insert;
+            insertEntry.lineNumber = insertLineNumber;
+            insertEntry.blockSize = static_cast<Sci_Position>(std::abs(addedLines));
+            _logChanges.push_back(insertEntry);
+        }
+        else {
+            // Check if the last entry is a Modify on the same line
+            if (_logChanges.empty() || _logChanges.back().changeType != ChangeType::Modify || _logChanges.back().lineNumber != lineNumber) {
+                _logChanges.push_back({ ChangeType::Modify, lineNumber });
+            }
+        }
+    }
+    else if (notifyCode->modificationType & SC_MOD_DELETETEXT) {
+        if (addedLines != 0) {
+            // Special handling for deletions at position 0
+            if (cursorPosition == 0 && notifyLength == 0) {
+                _logChanges.push_back({ ChangeType::Delete, 0 });
+                return;
+            }
+
+            // Determine where deletion actually occurred
+            Sci_Position lineStart = ::SendMessage(getScintillaHandle(), SCI_POSITIONFROMLINE, lineNumber, 0);
+            Sci_Position deletePos = (cursorPosition == lineStart) ? lineNumber : lineNumber + 1;
+
+            _logChanges.push_back({ ChangeType::Modify, lineNumber });
+
+            LogEntry deleteEntry;
+            deleteEntry.changeType = ChangeType::Delete;
+            deleteEntry.lineNumber = deletePos;
+            deleteEntry.blockSize = static_cast<Sci_Position>(std::abs(addedLines));
+            _logChanges.push_back(deleteEntry);
+        }
+        else {
+            // Check if the last entry is a Modify on the same line
+            if (_logChanges.empty() || _logChanges.back().changeType != ChangeType::Modify || _logChanges.back().lineNumber != lineNumber) {
+                _logChanges.push_back({ ChangeType::Modify, lineNumber });
+            }
+        }
+    }
+}
+
+void MultiReplace::processLog() {
+    // displayLogChangesInMessageBox();
+    _instance->handleDelimiterPositions(DelimiterOperation::Update);
+}
+
+// Text that replaces framed text stays in the remembered area: undo, redo, typing over a selection
+void MultiReplace::processScopeFrameEdit(SCNotification* notifyCode) {
+    MultiReplace* self = _instance;
+    if (!self || !_isWindowOpen || !self->_scopeFrameAnnounced || self->_ownReplace || DocCycleGuard::active()) return;
+    HWND hSci = static_cast<HWND>(notifyCode->nmhdr.hwndFrom);
+    if (hSci != g_nppData._scintillaMainHandle && hSci != g_nppData._scintillaSecondHandle) return;
+    if (notifyCode->modificationType & SC_MOD_BEFOREDELETE)
+        self->_scopeFrame.noteDelete(viewSend(hSci), notifyCode->position, notifyCode->length);
+    else
+        self->_scopeFrame.keepInsert(viewSend(hSci), notifyCode->position, notifyCode->length);
+}
+
+// Changes in the views as Scintilla reports them: typed text, deleted marks for their undo, undo and redo of both
+void MultiReplace::processReplaceMarksEdit(SCNotification* notifyCode) {
+    MultiReplace* self = _instance;
+    if (!self || self->_ownReplace || self->_replaceMarks.empty()) return;
+    HWND hSci = static_cast<HWND>(notifyCode->nmhdr.hwndFrom);
+    if (hSci != g_nppData._scintillaMainHandle && hSci != g_nppData._scintillaSecondHandle) return;
+    const int type = notifyCode->modificationType;
+    const ReplaceMarks::Step step = (type & SC_PERFORMED_UNDO) ? ReplaceMarks::Step::Undo
+        : (type & SC_PERFORMED_REDO) ? ReplaceMarks::Step::Redo : ReplaceMarks::Step::Edit;
+    // Notepad++'s undo and redo leave a calltip open, a mark's would no longer match
+    if (step != ReplaceMarks::Step::Edit && hSci == self->_replaceTipView) self->cancelReplaceMarkTip();
+    const ReplaceMarks::Send view = directSend(hSci);
+    ReplaceMarks::Marks& marks = self->_replaceMarks;
+    if (type & SC_MOD_CONTAINER) marks.replayed(view, notifyCode->token, step == ReplaceMarks::Step::Undo);
+    else if (type & SC_MOD_INSERTTEXT) marks.inserted(view, notifyCode->position, notifyCode->length, step);
+    else if (type & SC_MOD_BEFOREDELETE) marks.deleting(view, notifyCode->position, notifyCode->length, step);
+    else if (type & SC_MOD_DELETETEXT) marks.deleted(view, notifyCode->position, notifyCode->length, step);
+}
+
+// The view showing a document, if any
+static HWND viewShowing(std::intptr_t document)
+{
+    for (HWND hSci : { g_nppData._scintillaMainHandle, g_nppData._scintillaSecondHandle }) {
+        if (hSci && static_cast<std::intptr_t>(::SendMessage(hSci, SCI_GETDOCPOINTER, 0, 0)) == document)
+            return hSci;
+    }
+    return nullptr;
+}
+
+// Edits in an aligned document: inserted text never becomes padding, padding that undo brings back is marked again
+void MultiReplace::processFlowTabsEdit(SCNotification* notifyCode) {
+    MultiReplace* self = _instance;
+    if (!self || self->_flowTabsDocs.empty()) return;
+    HWND hSci = static_cast<HWND>(notifyCode->nmhdr.hwndFrom);
+    if (hSci != g_nppData._scintillaMainHandle && hSci != g_nppData._scintillaSecondHandle) return;
+    self->_flowTabs.onModified(directSend(hSci), notifyCode->modificationType, notifyCode->position,
+        notifyCode->length, notifyCode->text, notifyCode->linesAdded);
+}
+
+// Saving writes the text without padding; once saved, the same padding comes back
+void MultiReplace::onFileBeforeSave(UINT_PTR bufferID) {
+    MultiReplace* self = _instance;
+    if (!self) return;
+    const auto it = self->_flowTabsDocs.find(bufferID);
+    if (it == self->_flowTabsDocs.end() || !self->_flowTabs.padded(it->second)) return;
+    const HWND hSci = viewShowing(it->second);
+    if (!hSci) return;
+
+    std::vector<ColumnTabs::Range> ranges;
+    {
+        WaitCursor wait;
+        ScopedRedrawLock redrawLock(hSci);
+        ScopedFlag noLog(_isLoggingEnabled, false);
+        self->_flowTabs.switchOff(directSend(hSci), &ranges);
+    }
+    self->_flowTabsSaving = bufferID;
+    if (hSci == self->_hScintilla) self->afterFlowTabsChange(ranges, false, false);
+}
+
+// Notepad++ tells plugins nothing when it saves a copy or opens a menu: the padding goes out before a copy is saved and
+// comes back after, a menu shows whether the current document has replacement marks, the context menu on one its commands
+// NPLX: nplx/HostHooks.cpp calls this where upstream subclasses the window of Notepad++
+MultiReplace* MultiReplace::hooked() { return _instance; }
+
+LRESULT MultiReplace::saveCopyWithoutPadding(const std::function<LRESULT()>& save)
+{
+    pointerToScintilla();
+    if (!_hScintilla || !_flowTabs.padded(directSend(_hScintilla)))
+        return save();
+
+    // The view keeps its picture while the file dialog is open
+    const HWND hSci = _hScintilla;
+    const ColumnTabs::Send view = directSend(hSci);
+    std::vector<ColumnTabs::Range> removed;
+    std::vector<ColumnTabs::Range> inserted;
+    LRESULT result = 0;
+    {
+        ScopedRedrawLock redrawLock(hSci);
+        ScopedFlag noLog(_isLoggingEnabled, false);
+        {
+            WaitCursor wait;
+            _flowTabs.switchOff(view, &removed);
+        }
+        result = save();
+        WaitCursor wait;
+        _flowTabs.realign(view, flowTabsSettings(), &inserted);
+    }
+    afterFlowTabsChange(removed, false, false);
+    afterFlowTabsChange(inserted, true, true);
+    return result;
+}
+
+// Text Scintilla copied or cut from an aligned document goes on the clipboard without the padding; line and block
+// copies keep their marks for pasting
+void MultiReplace::onClipboardUpdate()
+{
+    const HWND owner = ::GetClipboardOwner();
+    if (!owner || (owner != g_nppData._scintillaMainHandle && owner != g_nppData._scintillaSecondHandle)) return;
+    const ColumnTabs::Send view = directSend(owner);
+    if (!_flowTabs.padded(view)) return;
+
+    static const UINT marks[] = { ::RegisterClipboardFormatW(L"MSDEVColumnSelect"), ::RegisterClipboardFormatW(L"Borland IDE Block Type"),
+        ::RegisterClipboardFormatW(L"MSDEVLineSelect"), ::RegisterClipboardFormatW(L"VisualStudioEditorOperationsLineCutCopyClipboardTag") };
+    std::wstring copied;
+    std::vector<UINT> kept;
+    if (!::OpenClipboard(_hSelf)) return;
+    const DWORD sequence = ::GetClipboardSequenceNumber();
+    if (const HANDLE h = ::GetClipboardData(CF_UNICODETEXT)) {
+        if (const auto* p = static_cast<const wchar_t*>(::GlobalLock(h))) {
+            copied.assign(p, ::wcsnlen(p, ::GlobalSize(h) / sizeof(wchar_t)));
+            ::GlobalUnlock(h);
+        }
+    }
+    for (const UINT mark : marks)
+        if (mark && ::IsClipboardFormatAvailable(mark)) kept.push_back(mark);
+    ::CloseClipboard();
+    if (copied.empty()) return;
+
+    const LRESULT cp = view(SCI_GETCODEPAGE, 0, 0);
+    const UINT codePage = cp ? static_cast<UINT>(cp) : CP_ACP;
+    std::string text = Encoding::wstringToBytes(copied, codePage);
+    if (!_flowTabs.copiedWithoutPadding(view, text)) return;
+    const std::wstring stripped = Encoding::bytesToWString(text, codePage);
+
+    const auto put = [](UINT format, const void* data, size_t size) {
+        if (const HGLOBAL memory = ::GlobalAlloc(GMEM_MOVEABLE, size)) {
+            if (void* p = ::GlobalLock(memory)) {
+                std::copy_n(static_cast<const BYTE*>(data), size, static_cast<BYTE*>(p));
+                ::GlobalUnlock(memory);
+                if (::SetClipboardData(format, memory)) return;
+            }
+            ::GlobalFree(memory);
+        }
+    };
+    // Only while the clipboard still holds what the view put there
+    if (!::OpenClipboard(_hSelf)) return;
+    if (::GetClipboardSequenceNumber() == sequence && ::EmptyClipboard()) {
+        put(CF_UNICODETEXT, stripped.c_str(), (stripped.size() + 1) * sizeof(wchar_t));
+        const BYTE block = 0x02;   // Borland: a block; the other marks count by being there
+        for (const UINT mark : kept) put(mark, &block, 1);
+    }
+    ::CloseClipboard();
+}
+
+void MultiReplace::onFileSaved(UINT_PTR bufferID) {
+    MultiReplace* self = _instance;
+    if (!self || self->_flowTabsSaving != bufferID) return;
+    self->_flowTabsSaving = 0;
+    if (self->_flowTabsClosing) return;
+    const auto it = self->_flowTabsDocs.find(bufferID);
+    if (it == self->_flowTabsDocs.end()) return;
+    const HWND hSci = viewShowing(it->second);
+    if (!hSci) return;
+
+    std::vector<ColumnTabs::Range> ranges;
+    {
+        WaitCursor wait;
+        ScopedRedrawLock redrawLock(hSci);
+        ScopedFlag noLog(_isLoggingEnabled, false);
+        self->_flowTabs.realign(directSend(hSci), self->flowTabsSettings(), &ranges);
+    }
+    if (hSci == self->_hScintilla) self->afterFlowTabsChange(ranges, true, true);
+}
+
+void MultiReplace::onFileBeforeClose(UINT_PTR bufferID) {
+    MultiReplace* self = _instance;
+    if (!self) return;
+    // Closing one of two views (clone, move to the other view) leaves the document open with padding and CSV view
+    const LRESULT inMain = ::SendMessage(g_nppData._nppHandle, NPPM_GETPOSFROMBUFFERID, bufferID, MAIN_VIEW);
+    const LRESULT inSub = ::SendMessage(g_nppData._nppHandle, NPPM_GETPOSFROMBUFFERID, bufferID, SUB_VIEW);
+    if (inMain != -1 && (inMain >> 30) != (inSub >> 30)) return;
+    // Notepad++ may hand the id of a closed document to the next one it opens
+    self->_csvDocs.forget(bufferID);
+    self->_matchMarkDocs.erase(bufferID);
+    if (self->_matchMarkDocs.empty()) self->_matchMarkTexts.clear();   // no marks left for a theme change to recolor
+    if (bufferID == self->_csvBuffer) {   // the panel's CSV view closes with it
+        self->_csvBuffer = 0;
+        self->_csvDocument = 0;
+    }
+    const auto marks = self->_replaceMarkDocs.find(bufferID);
+    if (marks != self->_replaceMarkDocs.end()) {
+        self->_replaceMarks.forget(marks->second);
+        self->_replaceMarkDocs.erase(marks);
+    }
+    const auto it = self->_flowTabsDocs.find(bufferID);
+    if (it == self->_flowTabsDocs.end()) return;
+    self->_flowTabs.forget(it->second);
+    self->_flowTabsDocs.erase(it);
+}
+
+// Notepad++ closes: no padding into files or session backups
+void MultiReplace::onBeforeShutdown() {
+    MultiReplace* self = _instance;
+    if (!self) return;
+    self->_flowTabsClosing = true;
+    for (const auto& known : self->_flowTabsDocs) {
+        const std::intptr_t document = known.second;
+        if (!self->_flowTabs.padded(document)) continue;
+        if (const HWND hSci = viewShowing(document)) {
+            ScopedFlag noLog(_isLoggingEnabled, false);
+            self->_flowTabs.switchOff(directSend(hSci), nullptr);
+        }
+    }
+    self->syncFlowTabsState();
+}
+
+void MultiReplace::onCancelShutdown() {
+    if (_instance) _instance->_flowTabsClosing = false;
+}
+
+void MultiReplace::onZoom(SCNotification* notifyCode) {
+    MultiReplace* self = _instance;
+    if (!self) return;
+    HWND hSci = static_cast<HWND>(notifyCode->nmhdr.hwndFrom);
+    if (hSci != g_nppData._scintillaMainHandle && hSci != g_nppData._scintillaSecondHandle) return;
+    self->_replaceMarks.applyStroke(viewSend(hSci));
+    if (!self->_flowTabsDocs.empty()) self->_flowTabs.refreshStops(directSend(hSci));
+}
+
+// The mouse rests on a replacement mark: a calltip shows what it replaced, never over another calltip or a jump's
+void MultiReplace::onDwellStart(SCNotification* notifyCode) {
+    MultiReplace* self = _instance;
+    if (!self || !self->_markReplacementsEnabled || self->_replaceMarks.empty()) return;
+    HWND hSci = static_cast<HWND>(notifyCode->nmhdr.hwndFrom);
+    if (hSci != g_nppData._scintillaMainHandle && hSci != g_nppData._scintillaSecondHandle) return;
+    if (::SendMessage(hSci, SCI_CALLTIPACTIVE, 0, 0) && (!self->replaceTipShown(hSci) || self->_replaceTipJump)) return;
+    const auto x = static_cast<WPARAM>(notifyCode->x);
+    const auto y = static_cast<LPARAM>(notifyCode->y);
+    const ReplaceMarks::Send sci = viewSend(hSci);
+    ReplaceMarks::Span mark = self->_replaceMarks.at(sci, static_cast<std::intptr_t>(::SendMessage(hSci, SCI_CHARPOSITIONFROMPOINTCLOSE, x, y)));
+    if (!mark.found())   // near a deletion's triangle
+        mark = self->_replaceMarks.deletionAt(sci, static_cast<std::intptr_t>(::SendMessage(hSci, SCI_POSITIONFROMPOINTCLOSE, x, y)));
+    self->showReplaceMarkTip(hSci, mark, nullptr);
+}
+
+void MultiReplace::onDwellEnd(SCNotification* notifyCode) {
+    MultiReplace* self = _instance;
+    if (!self || self->_replaceTipJump || static_cast<HWND>(notifyCode->nmhdr.hwndFrom) != self->_replaceTipView) return;
+    self->cancelReplaceMarkTip();
+}
+
+// The arrows of a jump's calltip go on to the previous or the next replacement
+void MultiReplace::onCallTipClick(SCNotification* notifyCode) {
+    MultiReplace* self = _instance;
+    const HWND hSci = static_cast<HWND>(notifyCode->nmhdr.hwndFrom);
+    if (!self || !self->_replaceTipJump || !self->replaceTipShown(hSci) || hSci != currentEditorView()) return;
+    if (notifyCode->position == 1 || notifyCode->position == 2) self->gotoReplacement(notifyCode->position == 2);
+}
+
+void MultiReplace::ensureModEventMask(HWND view) {
+    if (!view) view = _hScintilla;
+    if (!view) return;
+    // Notepad++'s default mod-event mask omits SC_MOD_CONTAINER, which the undo steps of Flow Tabs and of the replacement
+    // marks report through, and SC_MOD_BEFOREDELETE, which the scope frame, Flow Tabs and the marks need once in use
+    const bool deletions = _scopeFrameAnnounced || _flowTabsAnnounced || _replaceMarksAnnounced;
+    const LRESULT wanted = SC_MOD_CONTAINER | (deletions ? SC_MOD_BEFOREDELETE : 0);
+    const LRESULT mask = ::SendMessage(view, SCI_GETMODEVENTMASK, 0, 0);
+    if (mask == 0) return;   // a run of MR's own with the notices off: it asks again once over
+    // Notepad++ 8.7.7 and later keeps them in its own mask, which it sets again after reloads and other plugins' requests
+    static LRESULT given = 0;
+    if ((wanted & ~given) && nppAtLeast(8, 770)) {
+        ::SendMessage(g_nppData._nppHandle, NPPM_ADDSCNMODIFIEDFLAGS, 0, wanted & ~given);
+        given |= wanted;
+    }
+    const LRESULT now = ::SendMessage(view, SCI_GETMODEVENTMASK, 0, 0);   // also older versions, and plugins that narrow it
+    if ((now & wanted) != wanted)
+        ::SendMessage(view, SCI_SETMODEVENTMASK, (WPARAM)(now | wanted), 0);
+}
+
+// Resolve (view, index) from BufferID. Returns false if not found in any view.
+static bool getViewIndexFromBufferID(BufferID bufID, int& viewOut, int& indexOut)
+{
+    // Try MAIN view first, then SUB view.
+    int pos = static_cast<int>(::SendMessage(g_nppData._nppHandle, NPPM_GETPOSFROMBUFFERID, (WPARAM)bufID, MAIN_VIEW));
+    if (pos < 0)
+        pos = static_cast<int>(::SendMessage(g_nppData._nppHandle, NPPM_GETPOSFROMBUFFERID, (WPARAM)bufID, SUB_VIEW));
+    if (pos < 0) return false;
+
+    viewOut = (pos >> 30) & 0x3;         // top 2 bits
+    indexOut = (pos & 0x3FFFFFFF);        // low 30 bits
+    return true;
+}
+
+// Post (not Send) an activation to avoid reentrancy freezes inside onDocumentSwitched().
+// Returns false if the buffer no longer shows in a visible view: for a hidden one Notepad++ would activate that index here.
+static bool postActivateBufferID(BufferID bufID)
+{
+    for (const int view : { MAIN_VIEW, SUB_VIEW }) {
+        const HWND sci = (view == MAIN_VIEW) ? g_nppData._scintillaMainHandle : g_nppData._scintillaSecondHandle;
+        const int pos = static_cast<int>(::SendMessage(g_nppData._nppHandle, NPPM_GETPOSFROMBUFFERID, (WPARAM)bufID, view));
+        if (pos < 0 || ((pos >> 30) & 0x3) != view || !::IsWindowVisible(sci)) continue;
+        ::PostMessage(g_nppData._nppHandle, NPPM_ACTIVATEDOC, static_cast<WPARAM>(view), static_cast<LPARAM>(pos & 0x3FFFFFFF));
+        return true;
+    }
+    return false;
+}
+
+void MultiReplace::onDocumentSwitched()
+{
+    MultiReplace* self = _instance;
+    if (!self) return;
+
+    // Replacement marks switched off while this document was in the background, also with the panel closed; the dots
+    // follow the document's fonts, deletions are reported beforehand once marks exist
+    if (HWND view = currentEditorView()) {
+        self->_replaceMarks.dropStale(viewSend(view));
+        self->_replaceMarks.applyStroke(viewSend(view));
+        if (self->_replaceMarksAnnounced) self->ensureModEventMask(view);
+        self->recolorMatchMarks(view);   // drawn for a theme changed since
+    }
+    if (!self->_isWindowOpen) return;
+
+    self->pointerToScintilla();
+    if (!self->_hScintilla) return;
+    HWND hSci = self->_hScintilla;
+
+    // Re-arm MR's mod-event flags for the now-active view (mask is per view).
+    self->ensureModEventMask();
+
+    // MR is cycling documents itself: no user switch, only the mask above applies
+    if (DocCycleGuard::active()) return;
+
+    // Frames of areas given up while this document was in the background
+    self->_scopeFrame.dropStale(viewSend(hSci));
+
+    const BufferID currBufID =
+        (BufferID)::SendMessage(g_nppData._nppHandle, NPPM_GETCURRENTBUFFERID, 0, 0);
+
+    // Seed prev at first opportunity (e.g., first call after panel shows)
+    if (g_prevBufID == 0)
+        g_prevBufID = currBufID;
+
+    // PHASE A: We posted an activation to the *previous* buffer, and it is now active.
+    // Clean *here*, because now the leaving document is really active. The padding goes
+    // out with an undo marker: Ctrl+Z there brings it back.
+    if (g_cleanInProgress && g_pendingCleanID == currBufID)
+    {
+        std::vector<ColumnTabs::Range> ranges;
+        {
+            WaitCursor wait;
+            ScopedRedrawLock redrawLock(hSci);
+            ScopedFlag noLog(_isLoggingEnabled, false);
+            self->_flowTabs.switchOff(directSend(hSci), &ranges);
+        }
+        self->afterFlowTabsChange(ranges, false, false);
+        self->noteCSVText();   // the text this document is left with
+
+        // Now go back to the originally requested target buffer, asynchronously (not into a hidden view).
+        const BufferID backID = g_returnBufID;
+        g_pendingCleanID = 0;
+        g_cleanInProgress = false;
+        // No way back (closed, or in a view that closed): this document stays, without its padding
+        if (!postActivateBufferID(backID))
+            self->showStatusMessage(LM.get(L"status_tabs_removed"), MessageStatus::Info);
+        return; // stop here; arrival on target continues in the next call
+    }
+
+    // PHASE B: Natural user switch (we just arrived on a target buffer).
+    // If the previous buffer has padding, schedule an async hop back to clean it.
+    // Aligned by tab stops only, it lost them with the view and is aligned no more.
+    const bool differentDoc = (g_prevBufID != 0 && g_prevBufID != currBufID);
+    const auto prev = self->_flowTabsDocs.find(g_prevBufID);
+    const bool prevKnown = differentDoc && prev != self->_flowTabsDocs.end();
+    const bool prevHasPads = prevKnown && self->_flowTabs.padded(prev->second);
+    if (prevKnown && !prevHasPads)
+        self->_flowTabs.leave(prev->second);
+
+    if (!g_cleanInProgress && prevHasPads)
+    {
+        // Remember where to return after cleaning; then hop back asynchronously.
+        g_returnBufID = currBufID;
+        g_pendingCleanID = g_prevBufID;
+        g_cleanInProgress = true;
+        if (!postActivateBufferID(g_prevBufID))
+        {
+            // Buffer was closed or shows only in a hidden view - abandon cleanup.
+            g_pendingCleanID = 0;
+            g_cleanInProgress = false;
+            // Fall through to normal arrival housekeeping below.
+        }
+        else
+        {
+            return; // we will clean in the next onDocumentSwitched() (when prev becomes active)
+        }
+    }
+
+    // From here: normal "arrival" housekeeping for the active doc (cheap; no text scans).
+    // The view dropped the tab stops with the previous document; a clone of an aligned one gets them here.
+    const ColumnTabs::Send arrived = directSend(hSci);
+    if (self->_flowTabs.aligned(arrived)) {
+        ScopedRedrawLock redrawLock(hSci);
+        self->_flowTabs.ensureStops(arrived);
+    }
+    self->syncFlowTabsState();
+
+    if (currBufID == self->_csvBuffer) {
+        g_prevBufID = currBufID; // remember for next natural switch
+        return;
+    }
+
+    // The CSV view stays with its document: the one left keeps it, the one arrived at shows its own
+    self->parkCSVView();
+    self->resumeCSVView(currBufID);
+
+    self->showStatusMessage(L"", MessageStatus::Info);
+
+    self->_selectionScope.clear();
+
+    // This buffer is now the "previous" for the *next* user switch
+    g_prevBufID = currBufID;
+}
+
+// Bind to one view explicitly. pointerToScintilla() cannot do this:
+// NPPM_GETCURRENTSCINTILLA returns the focused view, not the activated one.
+void MultiReplace::bindToView(int view) {
+    _hScintilla = (view == MAIN_VIEW)
+        ? g_nppData._scintillaMainHandle
+        : g_nppData._scintillaSecondHandle;
+    _hSharedScintilla = _hScintilla;
+    _pSciMsg = reinterpret_cast<SciFnDirect>(
+        ::SendMessage(_hScintilla, SCI_GETDIRECTFUNCTION, 0, 0));
+    _pSciWndData = static_cast<sptr_t>(
+        ::SendMessage(_hScintilla, SCI_GETDIRECTPOINTER, 0, 0));
+}
+
+// The editor view Notepad++ works in, nullptr if it cannot tell
+HWND MultiReplace::currentEditorView() {
+    int which = -1;
+    ::SendMessage(g_nppData._nppHandle, NPPM_GETCURRENTSCINTILLA, 0, reinterpret_cast<LPARAM>(&which));
+    if (which == -1) return nullptr;
+    return (which == 0) ? g_nppData._scintillaMainHandle : g_nppData._scintillaSecondHandle;
+}
+
+void MultiReplace::pointerToScintilla() {
+
+    if (HWND hView = currentEditorView()) {
+        _instance->_hScintilla = hView;
+        _hSharedScintilla = hView;
+    }
+
+    if (_instance->_hScintilla) { // just to supress Warning
+        _instance->_pSciMsg = (SciFnDirect)::SendMessage(_instance->_hScintilla, SCI_GETDIRECTFUNCTION, 0, 0);
+        _instance->_pSciWndData = (sptr_t)::SendMessage(_instance->_hScintilla, SCI_GETDIRECTPOINTER, 0, 0);
+    }
+}
+
+void MultiReplace::onSelectionChanged()
+{
+    static bool wasTextSelected = false;
+
+    HWND hDlg = getDialogHandle();
+
+    // -----------------------------------------------------------------------
+    // 1) "Replace in Files" mode:
+    //    - Selection-Radio is useless here -> always disable and switch
+    // -----------------------------------------------------------------------
+    if (_instance && (_instance->_isReplaceInFiles || _instance->_isFindAllInFiles))
+    {
+        HWND hSel = ::GetDlgItem(hDlg, IDC_SELECTION_RADIO);
+        ::EnableWindow(hSel, FALSE);
+
+        if (::SendMessage(hSel, BM_GETCHECK, 0, 0) == BST_CHECKED)
+        {
+            ::CheckRadioButton(
+                hDlg,
+                IDC_ALL_TEXT_RADIO,
+                IDC_COLUMN_MODE_RADIO,
+                IDC_ALL_TEXT_RADIO
+            );
+        }
+        return;
+    }
+
+    // -----------------------------------------------------------------------
+    // 2) Normal modes: ensure Selection radio is enabled
+    // -----------------------------------------------------------------------
+    HWND hSel = ::GetDlgItem(hDlg, IDC_SELECTION_RADIO);
+    if (!::IsWindowEnabled(hSel)) {
+        ::EnableWindow(hSel, TRUE);
+    }
+
+    Sci_Position start = ::SendMessage(getScintillaHandle(), SCI_GETSELECTIONSTART, 0, 0);
+    Sci_Position end = ::SendMessage(getScintillaHandle(), SCI_GETSELECTIONEND, 0, 0);
+    bool isTextSelected = (start != end);
+
+    // Inform other UI parts when selection is lost
+    if (wasTextSelected && !isTextSelected)
+    {
+        if (_instance)
+            _instance->setUIElementVisibility();
+    }
+    wasTextSelected = isTextSelected;
+}
+
+void MultiReplace::onTextChanged() {
+    _textModified = true;
+    ++_textEdits;
+}
+
+// The text a document with a CSV view shows, as MultiReplace last saw it
+void MultiReplace::onViewUpdated(HWND view) {
+    MultiReplace* self = _instance;
+    if (!self || !_isWindowOpen || DocCycleGuard::active() || view != self->_hScintilla) return;
+    self->noteCSVText();
+}
+
+void MultiReplace::onCaretPositionChanged()
+{
+    if (!_isCaretPositionEnabled) {
+        return;
+    }
+
+    LRESULT startPosition = ::SendMessage(getScintillaHandle(), SCI_GETCURRENTPOS, 0, 0);
+    if (_instance != nullptr) {
+        // isTransient: transient position update, keep position tracking on
+        _instance->showStatusMessage(LanguageManager::instance().get(L"status_actual_position", { _instance->addLineAndColumnMessage(startPosition) }), MessageStatus::Success, false, true);
+    }
+
+}
+
+// A theme change or the Style Configurator: the colors in the text follow the theme, the dots the line height
+void MultiReplace::onWordStylesUpdated()
+{
+    if (!_instance) return;
+    _instance->applyEditorColors();
+    // Notepad++ renews its menu color samples right after this notice; the swatch reads them when it repaints
+    _instance->redrawTabColorSwatch();
+}
+
+void MultiReplace::onThemeChanged()
+{
+    if (_instance) {
+        _instance->applyThemePalette();
+        _instance->applyEditorColors();
+    }
+}
+
+// What MR draws into the views, fitted to the editor theme
+void MultiReplace::applyEditorColors()
+{
+    refreshColumnStylesIfNeeded();
+    updateTextMarkerStyles();
+    applyScopeFrameStyle();
+    applyReplaceMarksStyle();
+    applyReplaceMarksStroke();
+}
+
+#pragma endregion
+
+#pragma region Debug DPI Information
+
+BOOL CALLBACK monitorEnumProc(HMONITOR hMonitor, HDC hdcMonitor, LPRECT lprcMonitor, LPARAM dwData) {
+    (void)hdcMonitor;  // Mark hdcMonitor as unused
+    (void)lprcMonitor; // Mark lprcMonitor as unused
+
+    MonitorEnumData* pData = reinterpret_cast<MonitorEnumData*>(dwData);
+
+    MONITORINFO monitorInfoEx{};
+    monitorInfoEx.cbSize = sizeof(MONITORINFO);
+    GetMonitorInfo(hMonitor, &monitorInfoEx);
+
+    int screenWidth = monitorInfoEx.rcMonitor.right - monitorInfoEx.rcMonitor.left;
+    int screenHeight = monitorInfoEx.rcMonitor.bottom - monitorInfoEx.rcMonitor.top;
+    BOOL isPrimary = (monitorInfoEx.dwFlags & 1u) != 0;
+
+    // Add monitor info to the buffer
+    pData->monitorInfo += L"Monitor " + std::to_wstring(pData->monitorCount + 1) + L": "
+        + (isPrimary ? L"Primary, " : L"Secondary, ")
+        + std::to_wstring(screenWidth) + L"x" + std::to_wstring(screenHeight) + L"\n";
+
+    // Increment the monitor counter
+    pData->monitorCount++;
+
+    // Check if this is the primary monitor
+    if (isPrimary) {
+        pData->primaryMonitorIndex = pData->monitorCount;
+    }
+
+    // Check if this is the current monitor where the window is
+    if (MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTONEAREST) == hMonitor) {
+        pData->currentMonitor = pData->monitorCount;
+    }
+
+    return TRUE;  // Continue enumerating monitors
+}
+
+void MultiReplace::showDPIAndFontInfo()
+{
+    RECT sizeWindowRect;
+    GetClientRect(_hSelf, &sizeWindowRect);  // Get window dimensions
+
+    HDC hDC = GetDC(_hSelf);  // Get the device context (DC) for the current window
+    if (hDC)
+    {
+        // Get current font of the window
+        HFONT currentFont = reinterpret_cast<HFONT>(SendMessage(_hSelf, WM_GETFONT, 0, 0));
+        SelectObject(hDC, currentFont);  // Select current font into the DC
+
+        TEXTMETRIC tmCurrent;
+        GetTextMetrics(hDC, &tmCurrent);  // Retrieve text metrics for current font
+
+        SelectObject(hDC, font(FontRole::Standard));  // Select standard font into the DC
+        TEXTMETRIC tmStandard;
+        GetTextMetrics(hDC, &tmStandard);  // Retrieve text metrics for standard font
+
+        SIZE size;
+        GetTextExtentPoint32W(hDC, L"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", 52, &size);
+        int baseUnitX = (size.cx / 26 + 1) / 2;
+        int baseUnitY = tmCurrent.tmHeight;
+        int duWidth = MulDiv(sizeWindowRect.right, 4, baseUnitX);
+        int duHeight = MulDiv(sizeWindowRect.bottom, 8, baseUnitY);
+
+        // Get DPI values from the DPIManager
+        int dpix = _dpiMgr->getDPIX();
+        int dpiy = _dpiMgr->getDPIY();
+        float customScaleFactor = _dpiMgr->getCustomScaleFactor();
+        int scaledDPIX = _dpiMgr->scaleX(96);
+        int scaledDPIY = _dpiMgr->scaleY(96);
+
+        wchar_t scaleBuffer[10];
+        swprintf(scaleBuffer, 10, L"%.1f", customScaleFactor);
+
+        MonitorEnumData monitorData = {};
+        monitorData.monitorCount = 0;
+        monitorData.currentMonitor = 0;
+        monitorData.primaryMonitorIndex = 0;
+
+        EnumDisplayMonitors(nullptr, nullptr, monitorEnumProc, reinterpret_cast<LPARAM>(&monitorData));
+
+        std::wstring message =
+            L"On Monitor " + std::to_wstring(monitorData.currentMonitor) + L"\n"
+
+            + monitorData.monitorInfo + L"\n"
+
+            L"Window Size DUs: " + std::to_wstring(duWidth) + L"x" + std::to_wstring(duHeight) + L"\n"
+            L"Scaled DPI: " + std::to_wstring(dpix) + L"x" + std::to_wstring(dpiy) + L" * " + scaleBuffer + L" = "
+            + std::to_wstring(scaledDPIX) + L"x" + std::to_wstring(scaledDPIY) + L"\n\n"
+
+            L"Windows Font: Height=" + std::to_wstring(tmCurrent.tmHeight) + L", Ascent=" + std::to_wstring(tmCurrent.tmAscent) +
+            L", Descent=" + std::to_wstring(tmCurrent.tmDescent) + L", Weight=" + std::to_wstring(tmCurrent.tmWeight) + L"\n"
+            L"Plugin Font: Height=" + std::to_wstring(tmStandard.tmHeight) + L", Ascent=" + std::to_wstring(tmStandard.tmAscent) +
+            L", Descent=" + std::to_wstring(tmStandard.tmDescent) + L", Weight=" + std::to_wstring(tmStandard.tmWeight);
+
+        MessageBox(_hSelf, message.c_str(), L"Window, Monitor, DPI, and Font Info", MB_ICONINFORMATION | MB_OK);
+
+        ReleaseDC(_hSelf, hDC);
+    }
+    else
+    {
+        MessageBox(_hSelf, L"Failed to retrieve device context (HDC).", L"Error", MB_OK);
+    }
+}
+
+#pragma endregion

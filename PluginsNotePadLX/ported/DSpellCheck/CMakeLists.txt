@@ -29,4 +29,4 @@ set_source_files_properties(${_dsc_upstream} PROPERTIES COMPILE_OPTIONS
     "-include;${CMAKE_CURRENT_SOURCE_DIR}/${_up}/nplx/dsc_prefix.h;-Wno-unused-parameter;-Wno-sign-compare;-Wno-unused-variable;-Wno-unused-function;-Wno-unused-but-set-variable;-Wno-missing-field-initializers")
 set_source_files_properties(${_dsc_hunspell} PROPERTIES COMPILE_OPTIONS "-w")
 target_link_libraries(DSpellCheck PRIVATE Qt6::Network ${CMAKE_DL_LIBS})
-nplx_port_files(DSpellCheck LICENSE README.md icons/Autocheck.svg icons/Autocheck-dark.svg)
+nplx_port_files(DSpellCheck LICENSE README.md)

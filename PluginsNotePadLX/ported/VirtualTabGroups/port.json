@@ -2,7 +2,7 @@
   "upstream-name": "Virtual Tab Groups",
   "folder-name": "VirtualTabGroups",
   "display-name": "Virtual Tab Groups",
-  "version": "1.0.0",
+  "version": "1.0.0.1",
   "author": "James Shaver",
   "category": "Navigation",
   "stability": "Good",

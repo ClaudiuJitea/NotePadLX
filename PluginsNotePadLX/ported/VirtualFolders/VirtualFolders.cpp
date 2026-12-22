@@ -22,6 +22,7 @@
 // NPLX: the default font is the application's (upstream: "Segoe UI"); a missing family falls back to it.
 
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 #include "PluginDockingQt.h"
 
 #include <QAction>
@@ -319,13 +320,8 @@ namespace
 
 	struct Icons
 	{
-		QIcon folder, fileLight, fileDark, fileEdited, readOnlyLight, readOnlyDark;
-		QPixmap twoView;
+		QIcon folder, file, fileEdited, readOnly, twoView;
 	} icons;
-
-	QIcon loadIcon(const QString& name) { return QIcon(pluginDir() + QStringLiteral("/resources/") + name); }
-
-	bool isDarkMode() { return host().npp(NPPM_ISDARKMODEENABLED, 0, 0) != 0; }
 
 	// changeTreeItemIcon: read-only, else edited, else the file of the theme; the two-view mark before it for view 2
 	void updateIcon(QTreeWidgetItem* item)
@@ -335,21 +331,22 @@ namespace
 			item->setIcon(0, icons.folder);
 			return;
 		}
-		const bool dark = isDarkMode();
 		QIcon icon;
 		if (item->data(0, RoleReadOnly).toBool())
-			icon = dark ? icons.readOnlyDark : icons.readOnlyLight;
+			icon = icons.readOnly;
 		else if (item->data(0, RoleEdited).toBool())
 			icon = icons.fileEdited;
 		else
-			icon = dark ? icons.fileDark : icons.fileLight;
+			icon = icons.file;
 		if (viewOf(item) == SUB_VIEW)
 		{
-			QPixmap both(34, 16);
+			const qreal scale = qApp->devicePixelRatio();
+			QPixmap both(QSize(34, 16) * scale);
+			both.setDevicePixelRatio(scale);
 			both.fill(Qt::transparent);
 			QPainter p(&both);
-			p.drawPixmap(0, 0, icons.twoView.scaled(16, 16, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-			p.drawPixmap(18, 0, icon.pixmap(16, 16));
+			icons.twoView.paint(&p, QRect(0, 0, 16, 16));
+			icon.paint(&p, QRect(18, 0, 16, 16));
 			p.end();
 			icon = QIcon(both);
 		}
@@ -959,13 +956,11 @@ namespace
 				return false;
 			}
 		}
-		icons.folder = loadIcon(QStringLiteral("folderyellow.ico"));
-		icons.fileLight = loadIcon(QStringLiteral("file_light.png"));
-		icons.fileDark = loadIcon(QStringLiteral("file_dark.png"));
-		icons.fileEdited = loadIcon(QStringLiteral("file_red.png"));
-		icons.readOnlyLight = loadIcon(QStringLiteral("locked_light.png"));
-		icons.readOnlyDark = loadIcon(QStringLiteral("locked_dark.png"));
-		icons.twoView = QPixmap(pluginDir() + QStringLiteral("/resources/two_view.png"));
+		icons.folder = nplx::icon(QStringLiteral("folder"));
+		icons.file = nplx::icon(QStringLiteral("file"));
+		icons.fileEdited = nplx::icon(QStringLiteral("file_edited"));
+		icons.readOnly = nplx::icon(QStringLiteral("lock"));
+		icons.twoView = nplx::icon(QStringLiteral("two_view"));
 
 		panel = new Panel;
 		panel->setFontSize();
@@ -983,7 +978,7 @@ namespace
 		static std::string title;
 		title = text("IDM_PLUGIN_TITLE").toStdString();
 		static std::string iconPath;
-		iconPath = (pluginDir() + QStringLiteral("/resources/folderyellow.ico")).toStdString();
+		iconPath = nplx::iconFile(QStringLiteral("folder"));
 		static DockedWidgetData dock;
 		dock.hClient = panel.data();
 		dock.pszName = title.c_str();

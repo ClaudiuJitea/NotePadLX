@@ -49,6 +49,7 @@
 #include <string>
 
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 #include "PluginDockingQt.h"
 
 using nplx::host;
@@ -986,7 +987,7 @@ void ensurePanel()
 		return;
 	g_panel = new Panel;
 	static DockedWidgetData dock;
-	static const std::string tab = pluginDir() + "/NavigateTo.png";
+	static const std::string tab = nplx::iconFile(QStringLiteral("navigate"));
 	dock.hClient = g_panel;
 	dock.pszName = "Navigate To";
 	dock.dlgID = 0;
@@ -1160,9 +1161,7 @@ void onNotify(SCNotification* n)
 	{
 		case NPPN_TBMODIFICATION:
 		{
-			static const std::string png = pluginDir() + "/NavigateTo.png";
-			toolbarIconsWithDarkMode tb{ nullptr, png.c_str(), png.c_str() };
-			host().npp(NPPM_ADDTOOLBARICON_FORDARKMODE, static_cast<WPARAM>(g_funcs[0]._cmdID), reinterpret_cast<LPARAM>(&tb));
+			nplx::addToolbarIcon(g_funcs[0]._cmdID, QStringLiteral("navigate"));
 			break;
 		}
 		case NPPN_FILEOPENED:

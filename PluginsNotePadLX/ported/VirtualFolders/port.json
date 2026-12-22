@@ -2,7 +2,7 @@
   "upstream-name": "Virtual Folders",
   "folder-name": "VirtualFolders",
   "display-name": "Virtual Folders",
-  "version": "1.0.4",
+  "version": "1.0.4.1",
   "author": "Fatih Coşkun",
   "category": "Navigation",
   "stability": "Good",

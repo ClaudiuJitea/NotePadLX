@@ -61,6 +61,7 @@
 
 #include "NplxTheme.h"
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 #include "PluginDockingQt.h"
 
 using nplx::host;
@@ -1225,16 +1226,19 @@ public:
 		auto* bar = new QHBoxLayout;
 		auto button = [this, bar](const QString& text, const QString& tip, const char* name, void (*fn)()) {
 			auto* b = new QToolButton(this);
-			b->setText(text);
+			if (const QIcon icon = nplx::icon(text); !icon.isNull())
+				b->setIcon(icon);
+			else
+				b->setText(text);
 			b->setToolTip(tip);
 			b->setObjectName(QLatin1String(name));
 			b->setAutoRaise(true);
 			connect(b, &QToolButton::clicked, this, [fn] { fn(); });
 			bar->addWidget(b);
 		};
-		button(QStringLiteral("+"), QStringLiteral("Add project"), "add", addProject);
-		button(QStringLiteral("−"), QStringLiteral("Remove project"), "remove", removeProject);
-		button(QStringLiteral("⚙"), QStringLiteral("Configure project"), "configure", configureProject);
+		button(QStringLiteral("plus"), QStringLiteral("Add project"), "add", addProject);
+		button(QStringLiteral("minus"), QStringLiteral("Remove project"), "remove", removeProject);
+		button(QStringLiteral("gear"), QStringLiteral("Configure project"), "configure", configureProject);
 		button(QStringLiteral("Open"), QStringLiteral("Open the project file and its dependencies"), "openAll", openProjectFiles);
 		button(QStringLiteral("Run"), QStringLiteral("Run"), "run", [] { runCommand(SC_RUN); });
 		button(QStringLiteral("Compile"), QStringLiteral("Compile"), "compile", [] { runCommand(SC_COMPILE); });
@@ -1242,8 +1246,8 @@ public:
 		button(QStringLiteral("Upload"), QStringLiteral("Upload"), "upload", [] { runCommand(SC_UPLOAD); });
 		button(QStringLiteral("Logs"), QStringLiteral("Show logs"), "logs", [] { runCommand(SC_LOGS); });
 		button(QStringLiteral("Clean"), QStringLiteral("Clean"), "clean", [] { runCommand(SC_CLEAN); });
-		button(QStringLiteral(">_"), QStringLiteral("Terminal in the project folder"), "terminal", startTerminal);
-		button(QStringLiteral("📁"), QStringLiteral("File manager in the project folder"), "explorer", startExplorer);
+		button(QStringLiteral("terminal"), QStringLiteral("Terminal in the project folder"), "terminal", startTerminal);
+		button(QStringLiteral("folder"), QStringLiteral("File manager in the project folder"), "explorer", startExplorer);
 		bar->addStretch(1);
 		topLayout->addLayout(bar);
 		projectTree = new QTreeWidget(top);

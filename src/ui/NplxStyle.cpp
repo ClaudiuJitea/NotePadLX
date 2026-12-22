@@ -26,6 +26,7 @@
 #include <QPixmapCache>
 #include <QMenu>
 #include <QProxyStyle>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QStyleFactory>
@@ -181,7 +182,8 @@ namespace
 		auto it = templates.find(name);
 		if (it == templates.end())
 		{
-			QFile f(QStringLiteral(":/nplx-icons/") + name + QStringLiteral(".svg"));
+			// a path: the template of a plugin's icon (pluginIcon)
+			QFile f(name.contains(QLatin1Char('/')) ? name : QStringLiteral(":/nplx-icons/") + name + QStringLiteral(".svg"));
 			it = templates.insert(name, f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray());
 		}
 		return *it;
@@ -389,6 +391,35 @@ namespace
 				case SP_TitleBarCloseButton:
 				case SP_DockWidgetCloseButton:
 					return icon(QStringLiteral("tab_close"));
+				// files and folders: the desktop's own icons do not match the others
+				case SP_DirIcon:
+				case SP_DirClosedIcon:         return icon(QStringLiteral("folder"));
+				case SP_DirOpenIcon:           return icon(QStringLiteral("folder_open"));
+				case SP_DirHomeIcon:           return icon(QStringLiteral("home"));
+				case SP_DirLinkIcon:
+				case SP_DirLinkOpenIcon:       return icon(QStringLiteral("folder_link"));
+				case SP_FileIcon:              return icon(QStringLiteral("file_plain"));
+				case SP_FileLinkIcon:          return icon(QStringLiteral("file_link"));
+				case SP_DriveHDIcon:
+				case SP_DriveFDIcon:
+				case SP_DriveCDIcon:
+				case SP_DriveDVDIcon:
+				case SP_ComputerIcon:          return icon(QStringLiteral("drive"));
+				case SP_DriveNetIcon:          return icon(QStringLiteral("network"));
+				case SP_TrashIcon:             return icon(QStringLiteral("trash"));
+				case SP_BrowserReload:         return icon(QStringLiteral("reload"));
+				case SP_BrowserStop:           return icon(QStringLiteral("close"));
+				case SP_ArrowUp:
+				case SP_FileDialogToParent:    return icon(QStringLiteral("arrow_up"));
+				case SP_ArrowDown:             return icon(QStringLiteral("arrow_down"));
+				case SP_ArrowLeft:
+				case SP_ArrowBack:
+				case SP_FileDialogBack:        return icon(QStringLiteral("arrow_left"));
+				case SP_ArrowRight:
+				case SP_ArrowForward:          return icon(QStringLiteral("arrow_right"));
+				case SP_FileDialogNewFolder:   return icon(QStringLiteral("folder_plus"));
+				case SP_FileDialogDetailedView: return icon(QStringLiteral("list"));
+				case SP_FileDialogListView:    return icon(QStringLiteral("grid"));
 				case SP_TitleBarNormalButton:
 					return icon(QStringLiteral("restore"));
 				default:
@@ -433,6 +464,11 @@ namespace
 		++g_generation;
 		QApplication::setPalette(paletteFor(g_tokens));
 		app.setStyleSheet(styleSheet(g_tokens));
+		// the plugins draw their icons with the same colours (ported/common/NplxIcons.cpp)
+		QStringList colours;
+		for (const QColor& c : { g_tokens._iconFg, g_tokens._iconMuted, g_tokens._iconAccent, g_tokens._danger, g_tokens._warn, g_tokens._base, g_tokens._disabled })
+			colours << c.name(QColor::HexRgb);
+		app.setProperty("nplxIconColors", colours);
 	}
 }
 
@@ -454,6 +490,16 @@ QIcon icon(const QString& name)
 QIcon toolbarIcon(const QString& name)
 {
 	return QIcon(new NplxIconEngine(name, IconKind::Toolbar));
+}
+
+QIcon pluginIcon(const QString& file, bool toolbar)
+{
+	// the line icons of the plugin kit: <name>-light.svg and <name>-dark.svg are made from the template <name>.svgt
+	static const QRegularExpression made(QStringLiteral("^(/.+)-(light|dark)\\.svg$"));
+	if (const QRegularExpressionMatch m = made.match(file); m.hasMatch())
+		if (const QString source = m.captured(1) + QStringLiteral(".svgt"); QFile::exists(source))
+			return QIcon(new NplxIconEngine(source, toolbar ? IconKind::Toolbar : IconKind::Plain));
+	return QIcon(file);
 }
 
 QIcon tabIcon(const QString& name, bool alternate)

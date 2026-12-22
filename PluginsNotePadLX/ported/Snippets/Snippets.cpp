@@ -18,10 +18,10 @@
 //       Indent check box).
 // NPLX: "Editing the languages requires at least version 5.93 of Notepad++" can not happen: the language messages
 //       are always there.
-// NPLX: the toolbar icon and the panel's tab icon are snippets.png (upstream's 16x16 bitmap, its background made
-//       transparent).
+// NPLX: the toolbar icon and the panel's tab icon are the plugin kit's line icon, in the colors of the theme.
 
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 #include "PluginDockingQt.h"
 #include "menuCmdID.h"
 
@@ -1793,7 +1793,7 @@ namespace
 		if (!s_bConsoleInitialized)
 		{
 			s_console = new Console;
-			static const std::string icon = (pluginDir() + QStringLiteral("/snippets.png")).toStdString();
+			static const std::string icon = nplx::iconFile(QStringLiteral("puzzle"));
 			static DockedWidgetData tbd;
 			tbd.hClient = s_console.data();
 			tbd.pszName = "Snippets";
@@ -1862,10 +1862,7 @@ namespace
 			case NPPN_TBMODIFICATION:
 				if (options().toolbarIcon)
 				{
-					static std::string icon;
-					icon = (pluginDir() + QStringLiteral("/snippets.png")).toStdString();
-					toolbarIconsWithDarkMode tbi { nullptr, icon.c_str(), icon.c_str() };
-					host().npp(NPPM_ADDTOOLBARICON_FORDARKMODE, static_cast<WPARAM>(g_funcItem[0]._cmdID), reinterpret_cast<LPARAM>(&tbi));
+					nplx::addToolbarIcon(g_funcItem[0]._cmdID, QStringLiteral("puzzle"));
 				}
 				break;
 			case NPPN_READY:

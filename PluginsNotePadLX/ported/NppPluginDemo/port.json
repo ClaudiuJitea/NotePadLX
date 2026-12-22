@@ -2,7 +2,7 @@
   "upstream-name": "Notepad++ Plugin Demo",
   "folder-name": "NppPluginDemo",
   "display-name": "Notepad++ Plugin Demo",
-  "version": "4.5",
+  "version": "4.5.0.1",
   "author": "Don HO",
   "category": "Development",
   "stability": "Good",

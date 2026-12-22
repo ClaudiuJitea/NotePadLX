@@ -151,7 +151,7 @@ not available for Linux" also lists the Notepad++ plugins not ported yet, with t
 - Publishing: the `plugins` workflow (manual run, `publish` ticked) builds and tests the ports, uploads the files
   to a `plugins-<date>` GitHub release and commits the new `pluginlist.json` (`tools/make_pluginlist.py`).
 
-162 plugins are ported. Each `ported/<Folder>/README.md` or the head of its main source file describes the port; lines
+171 plugins are ported. Each `ported/<Folder>/README.md` or the head of its main source file describes the port; lines
 starting with `NPLX:` there list what differs from the Windows plugin.
 
 | Plugin | Folder | Version | Category |
@@ -168,11 +168,13 @@ starting with `NPLX:` there list what differs from the Windows plugin.
 | BracketsCheck | [`BracketsCheck`](../PluginsNotePadLX/ported/BracketsCheck) | 1.2.2 | Editing |
 | Bunyan Log Viewer | [`BunyanLogViewer`](../PluginsNotePadLX/ported/BunyanLogViewer) | 1.0 | Viewers |
 | CADdyTools | [`CADdyTools`](../PluginsNotePadLX/ported/CADdyTools) | 1.1.3.7 | Tools |
+| CalcStudio for Oracle EPM | [`CalcStudioEPM`](../PluginsNotePadLX/ported/CalcStudioEPM) | 0.15.5 | Tools |
 | Chinese Converter | [`ChineseConverter`](../PluginsNotePadLX/ported/ChineseConverter) | 1.0.3 | Language |
 | Code::Stats | [`CodeStats`](../PluginsNotePadLX/ported/CodeStats) | 1.1.1 | Tools |
 | CollectionInterface | [`CollectionInterface`](../PluginsNotePadLX/ported/CollectionInterface) | 1.3.0 | Network |
 | Color Picker | [`ColorPicker`](../PluginsNotePadLX/ported/ColorPicker) | 1.0.1 | Editing |
 | Column Tools | [`ColumnTools`](../PluginsNotePadLX/ported/ColumnTools) | 1.4.5.1 | Editing |
+| Columns++ | [`ColumnsPlusPlus`](../PluginsNotePadLX/ported/ColumnsPlusPlus) | 1.3.4 | Editing |
 | Comment Toggler | [`CommentToggler`](../PluginsNotePadLX/ported/CommentToggler) | 1.0.0.0 | Editing |
 | Comment Wrap | [`CommentWrap`](../PluginsNotePadLX/ported/CommentWrap) | 1.0.0.7 | Editing |
 | ComparePlus | [`ComparePlus`](../PluginsNotePadLX/ported/ComparePlus) | 3.0.0 | Development |
@@ -206,6 +208,7 @@ starting with `NPLX:` there list what differs from the Windows plugin.
 | folderpad++ | [`folderpad++`](../PluginsNotePadLX/ported/folderpad++) | 1.3.4 | Navigation |
 | Folding Line Hider | [`FoldingLineHider`](../PluginsNotePadLX/ported/FoldingLineHider) | 1.1 | Appearance |
 | GEDCOM Lexer | [`GedcomLexer`](../PluginsNotePadLX/ported/GedcomLexer) | 0.5.0 | Lexers |
+| Graph Builder | [`GraphBuilder`](../PluginsNotePadLX/ported/GraphBuilder) | 1.3.9 | Tools |
 | Git SCM | [`GitSCM`](../PluginsNotePadLX/ported/GitSCM) | 1.4.10.1 | Development |
 | GitHub Repo Viewer | [`GitHubRepoViewer`](../PluginsNotePadLX/ported/GitHubRepoViewer) | 1.1 | Network |
 | GotoLineCol | [`GotoLineCol`](../PluginsNotePadLX/ported/GotoLineCol) | 2.4.5.1 | Navigation |
@@ -219,6 +222,7 @@ starting with `NPLX:` there list what differs from the Windows plugin.
 | Indent By Fold | [`IndentByFold`](../PluginsNotePadLX/ported/IndentByFold) | 0.7.3 | Editing |
 | Input Sequence | [`InputSequence`](../PluginsNotePadLX/ported/InputSequence) | 1.5.2.0 | Editing |
 | Java Plugin | [`JavaPlugin`](../PluginsNotePadLX/ported/JavaPlugin) | 0.4.1 | Development |
+| JavaScript Map Parser | [`JsMapParser`](../PluginsNotePadLX/ported/JsMapParser) | 4.2 | Development |
 | JSFunctionViewer | [`JSFunctionViewer`](../PluginsNotePadLX/ported/JSFunctionViewer) | 1.1.0 | Development |
 | JSON Tools | [`JsonTools`](../PluginsNotePadLX/ported/JsonTools) | 8.6.0.6 | Development |
 | JSON Viewer | [`JSONViewer`](../PluginsNotePadLX/ported/JSONViewer) | 2.2.1.0 | Formatting |
@@ -229,6 +233,7 @@ starting with `NPLX:` there list what differs from the Windows plugin.
 | Linter++ | [`LinterPP`](../PluginsNotePadLX/ported/LinterPP) | 1.0.4 | Development |
 | LLM Assistant | [`LLMAssistant`](../PluginsNotePadLX/ported/LLMAssistant) | 1.2 | Editing |
 | Location Navigate | [`LocationNavigate`](../PluginsNotePadLX/ported/LocationNavigate) | 0.4.8.1 | Navigation |
+| LogRAM | [`LogRAM`](../PluginsNotePadLX/ported/LogRAM) | 1.6.3 | Logs |
 | LuaScript | [`LuaScript`](../PluginsNotePadLX/ported/LuaScript) | 0.12 | Scripting |
 | Markdown Features | [`MarkdownFeatures`](../PluginsNotePadLX/ported/MarkdownFeatures) | 1.0.1 | Viewers |
 | Markdown Panel | [`NppMarkdownPanel`](../PluginsNotePadLX/ported/NppMarkdownPanel) | 0.9.3 | Viewers |
@@ -239,6 +244,7 @@ starting with `NPLX:` there list what differs from the Windows plugin.
 | MarkLens | [`MarkLens`](../PluginsNotePadLX/ported/MarkLens) | 0.1.2 | Viewers |
 | MIME Tools | [`MimeTools`](../PluginsNotePadLX/ported/MimeTools) | 3.2 | Tools |
 | Multi-Search | [`MultiSearch`](../PluginsNotePadLX/ported/MultiSearch) | 0.1.0.0 | Tools |
+| MultiReplace | [`MultiReplace`](../PluginsNotePadLX/ported/MultiReplace) | 6.3.0.39 | Search |
 | NavigateTo | [`NavigateTo`](../PluginsNotePadLX/ported/NavigateTo) | 2.7.1.0 | Navigation |
 | NestedDSV Data Visualizer | [`NestedDSV`](../PluginsNotePadLX/ported/NestedDSV) | 1.1.0.1 | Formatting |
 | Newfile&Browser | [`NewFileBrowser`](../PluginsNotePadLX/ported/NewFileBrowser) | 0.1.5 | Editing |
@@ -257,6 +263,7 @@ starting with `NPLX:` there list what differs from the Windows plugin.
 | NppExport | [`NppExport`](../PluginsNotePadLX/ported/NppExport) | 0.4.0 | Tools |
 | NppFavorites | [`NppFavorites`](../PluginsNotePadLX/ported/NppFavorites) | 1.0.0.1 | Tools |
 | NppFoldTail | [`NppFoldTail`](../PluginsNotePadLX/ported/NppFoldTail) | 0.14.0 | Editing |
+| NppFTP | [`NppFTP`](../PluginsNotePadLX/ported/NppFTP) | 0.30.23 | Tools |
 | NppGist | [`NppGist`](../PluginsNotePadLX/ported/NppGist) | 1.0.0 | Network |
 | NppGTags | [`NppGTags`](../PluginsNotePadLX/ported/NppGTags) | 5.2.0 | Navigation |
 | NppMarkdownNext | [`NppMarkdownNext`](../PluginsNotePadLX/ported/NppMarkdownNext) | 1.6.0 | Viewers |
@@ -283,6 +290,7 @@ starting with `NPLX:` there list what differs from the Windows plugin.
 | Preview HTML | [`PreviewHTML`](../PluginsNotePadLX/ported/PreviewHTML) | 1.4.9.0 | Viewers |
 | pycalc | [`pycalc`](../PluginsNotePadLX/ported/pycalc) | 1.0.0 | Development |
 | Python Indent | [`PythonIndent`](../PluginsNotePadLX/ported/PythonIndent) | 1.0.0.5 | Editing |
+| Python Script | [`PythonScript`](../PluginsNotePadLX/ported/PythonScript) | 3.0.27.0 | Scripting |
 | QuickText | [`QuickText`](../PluginsNotePadLX/ported/QuickText) | 0.2.5.1 | Editing |
 | Random String Generator | [`RandomStringGenerator`](../PluginsNotePadLX/ported/RandomStringGenerator) | 1.9.11 | Editing |
 | RAScript | [`RAScript`](../PluginsNotePadLX/ported/RAScript) | 0.5.0 | Language |
@@ -306,6 +314,7 @@ starting with `NPLX:` there list what differs from the Windows plugin.
 | TextViz | [`NppTextViz`](../PluginsNotePadLX/ported/NppTextViz) | 0.4.2 | Viewers |
 | TidyText | [`TidyText`](../PluginsNotePadLX/ported/TidyText) | 1.2.0 | Editing |
 | ToolBucket | [`ToolBucket`](../PluginsNotePadLX/ported/ToolBucket) | 1.10 | Editing |
+| TreeSitter | [`TreeSitter`](../PluginsNotePadLX/ported/TreeSitter) | 1.4.3 | Lexers |
 | TroiaLens | [`TroiaLens`](../PluginsNotePadLX/ported/TroiaLens) | 0.1.4.3 | Development |
 | URL Plugin | [`URLPlugin`](../PluginsNotePadLX/ported/URLPlugin) | 1.2.2 | Tools |
 | Virtual Folders | [`VirtualFolders`](../PluginsNotePadLX/ported/VirtualFolders) | 1.0.4 | Navigation |

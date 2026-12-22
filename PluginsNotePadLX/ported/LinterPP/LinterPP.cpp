@@ -865,6 +865,16 @@ namespace
 		sci(SCI_SETINDICATORCURRENT, static_cast<WPARAM>(old));
 	}
 
+	// NPLX: the text upstream leaves in the status bar (" - ", again at every move of the caret) is replaced by the language
+	void showLanguage()
+	{
+		int type = 0;
+		nplx::host().npp(NPPM_GETCURRENTLANGTYPE, 0, reinterpret_cast<LPARAM>(&type));
+		char text[512] = {};
+		nplx::host().npp(NPPM_GETLANGUAGEDESC_UTF8, static_cast<WPARAM>(type), reinterpret_cast<LPARAM>(text));
+		nplx::host().setStatus(text);
+	}
+
 	bool statusShown = false;
 	void showTooltip(const QString& message = QString())
 	{
@@ -875,7 +885,10 @@ namespace
 		else if (!message.isEmpty())
 			text = message;
 		else if (statusShown)
-			text = QStringLiteral(" - ");
+		{
+			statusShown = false;
+			showLanguage();
+		}
 		if (text.isEmpty())
 			return;
 		host().setStatus(text.toStdString());
@@ -1301,6 +1314,8 @@ namespace
 				break;
 			}
 			case NPPN_BUFFERACTIVATED:
+				statusShown = false; // the application has written the language
+				[[fallthrough]];
 			case NPPN_FILESAVED: markFileChanged(); break;
 			case SCN_MODIFIED:
 				if (n->modificationType & Modification_Flags)

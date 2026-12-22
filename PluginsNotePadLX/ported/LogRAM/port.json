@@ -1,0 +1,12 @@
+{
+  "upstream-name": "LogRAM",
+  "folder-name": "LogRAM",
+  "display-name": "LogRAM",
+  "version": "1.6.3",
+  "author": "HBZHSN",
+  "category": "Logs",
+  "stability": "Good",
+  "homepage": "https://github.com/HBZHSN/LogRAM",
+  "upstream": "https://github.com/HBZHSN/LogRAM",
+  "description": "A read-only viewer for large logs: fast search with regular expressions and include/exclude terms, live follow, pinned lines, export and logs over SSH"
+}

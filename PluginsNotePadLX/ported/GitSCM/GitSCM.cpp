@@ -46,6 +46,9 @@
 #include <vector>
 
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
+
+#include <QHash>
 #include "PluginDockingQt.h"
 
 namespace
@@ -76,7 +79,15 @@ namespace
 		return p.substr(0, p.find_last_of('/'));
 	}
 
-	QIcon icon(const char* name) { return QIcon(QString::fromStdString(pluginDir() + "/icons/" + name + ".png")); }
+	QIcon icon(const char* name)
+	{
+		static const QHash<QLatin1String, QString> names = { { QLatin1String("gitgui"), QStringLiteral("git") }, { QLatin1String("gitk"), QStringLiteral("branch") },
+			{ QLatin1String("prompt"), QStringLiteral("terminal") }, { QLatin1String("pull"), QStringLiteral("download") }, { QLatin1String("push"), QStringLiteral("upload") },
+			{ QLatin1String("status"), QStringLiteral("list") }, { QLatin1String("commit"), QStringLiteral("check") }, { QLatin1String("add"), QStringLiteral("plus") },
+			{ QLatin1String("unstage"), QStringLiteral("minus") }, { QLatin1String("restore"), QStringLiteral("undo") }, { QLatin1String("blame"), QStringLiteral("alert") },
+			{ QLatin1String("settings"), QStringLiteral("gear") } }; // diff, log: their own names
+		return nplx::icon(names.value(QLatin1String(name), QLatin1String(name)));
+	}
 	QWidget* nppWindow() { return static_cast<QWidget*>(nplx::host().data()._nppHandle); }
 
 	QString gitExe()
@@ -679,7 +690,7 @@ namespace
 		{
 			g_panel = new GitPanel;
 			static DockedWidgetData data;
-			static const std::string iconPath = pluginDir() + "/icons/git.png";
+			static const std::string iconPath = nplx::iconFile(QStringLiteral("git"));
 			data.hClient = g_panel;
 			data.pszName = "Git SCM";
 			data.dlgID = DOCKABLE_INDEX;
@@ -748,9 +759,7 @@ namespace
 			case NPPN_TBMODIFICATION:
 			{
 				commandMenuInit();
-				static const std::string iconPath = pluginDir() + "/icons/git.png";
-				toolbarIconsWithDarkMode tbIcons{ nullptr, iconPath.c_str(), iconPath.c_str() };
-				nplx::host().npp(NPPM_ADDTOOLBARICON_FORDARKMODE, funcItem[DOCKABLE_INDEX]._cmdID, reinterpret_cast<LPARAM>(&tbIcons));
+				nplx::addToolbarIcon(funcItem[DOCKABLE_INDEX]._cmdID, QStringLiteral("git"));
 				break;
 			}
 			case NPPN_READY:

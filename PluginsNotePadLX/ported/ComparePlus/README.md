@@ -20,7 +20,7 @@ It also replaces the old **Compare** plugin, which is built from the same source
   lines; show only the compared selections), **Navigation Bar**, **Auto Re-Compare on Change**, **Settings**, and
   **Help / About**.
 
-The toolbar buttons use upstream's Fluent icons, with their dark-mode variants.
+The toolbar buttons use NotePadLX's line icons, which follow the theme of the app.
 
 ## Settings
 

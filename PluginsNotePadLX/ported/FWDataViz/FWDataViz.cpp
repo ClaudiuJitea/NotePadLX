@@ -46,6 +46,7 @@
 #include <vector>
 
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 #include "PluginDockingQt.h"
 #include "menuCmdID.h"
 
@@ -1510,8 +1511,6 @@ FuncItem* menuItems()
 	return g_menu;
 }
 
-std::string g_iconLight, g_iconDark;
-toolbarIconsWithDarkMode g_tbIcon;
 
 void onNotify(SCNotification* n)
 {
@@ -1520,10 +1519,7 @@ void onNotify(SCNotification* n)
 		switch (n->nmhdr.code)
 		{
 			case NPPN_TBMODIFICATION:
-				g_iconLight = (pluginDir() + QStringLiteral("/fields.png")).toStdString();
-				g_iconDark = (pluginDir() + QStringLiteral("/fields_dark.png")).toStdString();
-				g_tbIcon = toolbarIconsWithDarkMode{ nullptr, g_iconLight.c_str(), g_iconDark.c_str() };
-				host().npp(NPPM_ADDTOOLBARICON_FORDARKMODE, static_cast<WPARAM>(g_menu[MI_PANEL]._cmdID), reinterpret_cast<LPARAM>(&g_tbIcon));
+				nplx::addToolbarIcon(g_menu[MI_PANEL]._cmdID, QStringLiteral("fields"));
 				break;
 			case NPPN_BUFFERACTIVATED:
 				clearLexer();

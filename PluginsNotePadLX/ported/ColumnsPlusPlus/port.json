@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Columns++",
+  "folder-name": "ColumnsPlusPlus",
+  "display-name": "Columns++",
+  "version": "1.3.4",
+  "author": "Randall Joseph Fellmy",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://github.com/Coises/ColumnsPlusPlus",
+  "upstream": "https://github.com/Coises/ColumnsPlusPlus",
+  "description": "Elastic tabstops, and calculations, searching, sorting and conversions in columns and rectangular selections"
+}

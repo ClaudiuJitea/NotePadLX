@@ -20,6 +20,7 @@
 // NPLX: there is no GitHub language detection any more (as upstream notes): the Language list is informative.
 
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -641,7 +642,7 @@ namespace
 			auto* top = new QHBoxLayout;
 			top->addWidget(new QLabel(QStringLiteral("Available Gists")));
 			top->addStretch();
-			m_update = toolButton("btnUpdate", "refresh.png", QStringLiteral("Update Gists"));
+			m_update = toolButton("btnUpdate", "refresh", QStringLiteral("Update Gists"));
 			top->addWidget(m_update);
 			left->addLayout(top);
 			m_tree = new QTreeWidget;
@@ -681,7 +682,7 @@ namespace
 			m_link->setObjectName(QStringLiteral("tbGistLink"));
 			m_link->setReadOnly(true);
 			linkRow->addWidget(m_link, 1);
-			m_goToGitHub = toolButton("btnGoToGitHub", "hyperlink.png", QStringLiteral("Open Gist in Browser"));
+			m_goToGitHub = toolButton("btnGoToGitHub", "link", QStringLiteral("Open Gist in Browser"));
 			linkRow->addWidget(m_goToGitHub);
 			right->addWidget(new QLabel(QStringLiteral("Link:")), row, 0);
 			right->addLayout(linkRow, row++, 1);
@@ -799,7 +800,7 @@ namespace
 		{
 			auto* b = new QToolButton;
 			b->setObjectName(QString::fromLatin1(name));
-			b->setIcon(QIcon(pluginDir() + QStringLiteral("/") + QString::fromLatin1(icon)));
+			b->setIcon(nplx::icon(QString::fromLatin1(icon)));
 			b->setToolTip(tip);
 			return b;
 		}
@@ -1309,12 +1310,7 @@ namespace
 			return;
 		if (n->nmhdr.code == NPPN_TBMODIFICATION)
 		{
-			static std::string light, dark;
-			const QString dir = pluginDir();
-			light = (dir + QStringLiteral("/light.png")).toStdString();
-			dark = (dir + QStringLiteral("/dark.png")).toStdString();
-			toolbarIconsWithDarkMode icons{nullptr, light.c_str(), dark.c_str()};
-			host().npp(NPPM_ADDTOOLBARICON_FORDARKMODE, static_cast<WPARAM>(g_funcs[ManageCmd]._cmdID), reinterpret_cast<LPARAM>(&icons));
+			nplx::addToolbarIcon(g_funcs[ManageCmd]._cmdID, QStringLiteral("code_gist"));
 		}
 		else if (n->nmhdr.code == NPPN_READY)
 			loadSettings();

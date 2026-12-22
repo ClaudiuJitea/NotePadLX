@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NppFTP",
+  "folder-name": "NppFTP",
+  "display-name": "NppFTP",
+  "version": "0.30.23",
+  "author": "Harry, Ashish Kulkarni and contributors",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://ashkulz.github.io/NppFTP/",
+  "upstream": "https://github.com/ashkulz/NppFTP",
+  "description": "Edit files on FTP, FTPS, FTPES and SFTP servers: a tree of the remote files, cached local copies and uploads on save"
+}

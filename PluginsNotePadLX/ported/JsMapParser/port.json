@@ -1,0 +1,12 @@
+{
+  "upstream-name": "JavaScript Map Parser",
+  "folder-name": "JsMapParser",
+  "display-name": "JavaScript Map Parser",
+  "version": "4.2",
+  "author": "Oleksandr Boiko",
+  "category": "Development",
+  "stability": "Good",
+  "homepage": "https://github.com/megaboich/js-map-parser/",
+  "upstream": "https://github.com/megaboich/js-map-parser/",
+  "description": "A docked tree of the functions and objects of a JavaScript file, with marks, a function search, syntax errors and a TODO list"
+}

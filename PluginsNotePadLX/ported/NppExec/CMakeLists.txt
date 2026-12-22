@@ -52,9 +52,8 @@ target_include_directories(NppExec PRIVATE ${_ne})
 target_compile_definitions(NppExec PRIVATE UNICODE _UNICODE)
 target_link_libraries(NppExec PRIVATE ${CMAKE_DL_LIBS} Threads::Threads util)
 
-file(GLOB _ne_icons RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} icons/*.ico)
 file(GLOB_RECURSE _ne_docs RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} doc/NppExec/*)
-nplx_port_files(NppExec LICENSE README.md NppExec/BaseDef.h ${_ne_icons} ${_ne_docs})
+nplx_port_files(NppExec LICENSE README.md NppExec/BaseDef.h ${_ne_docs})
 # the constants of NppExec's math (set ~ NPPM_GETCURRENTLANGTYPE...): NotePadLX's own headers, as upstream ships
 # Notepad++'s in NppExec/
 set(_root ${CMAKE_CURRENT_SOURCE_DIR}/../../..)

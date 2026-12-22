@@ -36,6 +36,7 @@
 #include <variant>
 
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 #include "PluginDockingQt.h"
 
 #include "Define.h"
@@ -81,7 +82,7 @@ namespace
 
 	QIcon icon(const char* name)
 	{
-		return QIcon(QString::fromStdString(pluginDir() + "/icons/" + name + ".png"));
+		return nplx::icon(QString::fromLatin1(name));
 	}
 
 	void showMessage(const char* title, const std::string& msg, bool error = false)
@@ -250,7 +251,7 @@ namespace
 				return b;
 			};
 			m_refresh = addButton("refresh", QStringLiteral("Refresh JSON tree"), [this]() { DrawJsonTree(); });
-			m_validate = addButton("validate", QStringLiteral("Validate JSON to detect any errors"), [this]() { ValidateJson(); });
+			m_validate = addButton("check_list", QStringLiteral("Validate JSON to detect any errors"), [this]() { ValidateJson(); });
 			m_format = addButton("format", QStringLiteral("Format JSON to beautify it"), [this]() { FormatJson(); });
 			m_search = new QLineEdit;
 			m_search->setPlaceholderText(QStringLiteral("Search in JSON"));
@@ -840,7 +841,7 @@ namespace
 		const nplx::Host& h = nplx::host();
 		if (!panelRegistered)
 		{
-			static const std::string iconPath = pluginDir() + "/icons/icon.png";
+			static const std::string iconPath = nplx::iconFile(QStringLiteral("json"));
 			DockedWidgetData data;
 			data.hClient = p;
 			data.pszName = TITLE_JSON_PANEL;
@@ -988,9 +989,7 @@ namespace
 		{
 			case NPPN_TBMODIFICATION:
 			{
-				static const std::string iconPath = pluginDir() + "/icons/icon.png";
-				toolbarIconsWithDarkMode tb{ nullptr, iconPath.c_str(), iconPath.c_str() };
-				nplx::host().npp(NPPM_ADDTOOLBARICON_FORDARKMODE, funcItems[SHOW_DOC_PANEL]._cmdID, reinterpret_cast<LPARAM>(&tb));
+				nplx::addToolbarIcon(funcItems[SHOW_DOC_PANEL]._cmdID, QStringLiteral("json"));
 				break;
 			}
 			case NPPN_BUFFERACTIVATED:

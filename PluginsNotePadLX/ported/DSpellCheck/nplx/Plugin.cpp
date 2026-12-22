@@ -13,6 +13,7 @@
 
 #include "Glue.h"
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 #include "SuggestionMenuButton.h"
 #include "core/SpellChecker.h"
 #include "core/SpellCheckerHelpers.h"
@@ -559,13 +560,7 @@ void plugin_clean_up()
 
 void add_icons()
 {
-	static std::string light, dark;
-	const QString dir = plugin_dir();
-	light = (dir + QStringLiteral("/icons/Autocheck.svg")).toStdString();
-	dark = (dir + QStringLiteral("/icons/Autocheck-dark.svg")).toStdString();
-	toolbarIconsWithDarkMode icons{nullptr, light.c_str(), dark.c_str()};
-	host().npp(NPPM_ADDTOOLBARICON_FORDARKMODE, static_cast<WPARAM>(func_item[action_index[Action::toggle_auto_spell_check]]._cmdID),
-		reinterpret_cast<LPARAM>(&icons));
+	nplx::addToolbarIcon(func_item[action_index[Action::toggle_auto_spell_check]]._cmdID, QStringLiteral("spell"));
 }
 
 void be_notified(SCNotification* notify_code)

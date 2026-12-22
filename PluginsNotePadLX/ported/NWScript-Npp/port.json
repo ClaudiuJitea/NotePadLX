@@ -2,7 +2,7 @@
   "upstream-name": "NWScript Tools",
   "folder-name": "NWScript-Npp",
   "display-name": "NWScript Tools",
-  "version": "1.2.0",
+  "version": "1.2.0.1",
   "author": "Leonardo Silva",
   "category": "Lexers",
   "stability": "Good",

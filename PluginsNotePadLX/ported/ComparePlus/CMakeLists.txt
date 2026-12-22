@@ -22,5 +22,4 @@ target_compile_definitions(ComparePlus PRIVATE BOOST_REGEX_STANDALONE MULTITHREA
 target_link_libraries(ComparePlus PRIVATE ${CMAKE_DL_LIBS} Threads::Threads)
 
 file(GLOB _cp_lang RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} localization/*.json)
-file(GLOB _cp_icons RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} icons/*/*.ico)
-nplx_port_files(ComparePlus LICENSE README.md ${_cp_lang} ${_cp_icons})
+nplx_port_files(ComparePlus LICENSE README.md ${_cp_lang})

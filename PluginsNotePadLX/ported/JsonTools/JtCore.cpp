@@ -243,6 +243,15 @@ QString doubleToString(double d)
 	return s;
 }
 
+int compareStrings(const QString& a, const QString& b)
+{
+	if (a == b)
+		return 0;
+	if (const int c = keyCollator().compare(a, b))
+		return c;
+	return a.compare(b) < 0 ? 1 : -1; // equal but for the case: .NET puts the lower case first
+}
+
 std::optional<double> parseDotNetDouble(const QString& input, bool* overflow)
 {
 	if (overflow)
@@ -1262,6 +1271,27 @@ const QRegularExpression& unquotedKeyRegex()
 }
 } // namespace
 
+QString unquotedStartPattern()
+{
+	return kUnquotedStart;
+}
+
+QString unescapeUnquotedKey(const QString& s)
+{
+	static const QRegularExpression escapes(QStringLiteral("\\\\u([\\da-f]{4})"), QRegularExpression::CaseInsensitiveOption);
+	QString sb;
+	qsizetype start = 0;
+	auto it = escapes.globalMatch(s);
+	while (it.hasNext())
+	{
+		const QRegularExpressionMatch m = it.next();
+		sb += QStringView(s).mid(start, m.capturedStart() - start);
+		sb += QChar(static_cast<char16_t>(m.captured(1).toInt(nullptr, 16)));
+		start = m.capturedEnd();
+	}
+	return sb + QStringView(s).mid(start);
+}
+
 JNodePtr JsonParser::parseString(const QString& inp)
 {
 	const int len = static_cast<int>(inp.size());
@@ -1442,27 +1472,14 @@ QString JsonParser::parseUnquotedKey(const QString& inp, bool& ok)
 	if (result.contains(QLatin1String("\\u")))
 	{
 		static const QRegularExpression escapes(QStringLiteral("(?<=\\\\u)[\\da-f]{4}"), QRegularExpression::CaseInsensitiveOption);
-		QString sb;
-		int start = 0;
 		auto it = escapes.globalMatch(result);
 		while (it.hasNext())
-		{
-			const QRegularExpressionMatch e = it.next();
-			const int index = static_cast<int>(e.capturedStart());
-			if (index > start + 2)
-				sb += result.mid(start, index - start - 2);
-			const int hexval = e.captured(0).toInt(nullptr, 16);
-			if (handleCharErrors(hexval, inp, ii))
+			if (handleCharErrors(it.next().captured(0).toInt(nullptr, 16), inp, ii))
 			{
 				ok = false;
 				return QString();
 			}
-			sb += QChar(static_cast<char16_t>(hexval));
-			start = index + 4;
-		}
-		if (start < result.size())
-			sb += result.mid(start);
-		result = sb;
+		result = unescapeUnquotedKey(result);
 	}
 	return result;
 }

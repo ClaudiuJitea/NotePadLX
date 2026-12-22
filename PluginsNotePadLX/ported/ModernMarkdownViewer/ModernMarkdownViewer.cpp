@@ -17,6 +17,7 @@
 
 #include "MarkdownPreview.h"
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 #include "PluginDockingQt.h"
 
 namespace
@@ -126,7 +127,7 @@ namespace
 		{
 			g_preview = new Panel;
 			static DockedWidgetData data;
-			static const std::string icon = pluginDir() + "/nmd.png";
+			static const std::string icon = nplx::iconFile(QStringLiteral("markdown"));
 			data.hClient = g_preview;
 			data.pszName = "Markdown Preview";
 			data.dlgID = 0;
@@ -155,9 +156,7 @@ namespace
 		{
 			case NPPN_TBMODIFICATION:
 			{
-				static const std::string icon = pluginDir() + "/nmd.png";
-				toolbarIconsWithDarkMode tbIcons{ nullptr, icon.c_str(), icon.c_str() };
-				nplx::host().npp(NPPM_ADDTOOLBARICON_FORDARKMODE, funcItem[0]._cmdID, reinterpret_cast<LPARAM>(&tbIcons));
+				nplx::addToolbarIcon(funcItem[0]._cmdID, QStringLiteral("markdown"));
 				break;
 			}
 			case NPPN_BUFFERACTIVATED:

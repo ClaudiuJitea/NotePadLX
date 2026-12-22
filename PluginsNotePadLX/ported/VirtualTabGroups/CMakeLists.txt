@@ -1,2 +1,2 @@
 nplx_add_port(VirtualTabGroups VirtualTabGroups.cpp)
-nplx_port_files(VirtualTabGroups VirtualTabGroups.png)
+nplx_port_files(VirtualTabGroups)

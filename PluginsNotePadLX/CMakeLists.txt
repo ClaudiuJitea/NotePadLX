@@ -29,6 +29,7 @@ target_include_directories(nplx_plugin_sdk INTERFACE
 
 # the porting kit (ported/common/), linked into each plugin
 add_library(nplx_plugin_kit STATIC ported/common/NplxPluginKit.cpp ported/common/NplxPluginKit.h
+    ported/common/NplxIcons.cpp ported/common/NplxIcons.h ported/common/NplxIconSet.inc
     ported/common/MarkdownPreview.cpp ported/common/MarkdownPreview.h)
 set_target_properties(nplx_plugin_kit PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 target_include_directories(nplx_plugin_kit PUBLIC ported/common)

@@ -53,6 +53,7 @@
 
 #include "MarkdownPreview.h"
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 #include "PluginDockingQt.h"
 
 using nplx::host;
@@ -720,7 +721,7 @@ void togglePanel()
 		{
 			g_panel = new Panel;
 			static DockedWidgetData dock;
-			static const std::string icon = pluginDir() + "/markdown.png";
+			static const std::string icon = nplx::iconFile(QStringLiteral("markdown"));
 			dock.hClient = g_panel;
 			dock.pszName = "Markdown Viewer";
 			dock.dlgID = kToggle;
@@ -921,9 +922,7 @@ void onNotify(SCNotification* n)
 	{
 		case NPPN_TBMODIFICATION:
 		{
-			static const std::string icon = pluginDir() + "/markdown.png";
-			toolbarIconsWithDarkMode tb{ nullptr, icon.c_str(), icon.c_str() };
-			host().npp(NPPM_ADDTOOLBARICON_FORDARKMODE, static_cast<WPARAM>(g_funcs[kToggle]._cmdID), reinterpret_cast<LPARAM>(&tb));
+			nplx::addToolbarIcon(g_funcs[kToggle]._cmdID, QStringLiteral("markdown"));
 			break;
 		}
 		case NPPN_BUFFERACTIVATED:

@@ -33,6 +33,7 @@
 // NPLX: there are no translation files for the plugin's own UI upstream, so it is in English.
 
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 #include "PluginDockingQt.h"
 
 #include <QApplication>
@@ -1656,31 +1657,6 @@ namespace
 		nplx::showAbout(NPLX_PORT_INFO, "Live translation of the active document in a synchronized dockable panel.\nTranslation providers: DeepL and MyMemory\nLicense: Apache License 2.0");
 	}
 
-	// Utils/ToolbarIconSet.cs: an "A" and a right arrow, drawn at run time
-	QString toolbarIcon(bool dark)
-	{
-		const QString path = configDir() + (dark ? QStringLiteral("/toolbar-dark.png") : QStringLiteral("/toolbar.png"));
-		QImage image(32, 32, QImage::Format_ARGB32_Premultiplied);
-		image.fill(Qt::transparent);
-		QPainter p(&image);
-		p.setRenderHint(QPainter::Antialiasing);
-		p.scale(2.0, 2.0);
-		QPen letter(dark ? QColor(Qt::white) : QColor(0, 102, 204), 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-		QPen arrow(dark ? QColor(Qt::white) : QColor(0, 140, 80), 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-		p.setPen(letter);
-		p.drawLine(QPointF(1.5, 13.5), QPointF(5.0, 2.5));
-		p.drawLine(QPointF(5.0, 2.5), QPointF(8.0, 13.5));
-		p.drawLine(QPointF(2.8, 9.2), QPointF(6.8, 9.2));
-		p.setPen(arrow);
-		p.drawLine(QPointF(8.5, 8.0), QPointF(14.5, 8.0));
-		p.drawLine(QPointF(11.5, 5.0), QPointF(14.5, 8.0));
-		p.drawLine(QPointF(14.5, 8.0), QPointF(11.5, 11.0));
-		p.end();
-		QDir().mkpath(configDir());
-		image.save(path, "PNG");
-		return path;
-	}
-
 	struct Init
 	{
 		Init()
@@ -1732,11 +1708,7 @@ namespace
 					break;
 				case NPPN_TBMODIFICATION:
 				{
-					static std::string light, dark;
-					light = toolbarIcon(false).toStdString();
-					dark = toolbarIcon(true).toStdString();
-					toolbarIconsWithDarkMode icons{nullptr, light.c_str(), dark.c_str()};
-					host().npp(NPPM_ADDTOOLBARICON_FORDARKMODE, static_cast<WPARAM>(g_funcs[TranslateCmd]._cmdID), reinterpret_cast<LPARAM>(&icons));
+					nplx::addToolbarIcon(g_funcs[TranslateCmd]._cmdID, QStringLiteral("translate"));
 					break;
 				}
 				case NPPN_BUFFERACTIVATED:

@@ -1,0 +1,12 @@
+{
+  "upstream-name": "PythonScript",
+  "folder-name": "PythonScript",
+  "display-name": "Python Script",
+  "version": "3.0.27.0",
+  "author": "Dave Brotherstone + Jocelyn Legault",
+  "category": "Scripting",
+  "stability": "Good",
+  "homepage": "https://github.com/bruderstein/PythonScript",
+  "upstream": "https://github.com/bruderstein/PythonScript",
+  "description": "Full programmatic access to NotePadLX with Python: scripts from the menu, a Python console, and scripts that react to notifications"
+}

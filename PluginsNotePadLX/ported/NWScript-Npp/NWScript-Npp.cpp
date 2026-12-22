@@ -84,6 +84,7 @@
 #include <QVersionNumber>
 
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 #include "PluginDockingQt.h"
 
 #include "Common.h"
@@ -1138,17 +1139,9 @@ namespace {
 				break;
 			case NPPN_TBMODIFICATION:
 			{
-				static const std::string dir = pluginDir() + "/icons/";
-				static const std::string files[3][2] = {
-					{ dir + "CompilableFile.svg", dir + "dark/CompilableFile.svg" },
-					{ dir + "CompileBatch.svg", dir + "dark/CompileBatch.svg" },
-					{ dir + "NeverwinterApp.svg", dir + "dark/NeverwinterApp.svg" } };
-				const int commands[3] = { COMPILESCRIPT, BATCHPROCESSING, SHOWCONSOLE };
-				for (int i = 0; i < 3; i++)
-				{
-					toolbarIconsWithDarkMode tb { nullptr, files[i][0].c_str(), files[i][1].c_str() };
-					host().npp(NPPM_ADDTOOLBARICON_FORDARKMODE, static_cast<WPARAM>(g_funcs[commands[i]]._cmdID), reinterpret_cast<LPARAM>(&tb));
-				}
+				nplx::addToolbarIcon(g_funcs[COMPILESCRIPT]._cmdID, QStringLiteral("compile"));
+				nplx::addToolbarIcon(g_funcs[BATCHPROCESSING]._cmdID, QStringLiteral("compile_batch"));
+				nplx::addToolbarIcon(g_funcs[SHOWCONSOLE]._cmdID, QStringLiteral("terminal"));
 				break;
 			}
 			case NPPN_BEFORESHUTDOWN:

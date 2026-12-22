@@ -55,6 +55,7 @@
 #include <vector>
 
 #include "NplxPluginKit.h"
+#include "NplxIcons.h"
 #include "PluginDockingQt.h"
 
 using nplx::host;
@@ -74,7 +75,7 @@ QString pluginDir()
 	return QFileInfo(QString::fromUtf8(info.dli_fname)).absolutePath();
 }
 
-QIcon icon(const char* name) { return QIcon(pluginDir() + QStringLiteral("/icons/") + QLatin1String(name) + QStringLiteral(".png")); }
+QIcon icon(const char* name) { return nplx::icon(QLatin1String(name)); }
 
 QString currentFile() { return QString::fromStdString(host().currentPath()); }
 
@@ -107,7 +108,7 @@ struct Props
 	bool viewLong = false;
 	bool addExtToName = false;
 	bool autoUpdate = true;
-	bool useSystemIcons = true;
+	bool useSystemIcons = false; // NPLX: key UseDesktopIcons, off (upstream UseSystemIcons, on): the desktop's icons do not match the theme
 	int fmtSize = SFMT_KBYTE;
 	int fmtDate = DFMT_ENG;
 	QStringList filterHistory;
@@ -132,7 +133,7 @@ void loadProps()
 	g_props.viewLong = ini.getBool(kSection, "ShowLongInfo", false);
 	g_props.addExtToName = ini.getBool(kSection, "AddExtToName", false);
 	g_props.autoUpdate = ini.getBool(kSection, "AutoUpdate", true);
-	g_props.useSystemIcons = ini.getBool(kSection, "UseSystemIcons", true);
+	g_props.useSystemIcons = ini.getBool(kSection, "UseDesktopIcons", false);
 	g_props.fmtSize = std::clamp(ini.getInt(kSection, "SizeFormat", SFMT_KBYTE), 0, 3);
 	g_props.fmtDate = std::clamp(ini.getInt(kSection, "DateFormat", DFMT_ENG), 0, 1);
 	g_props.lastFilter = s("LastFilter", QStringLiteral("*.*"));
@@ -167,7 +168,7 @@ void saveProps()
 	ini.setBool(kSection, "ShowLongInfo", g_props.viewLong);
 	ini.setBool(kSection, "AddExtToName", g_props.addExtToName);
 	ini.setBool(kSection, "AutoUpdate", g_props.autoUpdate);
-	ini.setBool(kSection, "UseSystemIcons", g_props.useSystemIcons);
+	ini.setBool(kSection, "UseDesktopIcons", g_props.useSystemIcons);
 	ini.setInt(kSection, "SizeFormat", g_props.fmtSize);
 	ini.setInt(kSection, "DateFormat", g_props.fmtDate);
 	ini.set(kSection, "LastFilter", g_props.lastFilter.toStdString());
@@ -359,18 +360,18 @@ public:
 		auto* tb = new QToolBar(this);
 		tb->setObjectName(QStringLiteral("toolbar"));
 		tb->setIconSize(QSize(16, 16));
-		_prev = tb->addAction(icon("undo"), QStringLiteral("Previous Folder"), this, [this] { goHistory(-1); });
-		_next = tb->addAction(icon("redo"), QStringLiteral("Next Folder"), this, [this] { goHistory(+1); });
+		_prev = tb->addAction(icon("arrow_left"), QStringLiteral("Previous Folder"), this, [this] { goHistory(-1); });
+		_next = tb->addAction(icon("arrow_right"), QStringLiteral("Next Folder"), this, [this] { goHistory(+1); });
 		tb->addSeparator();
-		tb->addAction(icon("newFile"), QStringLiteral("New File..."), this, [this] { newFile(_path); });
-		tb->addAction(icon("newFolder"), QStringLiteral("New Folder..."), this, [this] { newFolder(_path); });
+		tb->addAction(icon("file_plus"), QStringLiteral("New File..."), this, [this] { newFile(_path); });
+		tb->addAction(icon("folder_plus"), QStringLiteral("New Folder..."), this, [this] { newFolder(_path); });
 		tb->addSeparator();
-		tb->addAction(icon("findFile"), QStringLiteral("Find in Files..."), this, [this] { findInFiles(_path); });
-		tb->addAction(icon("folderUser"), QStringLiteral("User Folder"), this, [this] { setPath(QDir::homePath()); });
-		tb->addAction(icon("folderGo"), QStringLiteral("Folder of Current File"), this, [this] { gotoCurrentFile(); });
+		tb->addAction(icon("folder_search"), QStringLiteral("Find in Files..."), this, [this] { findInFiles(_path); });
+		tb->addAction(icon("home"), QStringLiteral("User Folder"), this, [this] { setPath(QDir::homePath()); });
+		tb->addAction(icon("folder_go"), QStringLiteral("Folder of Current File"), this, [this] { gotoCurrentFile(); });
 		tb->addSeparator();
-		tb->addAction(icon("Heart"), QStringLiteral("Favorites"), this, [] { toggleFavesFromExplorer(); });
-		tb->addAction(icon("update"), QStringLiteral("Refresh"), this, [this] { refresh(); });
+		tb->addAction(icon("heart"), QStringLiteral("Favorites"), this, [] { toggleFavesFromExplorer(); });
+		tb->addAction(icon("refresh"), QStringLiteral("Refresh"), this, [this] { refresh(); });
 		for (QAction* a : tb->actions())
 			a->setObjectName(a->text());
 		layout->addWidget(tb);
@@ -533,7 +534,7 @@ public:
 			up->setData(0, kPathRole, QFileInfo(_path).absolutePath());
 			up->setData(0, kDirRole, true);
 			up->setData(0, kParentRole, true);
-			up->setIcon(0, icon("parent_ico"));
+			up->setIcon(0, icon("folder_up"));
 		}
 		QDir::Filters f = QDir::AllEntries | QDir::NoDotAndDotDot | QDir::System;
 		if (g_props.showHidden)
@@ -574,7 +575,7 @@ public:
 			if (g_props.useSystemIcons)
 				item->setIcon(0, _iconProvider.icon(fi));
 			else
-				item->setIcon(0, icon(isDir ? "folder_ico" : "file_ico"));
+				item->setIcon(0, icon(isDir ? "folder" : "file"));
 			if (fi.isHidden())
 				item->setForeground(0, palette().color(QPalette::Disabled, QPalette::Text));
 			if (selected.contains(fi.absoluteFilePath()))
@@ -871,8 +872,11 @@ private:
 	class PlainIcons : public QFileIconProvider
 	{
 	public:
-		QIcon icon(const QFileInfo& fi) const override { return ::icon(fi.isDir() ? "folder_ico" : "file_ico"); }
-		QIcon icon(IconType t) const override { return QFileIconProvider::icon(t); }
+		QIcon icon(const QFileInfo& fi) const override { return ::icon(fi.isRoot() ? "drive" : fi.isDir() ? "folder" : "file"); }
+		QIcon icon(IconType t) const override
+		{
+			return ::icon(t == Folder ? "folder" : t == Drive || t == Computer ? "drive" : t == Network ? "globe" : t == Trashcan ? "trash" : "file");
+		}
 	};
 
 	QString _path;
@@ -913,19 +917,19 @@ public:
 		auto* tb = new QToolBar(this);
 		tb->setObjectName(QStringLiteral("toolbar"));
 		tb->setIconSize(QSize(16, 16));
-		tb->addAction(icon("linkNewFile"), QStringLiteral("Link Current File..."), this, [this] { linkCurrent(FAVES_FILES); });
-		tb->addAction(icon("linkNewFolder"), QStringLiteral("Link Current Folder..."), this, [this] { linkCurrent(FAVES_FOLDERS); });
+		tb->addAction(icon("file_link"), QStringLiteral("Link Current File..."), this, [this] { linkCurrent(FAVES_FILES); });
+		tb->addAction(icon("folder_link"), QStringLiteral("Link Current Folder..."), this, [this] { linkCurrent(FAVES_FOLDERS); });
 		tb->addSeparator();
-		tb->addAction(icon("linkNew"), QStringLiteral("New Link..."), this, [this] {
+		tb->addAction(icon("link_plus"), QStringLiteral("New Link..."), this, [this] {
 			QTreeWidgetItem* item = _tree->currentItem();
 			if (item && item->data(0, kTypeRole).toInt() == ELEM_LINK)
 				item = item->parent();
 			if (item)
 				newLink(item);
 		});
-		tb->addAction(icon("linkDelete"), QStringLiteral("Delete Link"), this, [this] { deleteItem(_tree->currentItem()); });
+		tb->addAction(icon("link_minus"), QStringLiteral("Delete Link"), this, [this] { deleteItem(_tree->currentItem()); });
 		tb->addSeparator();
-		tb->addAction(icon("linkEdit"), QStringLiteral("Edit Link..."), this, [this] { properties(_tree->currentItem()); });
+		tb->addAction(icon("link_edit"), QStringLiteral("Edit Link..."), this, [this] { properties(_tree->currentItem()); });
 		for (QAction* a : tb->actions())
 			a->setObjectName(a->text());
 		layout->addWidget(tb);
@@ -965,8 +969,8 @@ public:
 		const int type = item->data(0, kTypeRole).toInt();
 		const int cat = item->data(0, kCatRole).toInt();
 		const QString link = item->data(0, kLinkRole).toString();
-		static const char* const catIcons[] = { "folder_ico", "file_ico", "web_ico", "session_ico" };
-		item->setIcon(0, icon(type == ELEM_GROUP ? "group_ico" : catIcons[cat]));
+		static const char* const catIcons[] = { "folder", "file", "globe", "session" };
+		item->setIcon(0, icon(type == ELEM_GROUP ? "group" : catIcons[cat]));
 		if (type == ELEM_LINK)
 		{
 			item->setToolTip(0, link);
@@ -986,7 +990,7 @@ public:
 			auto* r = new QTreeWidgetItem(_tree, { QString::fromLatin1(kFavesNames[i]) });
 			r->setData(0, kTypeRole, ELEM_MAIN);
 			r->setData(0, kCatRole, i);
-			r->setIcon(0, icon(i == FAVES_WEB ? "web_ico" : (i == FAVES_SESSIONS ? "session_ico" : (i == FAVES_FILES ? "file_ico" : "folder_ico"))));
+			r->setIcon(0, icon(i == FAVES_WEB ? "globe" : (i == FAVES_SESSIONS ? "session" : (i == FAVES_FILES ? "file" : "folder"))));
 		}
 		QFile f(file());
 		if (f.open(QIODevice::ReadOnly))
@@ -1550,7 +1554,7 @@ void optionsDlg()
 	QCheckBox* braces = check("viewBraces", QStringLiteral("Show braces around folder names"), g_props.viewBraces);
 	QCheckBox* autoUpd = check("autoUpdate", QStringLiteral("Auto update"), g_props.autoUpdate);
 	QCheckBox* hidden = check("showHidden", QStringLiteral("Show hidden files and folders"), g_props.showHidden);
-	QCheckBox* sysIcons = check("useSystemIcons", QStringLiteral("Use the system icons"), g_props.useSystemIcons);
+	QCheckBox* sysIcons = check("useSystemIcons", QStringLiteral("Use the icons of the desktop"), g_props.useSystemIcons);
 	auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
 	form->addRow(buttons);
 	QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
@@ -1605,9 +1609,6 @@ FuncItem* menuItems()
 	return g_menu;
 }
 
-std::string g_iconPaths[2][2];
-toolbarIconsWithDarkMode g_tbIcons[2];
-
 void onNotify(SCNotification* n)
 {
 	if (n->nmhdr.hwndFrom != host().data()._nppHandle)
@@ -1617,13 +1618,8 @@ void onNotify(SCNotification* n)
 		case NPPN_READY: break;
 		case NPPN_TBMODIFICATION:
 		{
-			const char* names[] = { "explore", "Heart" };
-			for (int i = 0; i < 2; ++i)
-			{
-				g_iconPaths[i][0] = (pluginDir() + QStringLiteral("/icons/") + QLatin1String(names[i]) + QStringLiteral(".png")).toStdString();
-				g_tbIcons[i] = toolbarIconsWithDarkMode{ nullptr, g_iconPaths[i][0].c_str(), g_iconPaths[i][0].c_str() };
-				host().npp(NPPM_ADDTOOLBARICON_FORDARKMODE, static_cast<WPARAM>(g_menu[i]._cmdID), reinterpret_cast<LPARAM>(&g_tbIcons[i]));
-			}
+			nplx::addToolbarIcon(g_menu[0]._cmdID, QStringLiteral("folder_view"));
+			nplx::addToolbarIcon(g_menu[1]._cmdID, QStringLiteral("heart"));
 			break;
 		}
 		case NPPN_SHUTDOWN:
