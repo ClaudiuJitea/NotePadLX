@@ -1,0 +1,12 @@
+{
+  "upstream-name": "BracketsCheck",
+  "folder-name": "BracketsCheck",
+  "display-name": "BracketsCheck",
+  "version": "1.2.2",
+  "author": "niccord",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://github.com/niccord/BracketsCheck/",
+  "upstream": "https://github.com/niccord/BracketsCheck/",
+  "description": "Checks that the brackets of the document or the selection are balanced, the unbalanced one selected"
+}

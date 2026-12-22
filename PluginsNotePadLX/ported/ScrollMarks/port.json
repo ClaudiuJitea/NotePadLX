@@ -1,0 +1,12 @@
+{
+  "upstream-name": "ScrollMarks",
+  "folder-name": "ScrollMarks",
+  "display-name": "ScrollMarks",
+  "version": "1.1.0",
+  "author": "Hong-Seungmin",
+  "category": "Viewers",
+  "stability": "Good",
+  "homepage": "https://github.com/Hong-Seungmin/ScrollMarks",
+  "upstream": "https://github.com/Hong-Seungmin/ScrollMarks",
+  "description": "Marks every occurrence of the selected text, bookmarks, changes and search marks beside the scrollbar; click to go, hover to preview"
+}

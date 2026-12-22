@@ -6,8 +6,9 @@
    "author": "Julien Caillon",
    "homepage": "https://jcaillon.github.io/3P/",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "unsupported",
+   "reason": "an OpenEdge ABL IDE that compiles and runs through the Progress OpenEdge Windows client (prowin32/prowin.exe)",
+   "manual": true
   },
   {
    "name": "ActiveX Plugin",
@@ -22,32 +23,40 @@
    "author": "Filip Vrba",
    "homepage": "https://github.com/pytlus93/aw-watcher-notepadpp",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "ActivityWatch",
+   "manual": true
   },
   {
    "name": "AnalysePlugin",
    "author": "Mattes H.",
    "homepage": "https://sourceforge.net/projects/analyseplugin",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "AnalysePlugin",
+   "manual": true
   },
   {
    "name": "AndroidLogger",
    "author": "simbaba",
    "homepage": "https://sourceforge.net/projects/androidlogger",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "AndroidLogger",
+   "manual": true
   },
   {
    "name": "Another Markdown",
    "author": "Evgeny Zyuzin",
    "homepage": "https://github.com/ezyuzin/NppAnotherMarkdown",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "AnotherMarkdown",
+   "manual": true
   },
   {
    "name": "Auto Detect Indention",
@@ -64,24 +73,29 @@
    "author": "Andreas Heim",
    "homepage": "https://sourceforge.net/projects/autocodepage",
    "language": "pas",
-   "status": "planned",
-   "reason": "a Delphi plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "AutoCodepage",
+   "manual": true
   },
   {
    "name": "AutoEolFormat",
    "author": "Andreas Heim",
    "homepage": "https://sourceforge.net/projects/autoeolformat",
    "language": "pas",
-   "status": "planned",
-   "reason": "a Delphi plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "AutoEolFormat",
+   "manual": true
   },
   {
    "name": "Automation Scripts",
    "author": "Oleg Shilo",
    "homepage": "https://github.com/oleg-shilo",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "unsupported",
+   "reason": "runs user C# scripts that CS-Script compiles with .NET at run time; there is no .NET on NotePadLX",
+   "manual": true
   },
   {
    "name": "AutoSave",
@@ -114,16 +128,19 @@
    "author": "Claudio Olmi",
    "homepage": "https://github.com/superolmo/BigFiles",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "BigFiles",
+   "manual": true
   },
   {
    "name": "Blitz Search",
    "author": "NateStah",
    "homepage": "https://github.com/Natestah/BlitsNppPlugin",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "unsupported",
+   "reason": "it only starts the external Blitz Search tool (Blitz.exe), a Windows application",
+   "manual": true
   },
   {
    "name": "Bookmarks@Dook",
@@ -138,24 +155,30 @@
    "author": "niccord",
    "homepage": "https://github.com/niccord/BracketsCheck/",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "BracketsCheck",
+   "manual": true
   },
   {
    "name": "Bunyan Log Viewer",
    "author": "Jayapal B",
    "homepage": "https://github.com/jayapalb/nodepaddplus_bunyan-plugin",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "BunyanLogViewer",
+   "manual": true
   },
   {
    "name": "CADdyTools",
    "author": "Mario Rosenbohm",
    "homepage": "https://github.com/MarioRosi/CADdyTools",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "CADdyTools",
+   "manual": true
   },
   {
    "name": "CalcStudio for Oracle EPM",
@@ -170,40 +193,49 @@
    "author": "lkk9898969",
    "homepage": "https://github.com/lkk9898969/Npp_ChineseConverter",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "ChineseConverter",
+   "manual": true
   },
   {
    "name": "Code Alignment",
    "author": "Chris McGrath",
    "homepage": "https://github.com/cpmcgrath/codealignment",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "unsupported",
+   "reason": "blocked: the upstream source has no license; needs the author's permission or a license before a Linux build can be distributed",
+   "manual": true
   },
   {
    "name": "Code::Stats",
    "author": "p0358",
    "homepage": "https://github.com/p0358/notepadpp-CodeStats",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "CodeStats",
+   "manual": true
   },
   {
    "name": "CollectionInterface",
    "author": "pryrt",
    "homepage": "https://github.com/pryrt/NppPlugin-CollectionInterface",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "CollectionInterface",
+   "manual": true
   },
   {
    "name": "Color Picker",
    "author": "dasu88",
    "homepage": "https://github.com/dasu88/NPPColorPicker",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "ColorPicker",
+   "manual": true
   },
   {
    "name": "Columns++",
@@ -218,8 +250,10 @@
    "author": "Vin's World",
    "homepage": "https://github.com/vinsworldcom/nppColumnTools",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "ColumnTools",
+   "manual": true
   },
   {
    "name": "Comment Toggler",
@@ -236,72 +270,88 @@
    "author": "Derek Brown",
    "homepage": "https://sourceforge.net/projects/kered13-notepad-plugins/",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "CommentWrap",
+   "manual": true
   },
   {
    "name": "Compare",
    "author": "Ty Landercasper, Jean-Sebastien Leroy, Pavel Nedev",
    "homepage": "https://github.com/pnedev/compare-plugin",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "unsupported",
+   "reason": "superseded by ComparePlus (same upstream sources)",
+   "manual": true
   },
   {
    "name": "ComparePlus",
    "author": "Pavel Nedev",
    "homepage": "https://github.com/pnedev/comparePlus",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "ComparePlus",
+   "manual": true
   },
   {
    "name": "Compose",
    "author": "Randall Joseph Fellmy",
    "homepage": "https://github.com/Coises/Compose-for-NotepadPlusPlus",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "Compose",
+   "manual": true
   },
   {
    "name": "CompressedFileViewer",
    "author": "Pascal Krenckel",
    "homepage": "https://github.com/Pascal-Krenckel/CompressedFileViewer",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "CompressedFileViewer",
+   "manual": true
   },
   {
    "name": "CS-Script - C# Intellisense",
    "author": "Oleg Shilo",
    "homepage": "https://github.com/oleg-shilo/cs-script.npp",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "unsupported",
+   "reason": "C# IntelliSense and script running through CS-Script, Roslyn and .NET at run time",
+   "manual": true
   },
   {
    "name": "CSV Lint",
    "author": "Bas de Reuver",
    "homepage": "https://github.com/BdR76/CSVLint/",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "CSVLint",
+   "manual": true
   },
   {
    "name": "CSV Visual Editor",
    "author": "Zolnai Zsolt",
    "homepage": "https://github.com/zzsolt/notepadplusplus-csv-visual-editor",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "CsvVisualEditor",
+   "manual": true
   },
   {
    "name": "CsvQuery",
    "author": "jokedst",
    "homepage": "https://github.com/jokedst/CsvQuery",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "CsvQuery",
+   "manual": true
   },
   {
    "name": "Customize Toolbar",
@@ -316,8 +366,10 @@
    "author": "Andreas Heim",
    "homepage": "https://sourceforge.net/projects/customlinenumbers",
    "language": "pas",
-   "status": "planned",
-   "reason": "a Delphi plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "CustomLineNumbers",
+   "manual": true
   },
   {
    "name": "Dark Mode C",
@@ -332,104 +384,130 @@
    "author": "Datamodder",
    "homepage": "https://datamodder.com/utils/file-tools",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "FileTools",
+   "manual": true
   },
   {
    "name": "Datamodder Query Files",
    "author": "Datamodder",
    "homepage": "https://datamodder.com/utils/query-files",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "QueryFiles",
+   "manual": true
   },
   {
    "name": "Datamodder Regex Viewer",
    "author": "Datamodder",
    "homepage": "https://datamodder.com/utils/regex-viewer",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "RegexViewer",
+   "manual": true
   },
   {
    "name": "Datamodder SQL Formatter",
    "author": "Datamodder",
    "homepage": "https://datamodder.com/utils/sql-formatter",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "SqlFormatter",
+   "manual": true
   },
   {
    "name": "DBGp",
    "author": "Damjan Zobo Cvetko",
    "homepage": "https://github.com/rdipardo/dbgpPlugin",
    "language": "pas",
-   "status": "planned",
-   "reason": "a Delphi plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "DBGp",
+   "manual": true
   },
   {
    "name": "Discord Rich Presence",
    "author": "Zukaritasu",
    "homepage": "https://github.com/Zukaritasu/notepadpp_rpc",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "DiscordRPC",
+   "manual": true
   },
   {
    "name": "DoxyIt",
    "author": "Justin Dailey",
    "homepage": "https://github.com/dail8859/DoxyIt",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "DoxyIt",
+   "manual": true
   },
   {
    "name": "DraftSync",
    "author": "Mohammed Belarrem",
    "homepage": "https://github.com/belarrem/DraftSync",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "DraftSync",
+   "manual": true
   },
   {
    "name": "DSpellCheck",
    "author": "Sergey Semushin",
    "homepage": "https://github.com/Predelnik/DSpellCheck",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "DSpellCheck",
+   "manual": true
   },
   {
    "name": "Dual Scrollbars",
    "author": "SaiyajinK",
    "homepage": "https://github.com/SaiyajinK/Dual-Scrollbars-for-Notepad-Plus-Plus",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "DualScrollbars",
+   "manual": true
   },
   {
    "name": "EditorConfig",
    "author": "EditorConfig Team",
    "homepage": "https://github.com/editorconfig/editorconfig-notepad-plus-plus",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "EditorConfig",
+   "manual": true
   },
   {
    "name": "ElasticTabstops",
    "author": "Marius Vasiliu, Justin Dailey",
    "homepage": "https://github.com/mariusv-github/ElasticTabstops",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "ElasticTabstops",
+   "manual": true
   },
   {
    "name": "Emoji Description",
    "author": "Ruberoid",
    "homepage": "https://github.com/Ruberoid/npp_emoji_description",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "EmojiDescription",
+   "manual": true
   },
   {
    "name": "EnhanceAnyLexer",
@@ -444,16 +522,20 @@
    "author": "Whitley Media",
    "homepage": "https://github.com/swhitley/erphelper",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "ERPHelper",
+   "manual": true
   },
   {
    "name": "Explorer",
    "author": "Jens Lorenz",
    "homepage": "https://github.com/oviradoi/npp-explorer-plugin",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "Explorer",
+   "manual": true
   },
   {
    "name": "Expression calculator",
@@ -468,96 +550,119 @@
    "author": "Andreas Heim",
    "homepage": "https://sourceforge.net/projects/extsettings",
    "language": "pas",
-   "status": "planned",
-   "reason": "a Delphi plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "ExtSettings",
+   "manual": true
   },
   {
    "name": "F# Interactive",
    "author": "Prapin Peethambaran",
    "homepage": "https://github.com/rdipardo/nppFSIPlugin",
    "language": "pas",
-   "status": "planned",
-   "reason": "a Delphi plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "NppFSIPlugin",
+   "manual": true
   },
   {
    "name": "FileFinder",
    "author": "UFO-Pu55y",
    "homepage": "https://github.com/ufo/filefinder",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "unsupported",
+   "reason": "blocked: the upstream source has no license; needs the author's permission or a license before a Linux build can be distributed",
+   "manual": true
   },
   {
    "name": "FingerText2",
    "author": "Jimmy Pautz",
    "homepage": "https://github.com/ultimatejimmy/FingerText2",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "FingerText2",
+   "manual": true
   },
   {
    "name": "Fixed-width Data Visualizer",
    "author": "Shridhar Kumar",
    "homepage": "https://github.com/shriprem/FWDataViz",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "FWDataViz",
+   "manual": true
   },
   {
    "name": "FixParser",
    "author": "Chris Taylor",
    "homepage": "https://github.com/chtaylo3/fix-parser",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "FixParser",
+   "manual": true
   },
   {
    "name": "folderpad++",
    "author": "LIU Jinchen",
    "homepage": "https://github.com/jks-liu/folderpad-plus-plus",
    "language": "py",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "folderpad++",
+   "manual": true
   },
   {
    "name": "Folding Line Hider",
    "author": "leonardchai@gmail.com",
    "homepage": "https://github.com/leonardchai/FoldingLineHider",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "FoldingLineHider",
+   "manual": true
   },
   {
    "name": "GEDCOM Lexer",
    "author": "Stan Mitchell",
    "homepage": "https://sourceforge.net/projects/gedcomlexer/",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "GedcomLexer",
+   "manual": true
   },
   {
    "name": "GitHub Repo Viewer",
    "author": "TrueSaiyan",
    "homepage": "https://github.com/ufoptg/GitHubRepoViewer",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "GitHubRepoViewer",
+   "manual": true
   },
   {
    "name": "GitSCM",
    "author": "Michael J. Vincent",
    "homepage": "https://github.com/vinsworldcom/nppGitSCM",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "GitSCM",
+   "manual": true
   },
   {
    "name": "GotoLineCol",
    "author": "Shridhar Kumar",
    "homepage": "https://github.com/shriprem/Goto-Line-Col-NPP-Plugin",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "GotoLineCol",
+   "manual": true
   },
   {
    "name": "Graph Builder",
@@ -572,72 +677,90 @@
    "author": "Jens Lorenz",
    "homepage": "https://github.com/chcg/NPP_HexEditor",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "HexEditor",
+   "manual": true
   },
   {
    "name": "HiddenLexers",
    "author": "pryrt",
    "homepage": "https://github.com/pryrt/NppPlugin-HiddenLexers",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "HiddenLexers",
+   "manual": true
   },
   {
    "name": "HLASM Lexer - Column-Aware Syntax Highlighting",
    "author": "Zane Hambly",
    "homepage": "https://github.com/Zaneham/hlasm-npp",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "HLASMLexer",
+   "manual": true
   },
   {
    "name": "HTML Tag",
    "author": "Martijn Coppoolse",
    "homepage": "https://github.com/rdipardo/nppHTMLTag",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "HTMLTag",
+   "manual": true
   },
   {
    "name": "HugeFiles",
    "author": "Mark Johnston Olson",
    "homepage": "https://github.com/molsonkiko/HugeFiles/",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "HugeFiles",
+   "manual": true
   },
   {
    "name": "ImgTag",
    "author": "salvom",
    "homepage": "https://sourceforge.net/projects/imgtag/",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "ImgTag",
+   "manual": true
   },
   {
    "name": "Indent By Fold",
    "author": "Ben Bluemel, Frank Fesevur",
    "homepage": "https://github.com/ffes/indentbyfold/",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "IndentByFold",
+   "manual": true
   },
   {
    "name": "Input Sequence",
    "author": "dasu88",
    "homepage": "https://github.com/dasu88/NPPInputSequence",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "InputSequence",
+   "manual": true
   },
   {
    "name": "Java Plugin",
    "author": "Dominik Cebula",
    "homepage": "https://github.com/dominikcebula/npp-java-plugin",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "JavaPlugin",
+   "manual": true
   },
   {
    "name": "JavaScript Map Parser",
@@ -652,24 +775,29 @@
    "author": "Eugen Kremer",
    "homepage": "https://github.com/sieukrem/jn-npp-plugin/wiki",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "unsupported",
+   "reason": "hosts JScript through Windows ActiveScript/COM; its start-up script and libraries need ActiveX objects and User32/Kernel32 calls",
+   "manual": true
   },
   {
    "name": "JSFunctionViewer",
    "author": "Sover David",
    "homepage": "https://github.com/davidsover/nppJSFunctionViewer",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "JSFunctionViewer",
+   "manual": true
   },
   {
    "name": "JSON Tools",
    "author": "Mark Johnston Olson",
    "homepage": "https://github.com/molsonkiko/JsonToolsNppPlugin",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "JsonTools",
+   "manual": true
   },
   {
    "name": "JSON Viewer",
@@ -686,24 +814,29 @@
    "author": "Davide Seddio",
    "homepage": "https://github.com/davikokar/JsonLSimpleFormatter",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "unsupported",
+   "reason": "blocked: the upstream source has no license; needs the author's permission or a license before a Linux build can be distributed",
+   "manual": true
   },
   {
    "name": "JSTool",
    "author": "Sun Junwen",
    "homepage": "https://github.com/sunjw/jstoolnpp",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "JSTool",
+   "manual": true
   },
   {
    "name": "Language Selector",
    "author": "Abdellah Hassaine",
    "homepage": "https://github.com/hassaine-abdellah/npp-language-selector",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "LanguageSelector",
+   "manual": true
   },
   {
    "name": "LanguageHelp",
@@ -718,48 +851,59 @@
    "author": "Ignacio Javier Julio Posada",
    "homepage": "https://github.com/ignaciojulio/npp-ldap-formatter",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "LDAPFormatter",
+   "manual": true
   },
   {
    "name": "Linefilter3",
    "author": "SeeliSoft",
    "homepage": "https://www.seelisoft.net/Linefilter3/",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "unsupported",
+   "reason": "blocked: the upstream source has no license; needs the author's permission or a license before a Linux build can be distributed",
+   "manual": true
   },
   {
    "name": "Linter",
    "author": "Vladimir Soshkin",
    "homepage": "https://github.com/deadem/notepad-pp-linter",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "Linter",
+   "manual": true
   },
   {
    "name": "Linter++",
    "author": "Tom Tanner",
    "homepage": "https://github.com/thosrtanner/notepad-pp-linter",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "LinterPP",
+   "manual": true
   },
   {
    "name": "LLM Assistant",
    "author": "Gvo87",
    "homepage": "https://github.com/Gvo87/NotepadPlusPlus-LLM-Plugin",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "LLMAssistant",
+   "manual": true
   },
   {
    "name": "Location Navigate",
    "author": "Austin Young",
    "homepage": "https://sourceforge.net/projects/locationnav/",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "LocationNavigate",
+   "manual": true
   },
   {
    "name": "LogRAM",
@@ -774,64 +918,80 @@
    "author": "Justin Dailey",
    "homepage": "https://github.com/dail8859/LuaScript",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "LuaScript",
+   "manual": true
   },
   {
    "name": "Markdown Features",
    "author": "0langa",
    "homepage": "https://github.com/0langa/npp-markdown-features",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "MarkdownFeatures",
+   "manual": true
   },
   {
    "name": "Markdown Panel",
    "author": "Mohzy83",
    "homepage": "https://github.com/mohzy83/NppMarkdownPanel",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "NppMarkdownPanel",
+   "manual": true
   },
   {
    "name": "Markdown Table Editor",
    "author": "Kreout",
    "homepage": "https://github.com/krotname/NppMarkdownTableEditor",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "MarkdownTableEditor",
+   "manual": true
   },
   {
    "name": "Markdown with Mermaid",
    "author": "Artyom Nikiforov (rhyots)",
    "homepage": "https://github.com/rhyots/Markdown_with_Mermaid",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "MarkdownWithMermaid",
+   "manual": true
   },
   {
    "name": "MarkdownReader",
    "author": "Ryan Salinger",
    "homepage": "https://github.com/rsalinger/NotepadPlusPlus-Markdown",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "MarkdownReader",
+   "manual": true
   },
   {
    "name": "MarkdownViewer++",
    "author": "nea",
    "homepage": "https://nea.github.io/MarkdownViewerPlusPlus/",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "MarkdownViewerPlusPlus",
+   "manual": true
   },
   {
    "name": "MarkLens",
    "author": "Maarten Grassmid",
    "homepage": "https://github.com/maarten-grassmid/marklens",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "MarkLens",
+   "manual": true
   },
   {
    "name": "MenuIcons",
@@ -846,16 +1006,19 @@
    "author": "G. Singh",
    "homepage": "https://github.com/gurikbal/Merge-files-in-one",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "unsupported",
+   "reason": "blocked: the upstream source has no license; needs the author's permission or a license before a Linux build can be distributed",
+   "manual": true
   },
   {
    "name": "Mime tools",
    "author": "Don HO",
    "homepage": "https://github.com/npp-plugins/mimetools",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "MimeTools",
+   "manual": true
   },
   {
    "name": "MoarFavorites",
@@ -870,16 +1033,20 @@
    "author": "violet tape",
    "homepage": "https://github.com/VioletTape/notepad_md_plugin",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "ModernMarkdownViewer",
+   "manual": true
   },
   {
    "name": "Multi-Search",
    "author": "NachoMarengo",
    "homepage": "https://github.com/NachoMarengo/NppMultiSearch",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "MultiSearch",
+   "manual": true
   },
   {
    "name": "MultiReplace",
@@ -894,185 +1061,226 @@
    "author": "Jon Galletero",
    "homepage": "https://sourceforge.net/projects/nppmusicplayer",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "unsupported",
+   "reason": "blocked: the upstream source has no license; needs the author's permission or a license before a Linux build can be distributed",
+   "manual": true
   },
   {
    "name": "MZC8051",
    "author": "Jiangshan00001",
    "homepage": "https://github.com/Jiangshan00001/npp_MZC8051",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "unsupported",
+   "reason": "A front end for its bundled MZC8051.exe 8051 C compiler, which exists only for Windows.",
+   "manual": true
   },
   {
    "name": "NavigateTo",
    "author": "Oleksii Maryshchenko",
    "homepage": "https://github.com/young-developer/nppNavigateTo",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "NavigateTo",
+   "manual": true
   },
   {
    "name": "NestedDSV Data Visualizer",
    "author": "Shridhar Kumar",
    "homepage": "https://github.com/shriprem/NestedDSV",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NestedDSV",
+   "manual": true
   },
   {
    "name": "NewFileBrowser",
    "author": "Austin Young",
    "homepage": "https://sourceforge.net/projects/locationnav/",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NewFileBrowser",
+   "manual": true
   },
   {
    "name": "Notepad++ bplist plugin",
    "author": "Sergiy Azarovsky",
    "homepage": "https://github.com/azerg/NppBplistPlugin",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NppBplistPlugin",
+   "manual": true
   },
   {
    "name": "Notepad++ Plugin Demo",
    "author": "Don HO",
    "homepage": "https://github.com/npp-plugins/plugindemo",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NppPluginDemo",
+   "manual": true
   },
   {
    "name": "Notepad++ Plugin Template",
    "author": "Don HO",
    "homepage": "https://github.com/npp-plugins/plugintemplate",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NppPluginTemplate",
+   "manual": true
   },
   {
    "name": "NotepadStarterPlugin",
    "author": "Yonggang Luo",
    "homepage": "https://github.com/lygstate/NotepadStarter/",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "unsupported",
+   "reason": "Replaces the Windows notepad.exe with Notepad++ (Image File Execution Options in the registry, or the files under %WinDir%); nothing like it exists on Linux, where the default text editor is chosen in the desktop's settings.",
+   "manual": true
   },
   {
    "name": "Npp Converter",
    "author": "Don HO",
    "homepage": "https://github.com/npp-plugins/converter/",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NppConverter",
+   "manual": true
   },
   {
    "name": "Npp Highlighter",
    "author": "Michael Zhang",
    "homepage": "https://github.com/michaelxzhang/Npp-Highlighter",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NppHighlighter",
+   "manual": true
   },
   {
    "name": "npp Random String Generator",
    "author": "Maurice CMBSolutions",
    "homepage": "https://github.com/cmbsolutions/nppRandomStringGenerator",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "RandomStringGenerator",
+   "manual": true
   },
   {
    "name": "Npp Xml Treeview",
    "author": "João Rosa",
    "homepage": "https://github.com/joaoasrosa/nppxmltreeview/",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "NppXmlTreeview",
+   "manual": true
   },
   {
    "name": "npp.Connections",
    "author": "Vladimir Korobenkov",
    "homepage": "https://github.com/vladk1973/npp.connections",
    "language": "pas",
-   "status": "planned",
-   "reason": "a Delphi plugin: needs a C++/Qt rewrite"
+   "status": "unsupported",
+   "reason": "blocked: the upstream source has no license; needs the author's permission or a license before a Linux build can be distributed",
+   "manual": true
   },
   {
    "name": "NppAIAssistant",
    "author": "pingqLIN",
    "homepage": "https://github.com/pingqLIN/NppAIAssistant",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NppAIAssistant",
+   "manual": true
   },
   {
    "name": "NppCrossCheck",
    "author": "Pablo Lopez",
    "homepage": "https://github.com/pablo-code14/NppCrossCheck",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NppCrossCheck",
+   "manual": true
   },
   {
    "name": "NppCrypt",
    "author": "Jean Paul Richter",
    "homepage": "https://github.com/chcg/nppcrypt",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NppCrypt",
+   "manual": true
   },
   {
    "name": "NppESPHome",
    "author": "Andrea Tiburzi",
    "homepage": "https://github.com/atiburzi/NppESPHome-Plugin",
    "language": "pas",
-   "status": "planned",
-   "reason": "a Delphi plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "NppESPHome",
+   "manual": true
   },
   {
    "name": "NppEventExec",
    "author": "Mihail Ivanchev",
    "homepage": "https://github.com/MIvanchev/NppEventExec",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NppEventExec",
+   "manual": true
   },
   {
    "name": "NppExec",
    "author": "Vitaliy Dovgan",
    "homepage": "https://github.com/d0vgan/nppexec",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NppExec",
+   "manual": true
   },
   {
    "name": "NppExport",
    "author": "",
    "homepage": "https://github.com/chcg/NPP_ExportPlugin",
    "language": "cpp",
-   "status": "planned",
-   "reason": "blocked: the upstream source has no license; needs the author's permission or a license before a Linux build can be distributed",
-   "manual": true
+   "status": "ported",
+   "reason": "",
+   "manual": true,
+   "port": "NppExport"
   },
   {
    "name": "NppFavorites",
    "author": "Helder Sepulveda",
    "homepage": "https://github.com/heldersepu/nppfavorites",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NppFavorites",
+   "manual": true
   },
   {
    "name": "NppFoldTail",
    "author": "Sean Lin",
    "homepage": "https://github.com/seantw/NppFoldTail",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NppFoldTail",
+   "manual": true
   },
   {
    "name": "NppFTP",
@@ -1087,168 +1295,207 @@
    "author": "Ivan Kochurkin (KvanTTT)",
    "homepage": "https://github.com/KvanTTT/NppGist",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "NppGist",
+   "manual": true
   },
   {
    "name": "NppGTags",
    "author": "Pavel Nedev",
    "homepage": "https://github.com/pnedev/nppgtags",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NppGTags",
+   "manual": true
   },
   {
    "name": "NppGZipFileViewer [Deprecated]",
    "author": "Pascal Krenckel",
    "homepage": "https://github.com/Pascal-Krenckel/NppGZipFileViewer",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "unsupported",
+   "reason": "deprecated by its author: superseded by CompressedFileViewer, which is ported",
+   "manual": true
   },
   {
    "name": "NppImagePreview",
    "author": "Mashkawat Ahsan",
    "homepage": "https://github.com/bdgeek/NppImagePreview",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NppImagePreview",
+   "manual": true
   },
   {
    "name": "NppJumpList",
    "author": "ahvgeezer",
    "homepage": "https://sourceforge.net/projects/nppjumplist/",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "unsupported",
+   "reason": "fills the Windows 7+ taskbar jump list (Windows shell COM API); Linux desktops have no equivalent a plugin can fill",
+   "manual": true
   },
   {
    "name": "NppMarkdownNext",
    "author": "theneet0",
    "homepage": "https://github.com/theneet0/NppMarkdownNext",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NppMarkdownNext",
+   "manual": true
   },
   {
    "name": "NppMenuScripts",
    "author": "Sean Lin",
    "homepage": "https://github.com/seantw/NppMenuScripts",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NppMenuScripts",
+   "manual": true
   },
   {
    "name": "NppMenuSearch",
    "author": "Peter Frentrup",
    "homepage": "https://github.com/peter-frentrup/NppMenuSearch",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "NppMenuSearch",
+   "manual": true
   },
   {
    "name": "NppNetNote",
    "author": "Harrybharry",
    "homepage": "https://sourceforge.net/projects/npp-plugins/files/NppDocShare/",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NppNetNote",
+   "manual": true
   },
   {
    "name": "NppOpenAI",
    "author": "Richárd Stockinger",
    "homepage": "https://github.com/Krazal/nppopenai",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NppOpenAI",
+   "manual": true
   },
   {
    "name": "NppPluginOpenHost",
    "author": "jejemorg",
    "homepage": "https://github.com/jejemorg/NppPluginOpenHost/",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NppPluginOpenHost",
+   "manual": true
   },
   {
    "name": "NppQrCode",
    "author": "Vladimir Korobenkov",
    "homepage": "https://github.com/rdipardo/nppQrCode",
    "language": "pas",
-   "status": "planned",
-   "reason": "a Delphi plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "NppQrCode",
+   "manual": true
   },
   {
    "name": "NppRegExTractor",
    "author": "Jan Graefe",
    "homepage": "https://github.com/viper3400/RegExTractor/wiki/de_userdocumentation",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "unsupported",
+   "reason": "blocked: the upstream source has no license; needs the author's permission or a license before a Linux build can be distributed",
+   "manual": true
   },
   {
    "name": "NppRestoreCursorPosition",
    "author": "RivieraSystems",
    "homepage": "https://github.com/RivieraSystems/NppRestoreCursorPosition",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NppRestoreCursorPosition",
+   "manual": true
   },
   {
    "name": "NppS3",
    "author": "Seoyeon Bae",
    "homepage": "https://github.com/bsy0318/NppS3",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NppS3",
+   "manual": true
   },
   {
    "name": "NppStripIpAndHost",
    "author": "Tomas Larsson",
    "homepage": "https://github.com/larreblarsson/NppStripIpAndHost.git",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NppStripIpAndHost",
+   "manual": true
   },
   {
    "name": "NppTags",
    "author": "Frank Fesevur",
    "homepage": "https://www.fesevur.com/npptags",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NppTags",
+   "manual": true
   },
   {
    "name": "NppTextFX2",
    "author": "Karlheinz Graf",
    "homepage": "https://github.com/rainman74/NPPTextFX2",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NppTextFX2",
+   "manual": true
   },
   {
    "name": "NppTextViz",
    "author": "Jakub Dvorak",
    "homepage": "https://github.com/KubaDee/NppTextViz",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NppTextViz",
+   "manual": true
   },
   {
    "name": "NppTranslatePanel",
    "author": "Jerryk133",
    "homepage": "https://github.com/Jerryk133/NppTranslatePanel",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "NppTranslatePanel",
+   "manual": true
   },
   {
    "name": "NppTranslator",
    "author": "AndyD Andrea",
    "homepage": "https://github.com/AndyDL24/PluginTranslateNPP",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NppTranslator",
+   "manual": true
   },
   {
    "name": "NppUISpy",
@@ -1263,8 +1510,10 @@
    "author": "h-jangra",
    "homepage": "https://github.com/h-jangra/NppVim",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NppVim",
+   "manual": true
   },
   {
    "name": "NppVoicePlugin",
@@ -1279,40 +1528,48 @@
    "author": "RivieraSystems",
    "homepage": "https://github.com/RivieraSystems/NppZenHankaku",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NppZenHankaku",
+   "manual": true
   },
   {
    "name": "NWScript Tools",
    "author": "Leonardo Silva",
    "homepage": "https://github.com/Leonard-The-Wise/NWScript-Npp",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NWScript-Npp",
+   "manual": true
   },
   {
    "name": "NX ASCII Database Helper",
    "author": "Xuefeng",
    "homepage": "https://github.com/ZhuXuefengGitHub/NX_ASCII_Database_Helper",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "unsupported",
+   "reason": "blocked: the upstream source has no license; needs the author's permission or a license before a Linux build can be distributed",
+   "manual": true
   },
   {
    "name": "OCaml Lexer",
    "author": "Zane Hambly",
    "homepage": "https://github.com/Zaneham/ocaml-npp",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "OCamlLexer",
+   "manual": true
   },
   {
    "name": "Open File In Solution",
    "author": "IncredibleJunior",
    "homepage": "https://www.incrediblejunior.com/npp_plugins/",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "unsupported",
+   "reason": "blocked: the upstream source has no license; needs the author's permission or a license before a Linux build can be distributed",
+   "manual": true
   },
   {
    "name": "OpenSelection",
@@ -1327,56 +1584,70 @@
    "author": "blu3mania",
    "homepage": "https://github.com/blu3mania/npp-papyrus",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "Papyrus",
+   "manual": true
   },
   {
    "name": "PlantUML Viewer",
    "author": "Philipp Schmidt",
    "homepage": "https://github.com/Fruchtzwerg94/PlantUmlViewer",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "PlantUmlViewer",
+   "manual": true
   },
   {
    "name": "Poor Man's T-Sql Formatter",
    "author": "Tao Klerks",
    "homepage": "http://architectshack.com/PoorMansTSqlFormatter.ashx",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "PoorMansTSqlFormatter",
+   "manual": true
   },
   {
    "name": "Pork to Sausage",
    "author": "Don HO",
    "homepage": "https://github.com/npp-plugins/pork2sausage",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "Pork2Sausage",
+   "manual": true
   },
   {
    "name": "Preview HTML",
    "author": "Martijn Coppoolse",
    "homepage": "https://github.com/rdipardo/npp_preview",
    "language": "pas",
-   "status": "planned",
-   "reason": "a Delphi plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "PreviewHTML",
+   "manual": true
   },
   {
    "name": "pycalc",
    "author": "pycalc",
    "homepage": "https://github.com/pycalc-plugin/notepad-plus-plus",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "pycalc",
+   "manual": true
   },
   {
    "name": "Python Indent",
    "author": "Derek Brown",
    "homepage": "https://sourceforge.net/projects/kered13-notepad-plugins/",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "PythonIndent",
+   "manual": true
   },
   {
    "name": "PythonScript",
@@ -1391,48 +1662,58 @@
    "author": "Joao Moreno, Jing Teng",
    "homepage": "https://github.com/vinsworldcom/nppQuickText",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "QuickText",
+   "manual": true
   },
   {
    "name": "Random Values",
    "author": "Bas de Reuver",
    "homepage": "https://github.com/BdR76/RandomValuesNPP/",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "unsupported",
+   "reason": "blocked: the upstream source has no license; needs the author's permission or a license before a Linux build can be distributed",
+   "manual": true
   },
   {
    "name": "RAScript",
    "author": "Joshua Raphael",
    "homepage": "https://github.com/joshraphael/npp-rascript",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "RAScript",
+   "manual": true
   },
   {
    "name": "RDMD for Notepad++ (English)",
    "author": "dokutoku",
    "homepage": "https://gitlab.com/dokutoku/rdmd-for-npp",
    "language": "d",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "RDMD",
+   "manual": true
   },
   {
    "name": "RDMD for Notepad++ (Japanese)",
    "author": "dokutoku",
    "homepage": "https://gitlab.com/dokutoku/rdmd-for-npp",
    "language": "d",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "RDMD_ja",
+   "manual": true
   },
   {
    "name": "Redis",
    "author": "Andrea Baghin",
    "homepage": "https://github.com/bakingam1983/Notepad.plus.plus-RedisPlugin",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "unsupported",
+   "reason": "blocked: the upstream source has no license; needs the author's permission or a license before a Linux build can be distributed",
+   "manual": true
   },
   {
    "name": "Regex Trainer",
@@ -1447,32 +1728,38 @@
    "author": "G. Singh",
    "homepage": "https://github.com/gurikbal/Remove_dup_lines",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "unsupported",
+   "reason": "blocked: the upstream source has no license; needs the author's permission or a license before a Linux build can be distributed",
+   "manual": true
   },
   {
    "name": "RestApiToText",
    "author": "Jeffrey Smith",
    "homepage": "https://github.com/eljefe7000/RestApiToText",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "RestApiToText",
+   "manual": true
   },
   {
    "name": "Reverse Lines",
    "author": "Query Kuma",
    "homepage": "https://github.com/querykuma/qkNppReverseLines",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "ReverseLines",
+   "manual": true
   },
   {
    "name": "RGA ISA Compiler",
    "author": "Dmitry Budik",
    "homepage": "https://github.com/DIMOSUS/NppRgaIsaPlugin",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "unsupported",
+   "reason": "Compiles HLSL with rga.exe in DX12 mode (-s dx12), which Radeon GPU Analyzer offers only on Windows (it needs DirectX 12 and DXC).",
+   "manual": true
   },
   {
    "name": "RunMe",
@@ -1487,64 +1774,78 @@
    "author": "nika-begiashvili",
    "homepage": "https://github.com/nika-begiashvili/rustnpp",
    "language": "rs",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "unsupported",
+   "reason": "blocked: the upstream source has no license; needs the author's permission or a license before a Linux build can be distributed",
+   "manual": true
   },
   {
    "name": "Save as admin",
    "author": "Yauheni Khnykin",
    "homepage": "https://github.com/Hsilgos/nppsaveasadmin",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "unsupported",
+   "reason": "NotePadLX saves files that need administrator rights itself: it asks for the password (pkexec) when a file cannot be written.",
+   "manual": true
   },
   {
    "name": "ScrollMarks",
    "author": "Hong-Seungmin",
    "homepage": "https://github.com/Hong-Seungmin/ScrollMarks",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "ScrollMarks",
+   "manual": true
   },
   {
    "name": "SecurePad",
    "author": "Dominic Tobias",
    "homepage": "https://github.com/DominicTobias/SecurePad",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "SecurePad",
+   "manual": true
   },
   {
    "name": "Select N' Launch",
    "author": "Don HO",
    "homepage": "https://github.com/npp-plugins/selectnlaunch",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "SelectNLaunch",
+   "manual": true
   },
   {
    "name": "Select to Clipboard",
    "author": "Jakub Dvorak",
    "homepage": "https://github.com/KubaDee/SelectToClipboard",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "SelectToClipboard",
+   "manual": true
   },
   {
    "name": "SelectQuotedText",
    "author": "Frank Fesevur",
    "homepage": "https://www.fesevur.com/selectquotedtext",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "SelectQuotedText",
+   "manual": true
   },
   {
    "name": "Session Manager",
    "author": "Mike Foster",
    "homepage": "https://mfoster.com/npp/SessionMgr.html",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "SessionMgr",
+   "manual": true
   },
   {
    "name": "Shtirlitz",
@@ -1559,64 +1860,76 @@
    "author": "Vipul Patil",
    "homepage": "https://github.com/analystvipul/SimplifyJson",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "SimplifyJson",
+   "manual": true
   },
   {
    "name": "Snippets",
    "author": "Frank Fesevur",
    "homepage": "https://www.fesevur.com/nppsnippets",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "Snippets",
+   "manual": true
   },
   {
    "name": "Solution Hub",
    "author": "IncredibleJunior",
    "homepage": "https://www.incrediblejunior.com/npp_plugins/",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "unsupported",
+   "reason": "blocked: the upstream source has no license; needs the author's permission or a license before a Linux build can be distributed",
+   "manual": true
   },
   {
    "name": "Solution Hub UI",
    "author": "IncredibleJunior",
    "homepage": "https://www.incrediblejunior.com/npp_plugins/",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "unsupported",
+   "reason": "blocked: the upstream source has no license; needs the author's permission or a license before a Linux build can be distributed",
+   "manual": true
   },
   {
    "name": "Solution Tools",
    "author": "IncredibleJunior",
    "homepage": "https://www.incrediblejunior.com/npp_plugins/",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "unsupported",
+   "reason": "blocked: the upstream source has no license; needs the author's permission or a license before a Linux build can be distributed",
+   "manual": true
   },
   {
    "name": "Source Cookifier",
    "author": "UFO-Pu55y",
    "homepage": "https://github.com/ufo/sourcecookifier",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "unsupported",
+   "reason": "blocked: the upstream source has no license; needs the author's permission or a license before a Linux build can be distributed",
+   "manual": true
   },
   {
    "name": "SpeechPlugin",
    "author": "Jim Xochellis",
    "homepage": "https://github.com/chcg/SpeechPlugin",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "SpeechPlugin",
+   "manual": true
   },
   {
    "name": "SQL Column Highlighter",
    "author": "zhgao",
    "homepage": "https://github.com/zhgao/npp-sql-column-highlighter",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "SQLColumnHighlighter",
+   "manual": true
   },
   {
    "name": "SQLinForm",
@@ -1631,8 +1944,9 @@
    "author": "Shridhar Kumar",
    "homepage": "https://github.com/shriprem/StayAwake_NPP_Plugin",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "unsupported",
+   "reason": "Keeps a messaging app's status Active by simulating keyboard or mouse input (Windows SendInput); Linux desktops on Wayland do not let applications inject input.",
+   "manual": true
   },
   {
    "name": "SurroundSelection",
@@ -1665,32 +1979,40 @@
    "author": "blitowitz",
    "homepage": "https://github.com/Megabyteceer/npp-task-list",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NppTaskList",
+   "manual": true
   },
   {
    "name": "TC Syslog Finder",
    "author": "bsagarzazu",
    "homepage": "https://github.com/bsagarzazu/npp-tc-syslog-finder",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "TCSyslogFinder",
+   "manual": true
   },
   {
    "name": "TidyText",
    "author": "gonzalu",
    "homepage": "https://github.com/gonzalu/TidyText",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "TidyText",
+   "manual": true
   },
   {
    "name": "ToolBucket",
    "author": "Paul Heasley",
    "homepage": "https://phdesign.com.au/npptoolbucket/",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "ToolBucket",
+   "manual": true
   },
   {
    "name": "TopMost",
@@ -1705,14 +2027,15 @@
    "author": "IncredibleJunior",
    "homepage": "https://www.incrediblejunior.com/npp_plugins/",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "unsupported",
+   "reason": "blocked: the upstream source has no license; besides, it runs TortoiseSVN's TortoiseProc.exe, which exists only for Windows",
+   "manual": true
   },
   {
    "name": "TreeSitter",
    "author": "Tuomas Hietanen",
    "homepage": "https://github.com/Thorium/NppTreeSitter/",
-   "language": "cpp",
+   "language": "rs",
    "status": "planned",
    "reason": "not ported yet"
   },
@@ -1721,96 +2044,119 @@
    "author": "ufukt51",
    "homepage": "https://github.com/ufukt51/TroiaLensPlugin",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "TroiaLens",
+   "manual": true
   },
   {
    "name": "URL Encode/Decode Plugin",
    "author": "Rajendra Singh",
    "homepage": "https://github.com/SinghRajenM/nppURLPlugin",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "URLPlugin",
+   "manual": true
   },
   {
    "name": "Virtual Folders",
    "author": "Fatih Coşkun",
    "homepage": "https://github.com/FatihC/VirtualFolders",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "VirtualFolders",
+   "manual": true
   },
   {
    "name": "Virtual Tab Groups",
    "author": "James Shaver",
    "homepage": "https://github.com/JamesShaver/VirtualTabGroups",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "VirtualTabGroups",
+   "manual": true
   },
   {
    "name": "Visual Studio Line Copy",
    "author": "Mackenzie Zastrow (forked by Derek Brown)",
    "homepage": "https://sourceforge.net/projects/notepad-visualstudiolinecopy/",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "VisualStudioLineCopy",
+   "manual": true
   },
   {
    "name": "VSCode Keymap NPP",
    "author": "philip",
    "homepage": "https://github.com/14ag/vscode-to-notepadpp",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "VSCodeKeymap",
+   "manual": true
   },
   {
    "name": "WakaTime",
    "author": "WakaTime",
    "homepage": "https://github.com/wakatime/notepadpp-wakatime",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "WakaTime",
+   "manual": true
   },
   {
    "name": "WebEdit",
    "author": "Alexander Iljin",
    "homepage": "https://github.com/Krazal/WebEdit",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "WebEdit",
+   "manual": true
   },
   {
    "name": "XBrackets Lite",
    "author": "Vitaliy Dovgan",
    "homepage": "https://github.com/d0vgan/npp-XBracketsLite",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "XBracketsLite",
+   "manual": true
   },
   {
    "name": "XML Navigator",
    "author": "Pavel Kotrc",
    "homepage": "https://github.com/crypto-rsa/XmlNavigator",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "unsupported",
+   "reason": "blocked: the upstream source has no license; needs the author's permission or a license before a Linux build can be distributed",
+   "manual": true
   },
   {
    "name": "XML Tools",
    "author": "Nicolas Crittin",
    "homepage": "https://github.com/morbac/xmltools",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "XMLTools",
+   "manual": true
   },
   {
    "name": "xsvViewer++",
    "author": "Markus Galhuber",
    "homepage": "https://github.com/mgalhu/xsvViewer",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "xsvViewer",
+   "manual": true
   }
  ]
 }

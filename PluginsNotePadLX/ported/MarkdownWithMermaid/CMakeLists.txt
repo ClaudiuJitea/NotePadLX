@@ -1,0 +1,3 @@
+find_package(Qt6 REQUIRED COMPONENTS PrintSupport)
+nplx_add_port(MarkdownWithMermaid MarkdownWithMermaid.cpp)
+target_link_libraries(MarkdownWithMermaid PRIVATE Qt6::PrintSupport)

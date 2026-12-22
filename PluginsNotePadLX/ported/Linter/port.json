@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Linter",
+  "folder-name": "Linter",
+  "display-name": "Linter",
+  "version": "0.1.0.0",
+  "author": "Vladimir Soshkin",
+  "category": "Development",
+  "stability": "Good",
+  "homepage": "https://github.com/deadem/notepad-pp-linter",
+  "upstream": "https://github.com/deadem/notepad-pp-linter",
+  "description": "Real-time code checking with any checkstyle-compatible linter (eslint, jshint, phpcs, csslint, ...): the errors are boxed in the editor, the message at the caret shows in the status bar."
+}

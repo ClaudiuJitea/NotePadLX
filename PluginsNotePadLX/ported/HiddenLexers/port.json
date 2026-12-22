@@ -1,0 +1,12 @@
+{
+  "upstream-name": "HiddenLexers",
+  "folder-name": "HiddenLexers",
+  "display-name": "HiddenLexers",
+  "version": "1.0.0.0",
+  "author": "pryrt",
+  "category": "Lexers",
+  "stability": "Good",
+  "homepage": "https://github.com/pryrt/NppPlugin-HiddenLexers",
+  "upstream": "https://github.com/pryrt/NppPlugin-HiddenLexers",
+  "description": "Enables Lexilla lexers hidden by the editor (by file extension), with styles, keywords and options from HiddenLexers.json"
+}

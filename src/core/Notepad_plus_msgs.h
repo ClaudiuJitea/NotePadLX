@@ -1336,3 +1336,21 @@ enum Platform { PF_UNKNOWN, PF_X86, PF_X64, PF_IA64, PF_ARM64 };
 	#define NPPM_DMMGETPLUGINHWNDBYNAME_UTF8 (NPPM_DMMGETPLUGINHWNDBYNAME + NPPM_UTF8_OFFSET)
 	// setter (wParam: const char* destModuleName, lParam: CommunicationInfo* with the wchar_t srcModuleName)
 	#define NPPM_MSGTOPLUGIN_UTF8          (NPPM_MSGTOPLUGIN + NPPM_UTF8_OFFSET)
+
+// NPLX: messages of NotePadLX only (not in Notepad++), from NPPM_NPLX_FIRST
+#define NPPM_NPLX_FIRST (NPPMSG + 0x4000)
+	#define NPPM_NPLX_GETPREFERENCEDLG (NPPM_NPLX_FIRST + 1)
+	// QWidget* NPPM_NPLX_GETPREFERENCEDLG(0, 0)
+	// The Settings > Preferences dialog (a QDialog), created if needed but not shown. Its category list is the
+	// QListWidget child (one row per page, in page order) and its pages are the QDialog children, in the same order.
+	// Every control of a page that has a resource ID has it in the "rcId" property. Open a page at a control with
+	// NPPM_INTERNAL_LAUNCHPREFERENCES(pageIndex, rcId).
+
+	#define NPPM_NPLX_CHARSETBYTES (NPPM_NPLX_FIRST + 2)
+	// int NPPM_NPLX_CHARSETBYTES(int view, int codepage)
+	// For a byte editor (HEX-Editor). A document in a character set (Format > Character sets) is held in Scintilla as
+	// UTF-8 text; on Linux every file that is not UTF-8 opens in one. codepage 0: the text of the document of the view
+	// (MAIN_VIEW, SUB_VIEW) becomes the bytes of its character set, and the document leaves the character set (it is
+	// saved as these bytes); returns the code page it was in, or 0 when it was in none (then nothing changes).
+	// codepage > 0: the reverse: the bytes, read in that code page, become UTF-8 text and the document is in that
+	// character set; returns the code page. The undo history is emptied, as by NPPM_DECODESCI. -1 for a wrong view.

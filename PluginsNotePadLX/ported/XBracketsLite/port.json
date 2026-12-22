@@ -1,0 +1,12 @@
+{
+  "upstream-name": "XBrackets Lite",
+  "folder-name": "XBracketsLite",
+  "display-name": "XBrackets Lite",
+  "version": "2.0.4",
+  "author": "Vitaliy Dovgan",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://github.com/d0vgan/npp-XBracketsLite",
+  "upstream": "https://github.com/d0vgan/npp-XBracketsLite",
+  "description": "Autocompletes and highlights brackets and quotes, goes to or selects the matching or nearest brackets"
+}

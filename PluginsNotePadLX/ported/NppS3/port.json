@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NppS3",
+  "folder-name": "NppS3",
+  "display-name": "NppS3",
+  "version": "1.0.0",
+  "author": "Seoyeon Bae",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://github.com/bsy0318/NppS3",
+  "upstream": "https://github.com/bsy0318/NppS3",
+  "description": "Browse and edit Amazon S3, Cloudflare R2 and S3-compatible storage: a panel with buckets and objects, auto-upload on save, multipart uploads with resume"
+}

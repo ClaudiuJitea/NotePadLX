@@ -1,0 +1,12 @@
+{
+  "upstream-name": "RDMD for Notepad++ (English)",
+  "folder-name": "RDMD",
+  "display-name": "RDMD for Notepad++",
+  "version": "0.1.0.2",
+  "author": "dokutoku",
+  "category": "Development",
+  "stability": "Good",
+  "homepage": "https://gitlab.com/dokutoku/rdmd-for-npp",
+  "upstream": "https://gitlab.com/dokutoku/rdmd-for-npp",
+  "description": "Run D (dmd, rdmd, ldc2, dub) and other scripts from the editor in a console window, with hello-world templates"
+}

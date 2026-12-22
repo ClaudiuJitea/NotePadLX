@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Markdown Table Editor",
+  "folder-name": "MarkdownTableEditor",
+  "display-name": "Markdown Table Editor",
+  "version": "11.2.2",
+  "author": "Kreout",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://github.com/krotname/NppMarkdownTableEditor",
+  "upstream": "https://github.com/krotname/NppMarkdownTableEditor",
+  "description": "Aligns and edits Markdown pipe tables: cells, rows, columns, sorting, CSV/TSV conversion, fit to the window, automatic formatting."
+}

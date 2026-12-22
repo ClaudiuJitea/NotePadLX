@@ -1,0 +1,12 @@
+{
+  "upstream-name": "npp Random String Generator",
+  "folder-name": "RandomStringGenerator",
+  "display-name": "Random String Generator",
+  "version": "1.9.11",
+  "author": "Maurice CMBSolutions",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://github.com/cmbsolutions/nppRandomStringGenerator",
+  "upstream": "https://github.com/cmbsolutions/nppRandomStringGenerator",
+  "description": "Random strings (passwords) or GUIDs to a new document, the end of the current one, each line or in place of a placeholder; a GUID at the cursor"
+}

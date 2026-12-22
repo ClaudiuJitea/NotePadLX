@@ -1,0 +1,6 @@
+file(GLOB XBR_UPSTREAM CONFIGURE_DEPENDS upstream/*.cpp upstream/core/*.cpp upstream/json11/*.cpp)
+nplx_add_port(XBracketsLite XBracketsLite.cpp ${XBR_UPSTREAM})
+target_include_directories(XBracketsLite SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/upstream)
+target_compile_definitions(XBracketsLite PRIVATE UNICODE _UNICODE)
+set_source_files_properties(${XBR_UPSTREAM} PROPERTIES COMPILE_OPTIONS "-w")
+nplx_port_files(XBracketsLite XBrackets_Config.json XBrackets.txt)

@@ -1,0 +1,12 @@
+{
+  "upstream-name": "FixParser",
+  "folder-name": "FixParser",
+  "display-name": "FixParser",
+  "version": "0.1.3",
+  "author": "Chris Taylor",
+  "category": "Development",
+  "stability": "Good",
+  "homepage": "https://github.com/chtaylo3/fix-parser",
+  "upstream": "https://github.com/chtaylo3/fix-parser",
+  "description": "FIX protocol logs: pretty-print one message per line from any delimiter (SOH, |, ^A, \\u0001), a calltip summary on hover, and a docked field breakdown with QuickFIX dictionary names (FIX 4.0 to 5.0 SP2) on double-click."
+}

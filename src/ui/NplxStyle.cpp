@@ -605,13 +605,19 @@ QTabBar[nplxTopBar="false"]::tab:left:selected { border-right-color: transparent
    theme (the same as a checked toolbar button) with the full text colour and a thicker bar, whose colour the colour
    theme's "Active tab focused indicator" may set (DocTabView::applyColours) */
 DocTabView::tab { border-bottom: 3px solid transparent; border-top-left-radius: 6px; border-top-right-radius: 6px; }
+/* the places of the pin and close buttons are part of the free space at the ends of a tab */
+DocTabView::tab { padding: 6px 5px; }
+DocTabView[nplxReduced="false"]::tab { padding: 9px 7px; }
 DocTabView::tab:selected { background: {raised}; color: {text}; border-bottom: 3px solid {accent}; }
 DocTabView::tab:left { border-bottom: none; border-right: 3px solid transparent; }
 DocTabView::tab:left:selected { border-bottom: none; border-right: 3px solid {accent}; }
 DocTabView[nplxTopBar="false"]::tab:selected { border-bottom-color: transparent; }
 DocTabView[nplxTopBar="false"]::tab:left:selected { border-right-color: transparent; }
+/* the border edge of the editor views (ScintillaEditView::setBorderEdge) */
+ScintillaEditView { border: 1px solid {border}; }
 QTabBar::tab:disabled { color: {disabled}; }
 QTabBar::close-button { image: url({tab_close}); subcontrol-position: right; border-radius: 4px; margin: 2px; }
+DocTabView::close-button { margin: 1px 2px 3px 2px; }
 QTabBar::close-button:hover { image: url({tab_close_hover}); background: {dangerSoft}; }
 QTabBar QToolButton#nplxPinButton { border: none; border-radius: 4px; margin: 2px; padding: 0px; background: transparent; }
 QTabBar QToolButton#nplxPinButton:hover { background: {hover}; }

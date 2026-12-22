@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Select to Clipboard",
+  "folder-name": "SelectToClipboard",
+  "display-name": "Select to Clipboard",
+  "version": "1.0.3",
+  "author": "Jakub Dvorak",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://github.com/KubaDee/SelectToClipboard",
+  "upstream": "https://github.com/KubaDee/SelectToClipboard",
+  "description": "Copies the selected text to the clipboard as soon as you select it, like a terminal (turn it on in the plugin menu)."
+}

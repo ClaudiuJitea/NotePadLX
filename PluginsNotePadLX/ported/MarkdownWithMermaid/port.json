@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Markdown with Mermaid",
+  "folder-name": "MarkdownWithMermaid",
+  "display-name": "Markdown with Mermaid",
+  "version": "1.4.1",
+  "author": "Artyom Nikiforov (rhyots)",
+  "category": "Viewers",
+  "stability": "Good",
+  "homepage": "https://github.com/rhyots/Markdown_with_Mermaid",
+  "upstream": "https://github.com/rhyots/Markdown_with_Mermaid",
+  "description": "Docked live Markdown preview (scroll sync, auto-show for .md, outline, light/dark) with export to HTML, where the browser draws the Mermaid diagrams, PDF and ODT."
+}

@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Bunyan Log Viewer",
+  "folder-name": "BunyanLogViewer",
+  "display-name": "Bunyan Log Viewer",
+  "version": "1.0",
+  "author": "Jayapal B",
+  "category": "Viewers",
+  "stability": "Good",
+  "homepage": "https://github.com/jayapalb/nodepaddplus_bunyan-plugin",
+  "upstream": "https://github.com/jayapalb/nodepaddplus_bunyan-plugin",
+  "description": "A docked short view of the Bunyan JSON log in the current document (time, level, message), filtered by level if wanted; it follows the document as it grows."
+}

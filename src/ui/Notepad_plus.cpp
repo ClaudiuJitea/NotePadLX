@@ -142,7 +142,8 @@ bool Notepad_plus::isCommandPorted(int id)
 	if (id >= IDM_LANG && id < IDM_LANG + 400)
 		return true;
 	// the plugin commands (upstream: ID_PLUGINS_CMD... and the range of NPPM_ALLOCATECMDID)
-	if ((id >= ID_PLUGINS_CMD && id <= ID_PLUGINS_CMD_LIMIT) || (id >= ID_PLUGINS_CMD_DYNAMIC && id <= ID_PLUGINS_CMD_DYNAMIC_LIMIT))
+	if ((id >= ID_PLUGINS_CMD && id <= ID_PLUGINS_CMD_LIMIT) || (id >= ID_PLUGINS_CMD_DYNAMIC && id <= ID_PLUGINS_CMD_DYNAMIC_LIMIT)
+		|| (id >= ID_PLUGINS_CMD_EXTRA && id <= ID_PLUGINS_CMD_EXTRA_LIMIT)) // NPLX: the second block
 		return true;
 	switch (id)
 	{
@@ -174,6 +175,8 @@ Notepad_plus::~Notepad_plus()
 		if (view)
 			disconnect(view, &ScintillaEditBase::notify, this, &Notepad_plus::onScintillaNotify);
 	}
+	for (ScintillaEditView* view : _scintillaCtrls4Plugins)
+		disconnect(view, &QObject::destroyed, this, nullptr); // likewise: _scintillaCtrls4Plugins is gone by then
 	detachPluginHost();
 	delete _smartHighlighter;
 }
@@ -602,6 +605,10 @@ void Notepad_plus::init()
 		addUserDefineLangMenuItem(IDM_LANG_USER + i + 1, userLangContainer->getName());
 	}
 
+	// Add external languages to menu (upstream Notepad_plus::init: the languages of the lexer plugins)
+	for (int i = 0; i < nppParam.getNbExternalLang(); ++i)
+		addExternalLangMenuItem(IDM_LANG_EXTERNAL + i, nppParam.getELCFromIndex(i)->_name.c_str());
+
 	//
 	// Initialize the default foreground & background color
 	//
@@ -749,6 +756,73 @@ void Notepad_plus::addUserDefineLangMenuItem(int cmdID, const wchar_t* name)
 		action->setChecked(!action->isChecked()); // Win32 semantics (see buildMainMenu)
 		command(cmdID);
 	});
+	_actions.emplace(cmdID, action);
+	_langActions[cmdID] = action;
+}
+
+void Notepad_plus::addExternalLangMenuItem(int cmdID, const char* name)
+{
+	// upstream: inserted in alphabetical order among the languages (after the first separator, under Normal Text),
+	// in the letter's submenu when the language menu is compact
+	QMenu* langMenu = languageMenu();
+	if (!langMenu || cmdID > IDM_LANG_EXTERNAL_LIMIT)
+		return;
+	const QString label = QString::fromUtf8(name);
+	QAction* action = new QAction(label, langMenu);
+	action->setData(cmdID);
+	action->setCheckable(true);
+	connect(action, &QAction::triggered, this, [this, cmdID, action]() {
+		action->setChecked(!action->isChecked()); // Win32 semantics (see buildMainMenu)
+		command(cmdID);
+	});
+
+	auto plain = [](QString t) { return t.remove(QLatin1Char('&')); };
+	QMenu* target = langMenu;
+	QAction* before = nullptr;
+	const QList<QAction*> actions = langMenu->actions();
+	qsizetype i = 0;
+	while (i < actions.size() && !actions[i]->isSeparator())
+		++i;
+	for (++i; i < actions.size(); ++i)
+	{
+		QAction* a = actions[i];
+		if (a->isSeparator())
+		{
+			before = a;
+			break;
+		}
+		const QString text = plain(a->text());
+		if (a->menu() && text.size() == 1) // compact menu: a submenu per letter
+		{
+			if (text.compare(label.left(1), Qt::CaseInsensitive) == 0)
+			{
+				target = a->menu();
+				before = nullptr;
+				for (QAction* sub : target->actions())
+				{
+					if (plain(sub->text()).compare(label, Qt::CaseInsensitive) > 0)
+					{
+						before = sub;
+						break;
+					}
+				}
+				break;
+			}
+			if (text.compare(label.left(1), Qt::CaseInsensitive) > 0)
+			{
+				before = a;
+				break;
+			}
+			continue;
+		}
+		if (text.compare(label, Qt::CaseInsensitive) > 0)
+		{
+			before = a;
+			break;
+		}
+	}
+	action->setParent(target);
+	target->insertAction(before, action);
 	_actions.emplace(cmdID, action);
 	_langActions[cmdID] = action;
 }
@@ -1184,6 +1258,11 @@ void Notepad_plus::checkUnicodeMenuItems()
 
 	for (int formatId : { IDM_FORMAT_ANSI, IDM_FORMAT_AS_UTF_8, IDM_FORMAT_UTF_8, IDM_FORMAT_UTF_16BE, IDM_FORMAT_UTF_16LE })
 		checkMenuItem(formatId, formatId == id);
+
+	// upstream: CheckMenuRadioItem(IDM_FORMAT_ENCODE, IDM_FORMAT_ENCODE_END, <the character set's item>)
+	const int charsetId = (encoding != -1) ? EncodingMapper::getInstance().getIndexFromEncoding(encoding) : -1;
+	for (int formatId = IDM_FORMAT_ENCODE; formatId <= IDM_FORMAT_ENCODE_END; ++formatId)
+		checkMenuItem(formatId, charsetId != -1 && formatId == IDM_FORMAT_ENCODE + charsetId);
 
 	// NPLX: ANSI means "the locale code page"; on a UTF-8 system upstream disables it too
 	enableCommand(IDM_FORMAT_ANSI, !NppParameters::getInstance().isCurrentSystemCodepageUTF8());

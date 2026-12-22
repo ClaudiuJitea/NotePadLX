@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Select N' Launch",
+  "folder-name": "SelectNLaunch",
+  "display-name": "Select 'N' Launch",
+  "version": "2.2",
+  "author": "Don HO",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://github.com/npp-plugins/selectnlaunch",
+  "upstream": "https://github.com/npp-plugins/selectnlaunch",
+  "description": "Opens the selected text as a temporary file of the type you choose (PDF, certificate...) with its program, decoding base 64 first if asked. Commands in SelectNLaunch.ini (Edit User Commands)."
+}

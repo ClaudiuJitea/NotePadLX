@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NewFileBrowser",
+  "folder-name": "NewFileBrowser",
+  "display-name": "Newfile&Browser",
+  "version": "0.1.5",
+  "author": "Austin Young",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://sourceforge.net/projects/locationnav/",
+  "upstream": "https://sourceforge.net/projects/locationnav/",
+  "description": "New files from up to 20 templates (^! marks the caret), Ctrl+Shift+N and Ctrl+Alt+Shift+N for the first two, and a docked browser pane that shows the current HTML file, refreshed on save."
+}

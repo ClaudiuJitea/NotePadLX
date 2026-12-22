@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NppGTags",
+  "folder-name": "NppGTags",
+  "display-name": "NppGTags",
+  "version": "5.2.0",
+  "author": "Pavel Nedev",
+  "category": "Navigation",
+  "stability": "Good",
+  "homepage": "https://github.com/pnedev/nppgtags",
+  "upstream": "https://github.com/pnedev/nppgtags",
+  "description": "GNU Global front end: find definition, reference, file, search in sources, auto-completion"
+}

@@ -1,0 +1,1 @@
+nplx_add_port(NppStripIpAndHost NppStripIpAndHost.cpp)

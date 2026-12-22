@@ -185,7 +185,7 @@ if(NPLX_PORTS_DIR)
     set_target_properties(tst_ports PROPERTIES AUTOMOC ON)
     target_compile_definitions(tst_ports PRIVATE NPLX_TEST_SOURCE_DATA_DIR="${PROJECT_SOURCE_DIR}/data"
         NPLX_PORTS_DIR="${NPLX_PORTS_DIR}")
-    target_link_libraries(tst_ports PRIVATE nplx_ui Qt6::Test)
+    target_link_libraries(tst_ports PRIVATE nplx_ui Qt6::Test Qt6::Network)
     add_test(NAME ports COMMAND tst_ports)
     set_tests_properties(ports PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()

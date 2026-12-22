@@ -130,16 +130,43 @@ void Notepad_plus::updateShortcuts()
 	updateDynamicMenuShortcuts();
 
 	// the plugin commands (their QActions are in _actions; the loop above cleared their keys)
+	// NPLX: a key held by two QActions works for neither (Qt reports it ambiguous). Like a Win32 accelerator table,
+	// the first holder keeps it: a plugin key that a NotePadLX command or an earlier plugin command already has is
+	// left off that plugin command (the Shortcut Mapper can still give it another key).
+	const auto isPluginId = [](int id) {
+		return (id >= ID_PLUGINS_CMD && id <= ID_PLUGINS_CMD_LIMIT) || (id >= ID_PLUGINS_CMD_DYNAMIC && id <= ID_PLUGINS_CMD_DYNAMIC_LIMIT)
+			|| (id >= ID_PLUGINS_CMD_EXTRA && id <= ID_PLUGINS_CMD_EXTRA_LIMIT);
+	};
+	std::set<QKeySequence> keysInUse;
+	for (const auto& [id, action] : _actions)
+		if (!isPluginId(id))
+			for (const QKeySequence& key : action->shortcuts())
+				keysInUse.insert(key);
+	for (const auto& [id, hidden] : _hiddenShortcutActions)
+		for (const QKeySequence& key : hidden->shortcuts())
+			keysInUse.insert(key);
+	// the menu bar's mnemonics (Alt+L opens &Language): a shortcut on one of those keys would break both
+	for (QAction* top : menuBar()->actions())
+	{
+		const QKeySequence mnemonic = QKeySequence::mnemonic(top->text());
+		if (!mnemonic.isEmpty())
+			keysInUse.insert(mnemonic);
+	}
 	for (const PluginCmdShortcut& pcsc : nppParam.getPluginCommandList())
 	{
 		const int id = static_cast<int>(pcsc.getID());
-		for (auto [it, end] = _actions.equal_range(id); it != end; ++it)
+		QList<QKeySequence> keys;
+		if (pcsc.isEnabled())
 		{
-			if (pcsc.isEnabled())
-				it->second->setShortcut(nplx::keyComboToKeySequence(pcsc.getKeyCombo()));
+			const QKeySequence key = nplx::keyComboToKeySequence(pcsc.getKeyCombo());
+			if (keysInUse.insert(key).second)
+				keys.push_back(key);
 			else
-				it->second->setShortcuts(QList<QKeySequence>());
+				qWarning("NotePadLX: plugin command \"%s\" (%s): %s is already in use, left off",
+					pcsc.getName(), pcsc.getModuleName(), qPrintable(key.toString()));
 		}
+		for (auto [it, end] = _actions.equal_range(id); it != end; ++it)
+			it->second->setShortcuts(keys);
 	}
 }
 

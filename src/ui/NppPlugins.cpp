@@ -29,6 +29,7 @@
 #include <memory>
 #include <vector>
 
+#include <QFile>
 #include <QAction>
 #include <QCoreApplication>
 #include <QDir>
@@ -53,6 +54,7 @@
 #include "NppDarkMode.h"
 #include "Parameters.h"
 #include "PluginDockingQt.h"
+#include "preferenceDlg.h"
 #include "PluginsAdminDlg.h"
 #include "PluginsManager.h"
 #include "RunDlg.h" // CURRENTWORD_MAXLENGTH
@@ -618,7 +620,21 @@ intptr_t Notepad_plus::pluginMessage(unsigned int message, uptr_t wParam, sptr_t
 			view->hide();
 			view->init();
 			_scintillaCtrls4Plugins.push_back(view);
+			// NPLX: upstream never destroys it (see NPPM_DESTROYSCINTILLAHANDLE_DEPRECATED); here it goes with its Qt parent,
+			// a plugin's dialog, and its hidden document must not keep it in Buffer::_referees
+			connect(view, &QObject::destroyed, this, [this, view, id = view->getCurrentBufferID()] {
+				std::erase(_scintillaCtrls4Plugins, view);
+				if (MainFileManager.getBufferIndexByID(id) != -1)
+					MainFileManager.closeBuffer(id, view);
+			});
 			return reinterpret_cast<LRESULT>(static_cast<NppHandle>(view));
+		}
+
+		case NPPM_NPLX_GETPREFERENCEDLG:
+		{
+			PreferenceDlg* dlg = preferenceDlg();
+			dlg->prepare(_nativeLangSpeaker.isRTL());
+			return reinterpret_cast<LRESULT>(static_cast<QWidget*>(dlg));
 		}
 
 		case NPPM_GETMENUHANDLE:
@@ -1170,6 +1186,57 @@ bool Notepad_plus::pluginApiMessage(unsigned int message, uptr_t wParam, sptr_t 
 			(pSci->getCurrentBuffer())->setUnicodeMode(um);
 			(pSci->getCurrentBuffer())->setDirty(true);
 			result = um;
+			return true;
+		}
+
+		case NPPM_NPLX_CHARSETBYTES:
+		{
+			ScintillaEditView* pSci = wParam == MAIN_VIEW ? _mainEditView : wParam == SUB_VIEW ? _subEditView : nullptr;
+			if (!pSci)
+			{
+				result = -1;
+				return true;
+			}
+			Buffer* buf = pSci->getCurrentBuffer();
+			const int to = static_cast<int>(lParam);
+			const int from = to > 0 ? to : buf->getEncoding();
+			if (to <= 0 && from == -1)
+			{
+				result = 0;
+				return true;
+			}
+			const auto length = pSci->execute(SCI_GETTEXTLENGTH, 0, 0);
+			std::vector<char> text(static_cast<size_t>(length) + 1);
+			pSci->execute(SCI_GETTEXT, length + 1, reinterpret_cast<LPARAM>(text.data()));
+			int outLen = 0;
+			WcharMbcsConvertor& wmc = WcharMbcsConvertor::getInstance();
+			const char* out = to > 0 ? wmc.encode(static_cast<UINT>(to), SC_CP_UTF8, text.data(), static_cast<int>(length), &outLen)
+			                         : wmc.encode(SC_CP_UTF8, static_cast<UINT>(from), text.data(), static_cast<int>(length), &outLen);
+			std::string converted(out ? out : "", out ? static_cast<size_t>(outLen) : 0);
+			if (to <= 0 && !buf->isDirty() && !buf->isUntitled())
+			{
+				// Bytes that are invalid in a multi-byte character set are lost in the text: take the bytes of the file,
+				// if the text is what they give
+				QFile file(QString::fromWCharArray(buf->getFullPathName()));
+				if (file.open(QIODevice::ReadOnly))
+				{
+					const QByteArray raw = file.readAll();
+					const char* utf8 = wmc.encode(static_cast<UINT>(from), SC_CP_UTF8, raw.constData(), static_cast<int>(raw.size()), &outLen);
+					if (utf8 && std::string_view(utf8, static_cast<size_t>(outLen)) == std::string_view(text.data(), static_cast<size_t>(length)))
+						converted.assign(raw.constData(), static_cast<size_t>(raw.size()));
+				}
+			}
+			pSci->execute(SCI_CLEARALL);
+			pSci->addText(converted.size(), converted.data());
+			pSci->execute(SCI_EMPTYUNDOBUFFER);
+			pSci->execute(SCI_GOTOPOS);
+			buf->setEncoding(to > 0 ? to : -1);
+			if (pSci == _pEditView)
+			{
+				checkUnicodeMenuItems();
+				setUniModeText();
+			}
+			result = from;
 			return true;
 		}
 

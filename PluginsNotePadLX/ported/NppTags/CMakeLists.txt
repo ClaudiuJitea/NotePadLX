@@ -1,0 +1,5 @@
+nplx_add_port(NppTags NppTags.cpp upstream/readtags.c)
+find_package(Qt6 REQUIRED COMPONENTS Sql)
+target_link_libraries(NppTags PRIVATE Qt6::Sql)
+set_source_files_properties(upstream/readtags.c PROPERTIES COMPILE_OPTIONS "-w")
+nplx_port_files(NppTags ShowTags.png RefreshTags.png JumpToTag.png JumpBack.png LICENSE.md docs/index.rst docs/introduction.rst docs/installation.rst docs/how-to-use.rst docs/options.rst docs/faq.rst docs/known-issues.rst docs/changelog.rst)

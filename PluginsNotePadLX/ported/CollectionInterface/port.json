@@ -1,0 +1,12 @@
+{
+  "upstream-name": "CollectionInterface",
+  "folder-name": "CollectionInterface",
+  "display-name": "CollectionInterface",
+  "version": "1.3.0",
+  "author": "pryrt",
+  "category": "Network",
+  "stability": "Good",
+  "homepage": "https://github.com/pryrt/NppPlugin-CollectionInterface",
+  "upstream": "https://github.com/pryrt/NppPlugin-CollectionInterface",
+  "description": "Downloads UDLs, autoCompletion, functionList and theme files from the Notepad++ online collections"
+}

@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NppTextFX2",
+  "folder-name": "NppTextFX2",
+  "display-name": "NppTextFX2",
+  "version": "3.0.0",
+  "author": "Karlheinz Graf",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://github.com/rainman74/NPPTextFX2",
+  "upstream": "https://github.com/rainman74/NPPTextFX2",
+  "description": "Text conversions and tools from TextFX: quotes, escapes and case, line up, rewrap, sort, fill down, hex and number conversions, HTML encode and strip, show and hide lines (Viz), date insert and a Find/Replace dialog"
+}

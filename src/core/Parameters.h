@@ -1361,7 +1361,9 @@ struct UdlXmlFileState final {
 		: _udlXmlDoc(doc), _path(path), _isDirty(isDirty), _isInDefaultSharedContainer(isInDefaultSharedContainer), _indexRange(range) {}
 };
 
-inline constexpr int NB_LANG = 100;
+// NPLX: was 100, the 96 languages of langs.model.xml leaving room for only 4 external lexers (the extensions of
+// the later ones were never read): room for NB_MAX_EXTERNAL_LANG of them
+inline constexpr int NB_LANG = 100 + NB_MAX_EXTERNAL_LANG;
 
 class DynamicMenu final
 {

@@ -1,0 +1,12 @@
+{
+  "upstream-name": "LDAP Formatter",
+  "folder-name": "LDAPFormatter",
+  "display-name": "LDAP Formatter",
+  "version": "1.0.0",
+  "author": "Ignacio Javier Julio Posada",
+  "category": "Formatting",
+  "stability": "Good",
+  "homepage": "https://github.com/ignaciojulio/npp-ldap-formatter",
+  "upstream": "https://github.com/ignaciojulio/npp-ldap-formatter",
+  "description": "Formats LDAP search filters (RFC 4515) pretty, indented, or compact on one line, and validates them, offline; one undo step."
+}

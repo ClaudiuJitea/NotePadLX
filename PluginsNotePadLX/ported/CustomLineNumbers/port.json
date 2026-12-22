@@ -1,0 +1,12 @@
+{
+  "upstream-name": "CustomLineNumbers",
+  "folder-name": "CustomLineNumbers",
+  "display-name": "CustomLineNumbers",
+  "version": "1.1.10",
+  "author": "Andreas Heim",
+  "category": "Appearance",
+  "stability": "Good",
+  "homepage": "https://sourceforge.net/projects/customlinenumbers",
+  "upstream": "https://sourceforge.net/projects/customlinenumbers",
+  "description": "Line numbers of the margin as hex numbers or relative to the current line, starting at a number of choice"
+}

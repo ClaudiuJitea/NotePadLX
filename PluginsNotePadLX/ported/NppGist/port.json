@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NppGist",
+  "folder-name": "NppGist",
+  "display-name": "NppGist",
+  "version": "1.0.0",
+  "author": "Ivan Kochurkin (KvanTTT)",
+  "category": "Network",
+  "stability": "Good",
+  "homepage": "https://github.com/KvanTTT/NppGist",
+  "upstream": "https://github.com/KvanTTT/NppGist",
+  "description": "Creates, opens, updates, renames and deletes GitHub gists with your access token."
+}

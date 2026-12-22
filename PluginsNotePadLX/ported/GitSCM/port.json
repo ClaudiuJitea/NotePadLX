@@ -1,0 +1,12 @@
+{
+  "upstream-name": "GitSCM",
+  "folder-name": "GitSCM",
+  "display-name": "Git SCM",
+  "version": "1.4.10.1",
+  "author": "Michael J. Vincent",
+  "category": "Development",
+  "stability": "Good",
+  "homepage": "https://github.com/vinsworldcom/nppGitSCM",
+  "upstream": "https://github.com/vinsworldcom/nppGitSCM",
+  "description": "Git commands for the current file or the repository (add, unstage, restore, diff, log, blame, pull, commit, push), with a docked panel listing the changed files."
+}

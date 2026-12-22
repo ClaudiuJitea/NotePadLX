@@ -1,0 +1,12 @@
+{
+  "upstream-name": "RestApiToText",
+  "folder-name": "RestApiToText",
+  "display-name": "REST API To Text",
+  "version": "1.4.0.1",
+  "author": "Jeffrey Smith",
+  "category": "Development",
+  "stability": "Good",
+  "homepage": "https://github.com/eljefe7000/RestApiToText",
+  "upstream": "https://github.com/eljefe7000/RestApiToText",
+  "description": "Makes the REST call written in the document (verb, URL, **Headers**, **Body**, environment variables) and shows the response, JSON pretty-printed, in a new tab."
+}

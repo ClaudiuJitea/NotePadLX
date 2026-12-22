@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Markdown Panel",
+  "folder-name": "NppMarkdownPanel",
+  "display-name": "Markdown Panel",
+  "version": "0.9.3",
+  "author": "Mohzy83",
+  "category": "Viewers",
+  "stability": "Good",
+  "homepage": "https://github.com/mohzy83/NppMarkdownPanel",
+  "upstream": "https://github.com/mohzy83/NppMarkdownPanel",
+  "description": "Markdown preview panel: live rendering, caret or scroll sync, outline, task lists, HTML and PDF export"
+}

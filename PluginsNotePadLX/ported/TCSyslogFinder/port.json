@@ -1,0 +1,12 @@
+{
+  "upstream-name": "TC Syslog Finder",
+  "folder-name": "TCSyslogFinder",
+  "display-name": "TC Syslog Finder",
+  "version": "1.2.0",
+  "author": "bsagarzazu",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://github.com/bsagarzazu/npp-tc-syslog-finder",
+  "upstream": "https://github.com/bsagarzazu/npp-tc-syslog-finder",
+  "description": "Opens the latest Teamcenter syslog at its end with monitoring on, highlights the lines with your prefix by log level, opens the log folders, and cleans old syslogs."
+}

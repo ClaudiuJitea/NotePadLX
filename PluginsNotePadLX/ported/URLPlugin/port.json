@@ -1,0 +1,12 @@
+{
+  "upstream-name": "URL Encode/Decode Plugin",
+  "folder-name": "URLPlugin",
+  "display-name": "URL Plugin",
+  "version": "1.2.2",
+  "author": "Rajendra Singh",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://github.com/SinghRajenM/nppURLPlugin",
+  "upstream": "https://github.com/SinghRajenM/nppURLPlugin",
+  "description": "Encodes or decodes the URL selected (percent-encoding), into a new tab or in place; decoding can break the query into lines."
+}

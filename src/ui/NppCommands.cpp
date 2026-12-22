@@ -116,6 +116,16 @@ namespace
 	using nplx::desktop::showFileInFileManager; // NPLX: replacement for upstream openInExplorerAndSelect
 }
 
+PreferenceDlg* Notepad_plus::preferenceDlg()
+{
+	if (!_preference)
+	{
+		_preference = new PreferenceDlg(this);
+		_preference->init([this](unsigned int message, uptr_t wParam, sptr_t lParam) { return nppMessage(message, wParam, lParam); });
+	}
+	return _preference;
+}
+
 void Notepad_plus::command(int id)
 {
 	switch (id)
@@ -550,12 +560,7 @@ void Notepad_plus::command(int id)
 		case IDM_SETTING_PREFERENCE:
 		{
 			// upstream: _preference.doDialog(isRTL); NPLX: created on first use, with the messages to this window
-			const bool isFirstTime = (_preference == nullptr);
-			if (isFirstTime)
-			{
-				_preference = new PreferenceDlg(this);
-				_preference->init([this](unsigned int message, uptr_t wParam, sptr_t lParam) { return nppMessage(message, wParam, lParam); });
-			}
+			_preference = preferenceDlg();
 			_preference->doDialog(_nativeLangSpeaker.isRTL()); // translated when created (changePreferenceDlgLang)
 			break;
 		}
@@ -3552,7 +3557,9 @@ void Notepad_plus::command(int id)
 			{
 				// upstream: case IDM_LANG_C ... setLanguage(menuID2LangType(id))
 				LangType lang = menuID2LangType(id);
-				if (lang != L_EXTERNAL || id >= IDM_LANG_EXTERNAL)
+				if (id >= IDM_LANG_EXTERNAL && id <= IDM_LANG_EXTERNAL_LIMIT) // upstream: the external lexer of index id - IDM_LANG_EXTERNAL
+					setLanguage(static_cast<LangType>(L_EXTERNAL + id - IDM_LANG_EXTERNAL));
+				else if (lang != L_EXTERNAL)
 					setLanguage(lang);
 				break;
 			}
@@ -3561,10 +3568,10 @@ void Notepad_plus::command(int id)
 				runShortcutsXmlCommand(id);
 				break;
 			}
-			if ((id >= ID_PLUGINS_CMD) && (id < ID_PLUGINS_CMD_LIMIT))
+			if (pluginCommandIndex(id) >= 0) // NPLX: upstream's block and ID_PLUGINS_CMD_EXTRA
 			{
 				if (_pluginsManager)
-					_pluginsManager->runPluginCommand(id - ID_PLUGINS_CMD);
+					_pluginsManager->runPluginCommand(static_cast<size_t>(pluginCommandIndex(id)));
 				break;
 			}
 			if (_pluginsManager && _pluginsManager->inDynamicRange(id)) // in the dynamic range allocated with NPPM_ALLOCATECMDID

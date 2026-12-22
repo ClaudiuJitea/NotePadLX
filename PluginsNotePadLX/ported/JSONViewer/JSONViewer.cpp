@@ -951,14 +951,7 @@ namespace
 
 	void ShowAboutDlg()
 	{
-		QMessageBox box(QApplication::activeWindow());
-		box.setWindowTitle(QStringLiteral("About JSON Viewer"));
-		box.setIconPixmap(icon("icon").pixmap(48, 48));
-		box.setTextFormat(Qt::RichText);
-		box.setText(QStringLiteral("<b>JSON Viewer</b><br>Version: " JSONVIEWER_VERSION "<br><br>"
-			"Source code: <a href=\"%1\">%1</a><br>Report an issue: <a href=\"%2\">%2</a><br><br>"
-			"MIT License. Ported to NotePadLX.").arg(QLatin1String(URL_SOURCE_CODE), QLatin1String(URL_REPORT_ISSUE)));
-		box.exec();
+		nplx::showAbout(NPLX_PORT_INFO, "Shows the JSON document as a tree. MIT License.");
 	}
 
 	void setItem(int i, const char* name, PFUNCPLUGINCMD fn, ShortcutKey* sk = nullptr)

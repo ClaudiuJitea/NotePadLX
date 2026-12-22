@@ -672,6 +672,13 @@ bool Notepad_plus::preferenceMessage(unsigned int message, uptr_t wParam, sptr_t
 			return true;
 		}
 
+		case NPPM_INTERNAL_EXTERNALLEXERBUFFER:
+		{
+			// upstream NppBigSwitch.cpp: tell the lexer plugins which buffer just got their lexer
+			notifyPluginsFromNpp(NPPN_EXTERNALLEXERBUFFER, static_cast<uptr_t>(lParam));
+			return true;
+		}
+
 		case NPPM_INTERNAL_EDGEMULTISETSIZE:
 		{
 			_mainEditView->execute(SCI_MULTIEDGECLEARALL);

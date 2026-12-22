@@ -1,0 +1,12 @@
+{
+  "upstream-name": "HLASM Lexer - Column-Aware Syntax Highlighting",
+  "folder-name": "HLASMLexer",
+  "display-name": "HLASM Lexer",
+  "version": "1.1.1",
+  "author": "Zane Hambly",
+  "category": "Language",
+  "stability": "Good",
+  "homepage": "https://github.com/Zaneham/hlasm-npp",
+  "upstream": "https://github.com/Zaneham/hlasm-npp",
+  "description": "Column-aware highlighting of IBM High Level Assembler (HLASM): label, operation, operand, remarks, continuation and sequence columns, with card rulers. Language > HLASM."
+}

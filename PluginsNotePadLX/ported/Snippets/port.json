@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Snippets",
+  "folder-name": "Snippets",
+  "display-name": "Snippets",
+  "version": "1.7.1",
+  "author": "Frank Fesevur",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://www.fesevur.com/nppsnippets",
+  "upstream": "https://www.fesevur.com/nppsnippets",
+  "description": "A docked library of code snippets kept in an SQLite database, with libraries per language, import and export"
+}

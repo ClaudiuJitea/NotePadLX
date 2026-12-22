@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NppMarkdownNext",
+  "folder-name": "NppMarkdownNext",
+  "display-name": "NppMarkdownNext",
+  "version": "1.6.0",
+  "author": "theneet0",
+  "category": "Viewers",
+  "stability": "Good",
+  "homepage": "https://github.com/theneet0/NppMarkdownNext",
+  "upstream": "https://github.com/theneet0/NppMarkdownNext",
+  "description": "Markdown reader panel (Kelk Reader Edition): GitHub Flavored Markdown with right-to-left support, themes (including the Bearded palettes), caret sync, double-click to jump to the source, clickable task boxes, outline, search, Copy HTML and Save As HTML."
+}

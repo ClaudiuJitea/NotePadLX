@@ -1,0 +1,12 @@
+{
+  "upstream-name": "WebEdit",
+  "folder-name": "WebEdit",
+  "display-name": "WebEdit",
+  "version": "2.9.0.1",
+  "author": "Alexander Iljin",
+  "category": "Development",
+  "stability": "Good",
+  "homepage": "https://github.com/Krazal/WebEdit",
+  "upstream": "https://github.com/Krazal/WebEdit",
+  "description": "Abbreviations expanded and selections wrapped in tags from WebEdit.ini (Alt+Enter)"
+}

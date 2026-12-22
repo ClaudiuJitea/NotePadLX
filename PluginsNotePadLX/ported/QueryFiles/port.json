@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Datamodder Query Files",
+  "folder-name": "QueryFiles",
+  "display-name": "Datamodder Query Files",
+  "version": "1.3.1.4",
+  "author": "Datamodder",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://datamodder.com/utils/query-files",
+  "upstream": "https://datamodder.com/utils/query-files",
+  "description": "Run SQL on CSV, Parquet, JSON and Excel files with DuckDB (the duckdb command-line tool): query a data file as THIS, results as text or in a sortable table panel."
+}

@@ -465,12 +465,7 @@ namespace
 
 	void showAbout()
 	{
-		nplx::messageBox("BetterMultiSelection",
-			"BetterMultiSelection " VERSION_TEXT "\n\n"
-			"Provides better cursor movements when using multiple selections.\n\n"
-			"Copyright (C) 2017 Justin Dailey, GPL v2 or later.\n"
-			"https://github.com/dail8859/BetterMultiSelection\n\n"
-			"Ported to NotePadLX.");
+		nplx::showAbout(NPLX_PORT_INFO, "Provides better cursor movements when using multiple selections.\nCopyright (C) 2017 Justin Dailey, GPL v2 or later.");
 	}
 
 	struct Init

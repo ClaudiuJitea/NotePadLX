@@ -1,0 +1,12 @@
+{
+  "upstream-name": "GotoLineCol",
+  "folder-name": "GotoLineCol",
+  "display-name": "GotoLineCol",
+  "version": "2.4.5.1",
+  "author": "Shridhar Kumar",
+  "category": "Navigation",
+  "stability": "Good",
+  "homepage": "https://github.com/shriprem/Goto-Line-Col-NPP-Plugin",
+  "upstream": "https://github.com/shriprem/Goto-Line-Col-NPP-Plugin",
+  "description": "Go to a line and column by byte or character count; shows the byte, UTF-8 sequence and Unicode name at the cursor"
+}

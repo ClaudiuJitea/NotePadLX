@@ -187,13 +187,7 @@ namespace
 
 	void showAbout()
 	{
-		nplx::messageBox("SurroundSelection",
-			"SurroundSelection " VERSION_TEXT "\n\n"
-			"Surround the selected text with quotes or brackets by typing them.\n"
-			"More characters: AdditionalChars / IgnoreChars in SurroundSelection.ini.\n\n"
-			"Copyright (C) 2017 Justin Dailey, GPL v2 or later.\n"
-			"https://github.com/dail8859/SurroundSelection\n\n"
-			"Ported to NotePadLX.");
+		nplx::showAbout(NPLX_PORT_INFO, "Surround the selected text with quotes or brackets by typing them.\nMore characters: AdditionalChars / IgnoreChars in SurroundSelection.ini.\nCopyright (C) 2017 Justin Dailey, GPL v2 or later.");
 	}
 
 	struct Init

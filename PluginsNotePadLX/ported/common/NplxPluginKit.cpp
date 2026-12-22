@@ -2,10 +2,12 @@
 
 #include "NplxPluginKit.h"
 
+#include <QAbstractScrollArea>
 #include <QApplication>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
+#include <QLabel>
 #include <QMessageBox>
 #include <QSaveFile>
 #include <QTextStream>
@@ -147,6 +149,68 @@ void messageBox(const std::string& title, const std::string& text, bool warning)
 		QMessageBox::information(QApplication::activeWindow(), QString::fromStdString(title), QString::fromStdString(text));
 }
 
+std::string portedName(const char* originalName)
+{
+	return QString::fromUtf8(originalName ? originalName : "").toLower().toStdString() + "NotePadLX";
+}
+
+std::string portUrl(const char* folder)
+{
+	return std::string("https://github.com/ClaudiuJitea/NotePadLX/tree/main/PluginsNotePadLX/ported/") + (folder ? folder : "");
+}
+
+std::string aboutTitle(const PortInfo& info)
+{
+	return "About " + portedName(info.folder);
+}
+
+std::string aboutText(const PortInfo& info, const std::string& extra)
+{
+	std::string t = portedName(info.folder);
+	if (info.version && *info.version)
+		t += std::string(" ") + info.version;
+	t += "\nA NotePadLX port: " + portUrl(info.folder) + "\n";
+	if (!extra.empty())
+		t += "\n" + extra + "\n";
+	t += std::string("\nBased on ") + (info.name ? info.name : "");
+	if (info.author && *info.author)
+		t += std::string(" by ") + info.author;
+	if (info.upstream && *info.upstream)
+		t += std::string("\n") + info.upstream;
+	return t;
+}
+
+void showAbout(const PortInfo& info, const std::string& extra, void* parent)
+{
+	auto html = [](const std::string& s) { return QString::fromStdString(s).toHtmlEscaped(); };
+	auto link = [&](const std::string& url) { return QStringLiteral("<a href=\"%1\">%1</a>").arg(html(url)); };
+	QString body = QStringLiteral("<p><b>%1</b>").arg(html(portedName(info.folder)));
+	if (info.version && *info.version)
+		body += QStringLiteral(" %1").arg(html(info.version));
+	body += QStringLiteral("<br>A NotePadLX port: %1</p>").arg(link(portUrl(info.folder)));
+	if (!extra.empty())
+		body += QStringLiteral("<p>%1</p>").arg(html(extra).replace(QLatin1Char('\n'), QStringLiteral("<br>")));
+	body += QStringLiteral("<p>Based on %1").arg(html(info.name ? info.name : ""));
+	if (info.author && *info.author)
+		body += QStringLiteral(" by %1").arg(html(info.author));
+	if (info.upstream && *info.upstream)
+		body += QStringLiteral("<br>%1").arg(link(info.upstream));
+	body += QStringLiteral("</p>");
+
+	QWidget* owner = parent ? static_cast<QWidget*>(parent) : QApplication::activeWindow();
+	QMessageBox box(owner);
+	box.setObjectName(QStringLiteral("NplxAbout"));
+	box.setWindowTitle(QString::fromStdString(aboutTitle(info)));
+	box.setIcon(QMessageBox::NoIcon);
+	box.setTextFormat(Qt::RichText);
+	box.setTextInteractionFlags(Qt::TextBrowserInteraction);
+	box.setText(body);
+	box.setStandardButtons(QMessageBox::Ok);
+	if (auto* label = box.findChild<QLabel*>(QStringLiteral("qt_msgbox_label")))
+		label->setOpenExternalLinks(true);
+	box.exec();
+}
+
 bool askYesNo(const std::string& title, const std::string& text)
 {
 	return QMessageBox::question(QApplication::activeWindow(), QString::fromStdString(title), QString::fromStdString(text))
@@ -161,7 +225,9 @@ Settings::Settings(const std::string& name) : _name(name)
 		const char* home = std::getenv("HOME");
 		dir = std::string(home ? home : ".") + "/.local/share/notepadlx/plugins/Config";
 	}
-	_path = dir + "/" + name + ".ini";
+	// "X" and "X.ini" both mean X.ini (QuickText.conf is QuickText.conf.ini)
+	const bool hasIni = name.size() > 4 && name.compare(name.size() - 4, 4, ".ini") == 0;
+	_path = dir + "/" + name + (hasIni ? "" : ".ini");
 	load();
 }
 
@@ -237,6 +303,16 @@ void Settings::set(const std::string& section, const std::string& key, const std
 	_values[section][key] = value;
 }
 
+void Settings::removeSection(const std::string& section)
+{
+	_values.erase(section);
+}
+
+bool Settings::hasSection(const std::string& section) const
+{
+	return _values.count(section) != 0;
+}
+
 std::wstring widen(const std::string& utf8)
 {
 	return QString::fromStdString(utf8).toStdWString();
@@ -248,3 +324,64 @@ std::string narrow(const std::wstring& wide)
 }
 
 } // namespace nplx
+
+namespace
+{
+	constexpr char kSharePrefix[] = "nplxViewportShare.";
+
+	struct ViewportAccess : QAbstractScrollArea
+	{
+		static QMargins get(QAbstractScrollArea* area)
+		{
+			QMargins (QAbstractScrollArea::*fn)() const = &ViewportAccess::viewportMargins;
+			return (area->*fn)();
+		}
+		static void set(QAbstractScrollArea* area, const QMargins& m)
+		{
+			void (QAbstractScrollArea::*fn)(const QMargins&) = &ViewportAccess::setViewportMargins;
+			(area->*fn)(m);
+		}
+	};
+}
+
+void nplx::setViewportShare(void* scrollArea, const char* owner, int left, int right)
+{
+	auto* area = qobject_cast<QAbstractScrollArea*>(static_cast<QObject*>(scrollArea));
+	if (!area)
+		return;
+	const QByteArray name = QByteArray(kSharePrefix) + owner;
+	if (left == 0 && right == 0)
+		area->setProperty(name.constData(), QVariant());
+	else
+		area->setProperty(name.constData(), QPoint(left, right));
+	int sumLeft = 0, sumRight = 0;
+	for (const QByteArray& n : area->dynamicPropertyNames())
+		if (n.startsWith(kSharePrefix))
+		{
+			const QPoint p = area->property(n.constData()).toPoint();
+			sumLeft += p.x();
+			sumRight += p.y();
+		}
+	QMargins m = ViewportAccess::get(area);
+	if (m.left() == sumLeft && m.right() == sumRight)
+		return;
+	m.setLeft(sumLeft);
+	m.setRight(sumRight);
+	ViewportAccess::set(area, m);
+}
+
+int nplx::viewportShareBefore(void* scrollArea, const char* owner, bool right)
+{
+	auto* area = qobject_cast<QAbstractScrollArea*>(static_cast<QObject*>(scrollArea));
+	if (!area)
+		return 0;
+	const QByteArray mine = QByteArray(kSharePrefix) + owner;
+	int sum = 0;
+	for (const QByteArray& n : area->dynamicPropertyNames())
+		if (n.startsWith(kSharePrefix) && n < mine)
+		{
+			const QPoint p = area->property(n.constData()).toPoint();
+			sum += right ? p.y() : p.x();
+		}
+	return sum;
+}

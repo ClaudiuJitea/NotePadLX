@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Java Plugin",
+  "folder-name": "JavaPlugin",
+  "display-name": "Java Plugin",
+  "version": "0.4.1",
+  "author": "Dominik Cebula",
+  "category": "Development",
+  "stability": "Good",
+  "homepage": "https://github.com/dominikcebula/npp-java-plugin",
+  "upstream": "https://github.com/dominikcebula/npp-java-plugin",
+  "description": "Compile (Shift+F8) and run (Shift+F9) the current .java file with the JDK, output in a docked Java Console; the program runs in a terminal window."
+}

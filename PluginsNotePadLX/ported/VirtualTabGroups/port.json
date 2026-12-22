@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Virtual Tab Groups",
+  "folder-name": "VirtualTabGroups",
+  "display-name": "Virtual Tab Groups",
+  "version": "1.0.0",
+  "author": "James Shaver",
+  "category": "Navigation",
+  "stability": "Good",
+  "homepage": "https://github.com/JamesShaver/VirtualTabGroups",
+  "upstream": "https://github.com/JamesShaver/VirtualTabGroups",
+  "description": "Organize open files into virtual folders in a docked panel; the tree persists across sessions"
+}

@@ -1,0 +1,12 @@
+{
+  "upstream-name": "JSON Tools",
+  "folder-name": "JsonTools",
+  "display-name": "JSON Tools",
+  "version": "8.6.0.6",
+  "author": "Mark Johnston Olson",
+  "category": "Development",
+  "stability": "Good",
+  "homepage": "https://github.com/molsonkiko/JsonToolsNppPlugin",
+  "upstream": "https://github.com/molsonkiko/JsonToolsNppPlugin",
+  "description": "JSON parser, linter, pretty-printer, compressor and tree viewer, with JSON Lines, JSON5, INI files and YAML output"
+}

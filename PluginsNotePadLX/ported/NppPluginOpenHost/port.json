@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NppPluginOpenHost",
+  "folder-name": "NppPluginOpenHost",
+  "display-name": "NppPluginOpenHost",
+  "version": "1.1.0.0",
+  "author": "jejemorg",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://github.com/jejemorg/NppPluginOpenHost/",
+  "upstream": "https://github.com/jejemorg/NppPluginOpenHost/",
+  "description": "Opens the system hosts file (/etc/hosts) in a new tab. Saving it needs administrator rights."
+}

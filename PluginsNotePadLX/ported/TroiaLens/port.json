@@ -1,0 +1,12 @@
+{
+  "upstream-name": "TroiaLens",
+  "folder-name": "TroiaLens",
+  "display-name": "TroiaLens",
+  "version": "0.1.4.3",
+  "author": "ufukt51",
+  "category": "Development",
+  "stability": "Good",
+  "homepage": "https://github.com/ufukt51/TroiaLensPlugin",
+  "upstream": "https://github.com/ufukt51/TroiaLensPlugin",
+  "description": "Analyze Canias ERP Troia code execution trace files: summary, call tree, SQL, repeats, messages, errors"
+}

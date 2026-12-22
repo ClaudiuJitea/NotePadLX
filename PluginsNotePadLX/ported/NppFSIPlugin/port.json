@@ -1,0 +1,12 @@
+{
+  "upstream-name": "F# Interactive",
+  "folder-name": "NppFSIPlugin",
+  "display-name": "F# Interactive",
+  "version": "0.2.3.4",
+  "author": "Prapin Peethambaran",
+  "category": "Development",
+  "stability": "Good",
+  "homepage": "https://github.com/rdipardo/nppFSIPlugin",
+  "upstream": "https://github.com/rdipardo/nppFSIPlugin",
+  "description": "F# Interactive (dotnet fsi) in a docked console: send the selection or load the current file; F# folding options"
+}

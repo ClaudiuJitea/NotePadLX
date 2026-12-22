@@ -1,0 +1,12 @@
+{
+  "upstream-name": "GitHub Repo Viewer",
+  "folder-name": "GitHubRepoViewer",
+  "display-name": "GitHub Repo Viewer",
+  "version": "1.1",
+  "author": "TrueSaiyan",
+  "category": "Network",
+  "stability": "Good",
+  "homepage": "https://github.com/ufoptg/GitHubRepoViewer",
+  "upstream": "https://github.com/ufoptg/GitHubRepoViewer",
+  "description": "A docked tree of the GitHub repositories a token can access: browse, open files and push edits on save"
+}

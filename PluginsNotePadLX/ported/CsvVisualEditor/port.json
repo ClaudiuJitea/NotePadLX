@@ -1,0 +1,12 @@
+{
+  "upstream-name": "CSV Visual Editor",
+  "folder-name": "CsvVisualEditor",
+  "display-name": "CSV Visual Editor",
+  "version": "1.0.1",
+  "author": "Zolnai Zsolt",
+  "category": "Formatting",
+  "stability": "Good",
+  "homepage": "https://github.com/zzsolt/notepadplusplus-csv-visual-editor",
+  "upstream": "https://github.com/zzsolt/notepadplusplus-csv-visual-editor",
+  "description": "View, filter, sort and edit CSV data in a docked table; Apply writes the edits back as one undo action."
+}

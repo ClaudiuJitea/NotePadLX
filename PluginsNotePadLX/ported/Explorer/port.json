@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Explorer",
+  "folder-name": "Explorer",
+  "display-name": "Explorer",
+  "version": "1.9.9",
+  "author": "Jens Lorenz",
+  "category": "Navigation",
+  "stability": "Good",
+  "homepage": "https://github.com/oviradoi/npp-explorer-plugin",
+  "upstream": "https://github.com/oviradoi/npp-explorer-plugin",
+  "description": "File explorer and favorites panels: folder tree, filtered file list, links to folders, files, web pages and sessions"
+}

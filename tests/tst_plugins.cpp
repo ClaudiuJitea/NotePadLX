@@ -363,6 +363,19 @@ private slots:
 		QCOMPARE(own->execute(SCI_GETLENGTH), sptr_t(7));
 		QVERIFY(!_npp->pluginScintilla(reinterpret_cast<void*>(&first)));
 
+		// one destroyed with the plugin's dialog leaves nothing behind: "new" and "Close All" look at every document's view
+		{
+			auto* dialog = new QWidget();
+			void* handle = reinterpret_cast<void*>(send(NPPM_CREATESCINTILLAHANDLE, 0, reinterpret_cast<LPARAM>(dialog)));
+			QVERIFY(_npp->pluginScintilla(handle));
+			const size_t buffers = MainFileManager.getNbBuffers();
+			delete dialog;
+			QVERIFY(!_npp->pluginScintilla(handle));
+			QCOMPARE(MainFileManager.getNbBuffers(), buffers - 1);
+			_npp->command(IDM_FILE_NEW);
+			_npp->command(IDM_FILE_CLOSE);
+		}
+
 		// the menus as Qt objects
 		QCOMPARE(reinterpret_cast<QMenu*>(send(NPPM_GETMENUHANDLE, NPPPLUGINMENU)), pluginsMenu());
 		QCOMPARE(reinterpret_cast<QMenuBar*>(send(NPPM_GETMENUHANDLE, NPPMAINMENU)), _npp->menuBar());

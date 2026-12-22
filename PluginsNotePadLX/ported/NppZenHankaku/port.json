@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NppZenHankaku",
+  "folder-name": "NppZenHankaku",
+  "display-name": "全角半角変換",
+  "version": "1.0.0",
+  "author": "RivieraSystems",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://github.com/RivieraSystems/NppZenHankaku",
+  "upstream": "https://github.com/RivieraSystems/NppZenHankaku",
+  "description": "Converts between full-width (zenkaku) and half-width (hankaku) characters: all, alphanumerics, katakana, symbols or spaces, in the selections or the whole document."
+}

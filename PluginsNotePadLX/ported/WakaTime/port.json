@@ -1,0 +1,12 @@
+{
+  "upstream-name": "WakaTime",
+  "folder-name": "WakaTime",
+  "display-name": "WakaTime",
+  "version": "5.1.2",
+  "author": "WakaTime",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://github.com/wakatime/notepadpp-wakatime",
+  "upstream": "https://github.com/wakatime/notepadpp-wakatime",
+  "description": "Coding time sent to WakaTime through wakatime-cli: heartbeats on edits and saves, settings in ~/.wakatime.cfg"
+}

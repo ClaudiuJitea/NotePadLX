@@ -1,0 +1,12 @@
+{
+  "upstream-name": "QuickText",
+  "folder-name": "QuickText",
+  "display-name": "QuickText",
+  "version": "0.2.5.1",
+  "author": "Joao Moreno, Jing Teng",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://github.com/vinsworldcom/nppQuickText",
+  "upstream": "https://github.com/vinsworldcom/nppQuickText",
+  "description": "Quick text substitution: type a snip name and Replace Snip expands it, with hotspots ($) to jump through; snips per language."
+}

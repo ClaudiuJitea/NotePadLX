@@ -1,0 +1,12 @@
+{
+  "upstream-name": "AnalysePlugin",
+  "folder-name": "AnalysePlugin",
+  "display-name": "AnalysePlugin",
+  "version": "1.14.0",
+  "author": "Mattes H.",
+  "category": "Search",
+  "stability": "Good",
+  "homepage": "https://sourceforge.net/projects/analyseplugin",
+  "upstream": "https://sourceforge.net/projects/analyseplugin",
+  "description": "Searches many patterns at once: the matching lines in a result window, each pattern with its colors, comment and options"
+}

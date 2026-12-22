@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NppNetNote",
+  "folder-name": "NppNetNote",
+  "display-name": "NppNetNote",
+  "version": "0.1",
+  "author": "Harrybharry",
+  "category": "Collaboration",
+  "stability": "Good",
+  "homepage": "https://sourceforge.net/projects/npp-plugins/files/NppDocShare/",
+  "upstream": "https://sourceforge.net/projects/npp-plugins/files/NppDocShare/",
+  "description": "Share a document over the network and edit it together with another Notepad++/NotePadLX, with chat"
+}

@@ -1,0 +1,12 @@
+{
+  "upstream-name": "RAScript",
+  "folder-name": "RAScript",
+  "display-name": "RAScript",
+  "version": "0.5.0",
+  "author": "Joshua Raphael",
+  "category": "Language",
+  "stability": "Good",
+  "homepage": "https://github.com/joshraphael/npp-rascript",
+  "upstream": "https://github.com/joshraphael/npp-rascript",
+  "description": "Syntax highlighting for RAScript, the RetroAchievements scripting language (.rascript)"
+}

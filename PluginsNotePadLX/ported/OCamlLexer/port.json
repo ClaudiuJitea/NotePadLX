@@ -1,0 +1,12 @@
+{
+  "upstream-name": "OCaml Lexer",
+  "folder-name": "OCamlLexer",
+  "display-name": "OCaml Lexer",
+  "version": "1.0.0",
+  "author": "Zane Hambly",
+  "category": "Language",
+  "stability": "Good",
+  "homepage": "https://github.com/Zaneham/ocaml-npp",
+  "upstream": "https://github.com/Zaneham/ocaml-npp",
+  "description": "OCaml syntax highlighting (Language > OCaml), and inline olint diagnostics with tooltips when olint is installed (next to the plugin or on PATH)."
+}

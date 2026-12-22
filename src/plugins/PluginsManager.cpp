@@ -38,6 +38,7 @@
 #include <QMenu>
 
 #include "Common.h"
+#include "Lexilla.h"
 #include "Notepad_plus_msgs.h"
 #include "Parameters.h"
 #include "UiServices.h"
@@ -97,6 +98,72 @@ bool PluginsManager::isInLoadedDlls(const wchar_t* fn) const
 		[&fn](const auto& dll) { return dll._fileName == fn; });
 }
 
+// NPLX: upstream's lexer plugin block of loadPluginFromPath, with one more place for the styles XML: the plugin's
+// own folder (<plugins>/<Name>/<Name>.xml, as Plugins Admin installs it), copied to the plugins config folder on
+// first use so that the Style Configurator saves its changes there (a reinstall keeps them).
+void PluginsManager::loadPluginLexers(const PluginInfo& pi, const wchar_t* pluginFilePath, Lexilla::GetLexerCountFn GetLexerCount)
+{
+	NppParameters& nppParams = NppParameters::getInstance();
+	auto GetLexerName = getProc<Lexilla::GetLexerNameFn>(pi._hLib, LEXILLA_GETLEXERNAME);
+	if (!GetLexerName)
+		throw wstring(L"Loading GetLexerName function failed.");
+	auto CreateLexer = getProc<Lexilla::CreateLexerFn>(pi._hLib, LEXILLA_CREATELEXER);
+	if (!CreateLexer)
+		throw wstring(L"Loading CreateLexer function failed.");
+
+	// Assign a buffer for the lexer name.
+	char lexName[MAX_EXTERNAL_LEXER_NAME_LEN]{};
+
+	int numLexers = GetLexerCount();
+	std::unique_ptr<ExternalLangContainer> containers[NB_MAX_EXTERNAL_LANG]{};
+	numLexers = numLexers > NB_MAX_EXTERNAL_LANG ? NB_MAX_EXTERNAL_LANG : numLexers;
+
+	for (int x = 0; x < numLexers; ++x)
+	{
+		GetLexerName(x, lexName, MAX_EXTERNAL_LEXER_NAME_LEN);
+		if (!nppParams.isExistingExternalLangName(lexName) && nppParams.ExternalLangHasRoom())
+		{
+			containers[x] = std::make_unique<ExternalLangContainer>();
+			containers[x]->_name = lexName;
+			containers[x]->fnCL = CreateLexer;
+		}
+	}
+
+	namespace fs = std::filesystem;
+	fs::path xmlName = pi._moduleName;
+	xmlName.replace_extension(".xml");
+	const fs::path confDir = nppParams.getPluginConfDir();
+	fs::path xmlPath = confDir / xmlName;
+	std::error_code ec;
+	if (!fs::exists(xmlPath, ec))
+	{
+		const fs::path bundled = fs::path(pluginFilePath).parent_path() / xmlName;
+		const fs::path sysPath = fs::path(nppParams.getNppPath()) / L"plugins" / L"Config" / xmlName;
+		const fs::path& source = fs::exists(bundled, ec) ? bundled : sysPath;
+		if (!fs::exists(source, ec))
+			throw wstring(xmlPath.wstring() + L" is missing.");
+		fs::create_directories(confDir, ec);
+		if (!fs::copy_file(source, xmlPath, fs::copy_options::skip_existing, ec))
+			xmlPath = source; // a read-only config folder: use the bundled file as it is
+	}
+
+	NppXml::Document pXmlDoc = new NppXml::NewDocument();
+	if (!NppXml::loadFile(pXmlDoc, xmlPath.wstring()))
+	{
+		delete pXmlDoc;
+		throw wstring(xmlPath.wstring() + L" failed to load.");
+	}
+
+	for (int x = 0; x < numLexers; ++x) // postpone adding in case the xml is missing/corrupt
+	{
+		if (containers[x] != nullptr)
+			nppParams.addExternalLangToEnd(std::move(containers[x]));
+	}
+
+	nppParams.getExternalLexerFromXmlTree(pXmlDoc);
+	nppParams.getExternalLexerDoc()->emplace_back(pXmlDoc, xmlPath.wstring());
+}
+
 int PluginsManager::loadPluginFromPath(const wchar_t *pluginFilePath)
 {
 	const wstring pluginFileName = std::filesystem::path(pluginFilePath).filename().wstring(); // NPLX: was ::PathFindFileName
@@ -154,8 +221,10 @@ int PluginsManager::loadPluginFromPath(const wchar_t *pluginFilePath)
 		if ((!pi->_funcItems) || (pi->_nbFuncItem <= 0))
 			throw wstring(L"Missing \"FuncItems\" array, or the nb of Function Item is not set correctly");
 
-		// NPLX_TODO(Phase 9+): lexer plugins (upstream: GetLexerCount / GetLexerName / CreateLexer and
-		// plugins/Config/<module>.xml); such a plugin loads, its lexers are not added
+		// a lexer plugin (upstream: the Lexilla exports, then plugins/Config/<module>.xml for the styles)
+		auto GetLexerCount = getProc<Lexilla::GetLexerCountFn>(pi->_hLib, LEXILLA_GETLEXERCOUNT);
+		if (GetLexerCount)
+			loadPluginLexers(*pi, pluginFilePath, GetLexerCount);
 
 		addInLoadedDlls(pluginFilePath, pluginFileName.c_str());
 		_pluginInfos.push_back(std::move(pi));
@@ -342,7 +411,7 @@ void PluginsManager::addInMenuFromPMIndex(int i, const std::function<void(int cm
 
 		_pluginsCommands.push_back(PluginCommand(_pluginInfos[i]->_moduleName.c_str(), j, _pluginInfos[i]->_funcItems[j]._pFunc));
 
-		const int cmdID = ID_PLUGINS_CMD + static_cast<int>(_pluginsCommands.size() - 1);
+		const int cmdID = pluginCommandId(_pluginsCommands.size() - 1); // NPLX: two blocks of IDs (was ID_PLUGINS_CMD + index)
 		_pluginInfos[i]->_funcItems[j]._cmdID = cmdID;
 		// NPLX: the name is UTF-8 already; at most menuItemSize bytes even without a NUL
 		const char* rawName = _pluginInfos[i]->_funcItems[j]._itemName;

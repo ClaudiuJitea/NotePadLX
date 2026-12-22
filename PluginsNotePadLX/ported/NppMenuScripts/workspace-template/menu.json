@@ -1,0 +1,87 @@
+{
+  "script_folder": "./script",
+  "icon_folder": "./icon",
+  "hide_main_menus": [],
+  "menu": {
+    "Sample(&1)": [
+      { "title": "Hello World\tCtrl+F1", "script": "hello-world.js" },
+      { "title": "Helper API Test", "script": "test.js" },
+      { "title": "Alert Test (ES Module)", "script": "test-alert.mjs" },
+      { "title": "Async Alert Demo", "script": "test-async-alert.js" },
+      {
+        "title": "Perl Tests",
+        "sub": [
+          { "title": "Hello World", "script": "hello-world.pl" },
+          { "title": "Helper API Test", "script": "test.pl" }
+        ]
+      },
+      {
+        "title": "Python Tests",
+        "sub": [
+          { "title": "Hello World", "script": "hello-world.py" }
+        ]
+      },
+      {
+        "title": "Command Line Tests",
+        "sub": [
+          {
+            "title": "Run Command with Output Pane",
+            "execute": {
+              "command": "sh \"{SCRIPT_FOLDER}/test-execute.sh\"",
+              "save_before_run": true,
+              "code_page": "ANSI",
+              "run_in": "output_pane",
+              "env": {
+                "NMS_FILE_NAME": "{FILE_NAME}",
+                "NMS_LINE_TEXT": "{LINE_TEXT}",
+                "NMS_SELECT_TEXT": "{SELECT_TEXT}"
+              }
+            }
+          },
+          {
+            "title": "Run Command in Console",
+            "execute": {
+              "command": "sh \"{SCRIPT_FOLDER}/test-execute.sh\"",
+              "save_before_run": true,
+              "code_page": "UTF-8",
+              "run_in": "console",
+              "env": {
+                "NMS_FILE_NAME": "{FILE_NAME}",
+                "NMS_LINE_TEXT": "{LINE_TEXT}",
+                "NMS_SELECT_TEXT": "{SELECT_TEXT}"
+              }
+            }
+          },
+          {
+            "title": "Open the File's Folder",
+            "execute": {
+              "command": "xdg-open \"{FILE_DIR}\"",
+              "run_in": "windows"
+            }
+          }
+        ]
+      },
+      {
+        "title": "HTML Tests",
+        "sub": [
+          { "title": "Permission Check", "html": "./html/permission-check" }
+        ]
+      },
+      {},
+      { "title": "Run Current Script", "action": "RUN_CURRENT_FILE" }
+    ]
+  },
+	"toolbar":	[{
+			"icon": "config.ico",
+      "title": "MenuScript Configuration",
+			"action": "CONFIGURE_MENU"
+		}, {
+			"icon": "run.ico",
+			"action": "RUN_CURRENT_FILE",
+			"title": "Run Current Script"
+		}, {
+			"icon": "stop.ico",
+			"action": "STOP_SCRIPT",
+			"title": "Stop Script"
+		}]
+}

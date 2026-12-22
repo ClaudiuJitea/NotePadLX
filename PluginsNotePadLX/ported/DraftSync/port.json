@@ -1,0 +1,12 @@
+{
+  "upstream-name": "DraftSync",
+  "folder-name": "DraftSync",
+  "display-name": "DraftSync",
+  "version": "0.1.0.0",
+  "author": "Mohammed Belarrem",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://github.com/belarrem/DraftSync",
+  "upstream": "https://github.com/belarrem/DraftSync",
+  "description": "Sync scratch notes across machines through a shared folder (Dropbox, Nextcloud, Syncthing...)"
+}

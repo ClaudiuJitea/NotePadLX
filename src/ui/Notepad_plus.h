@@ -253,6 +253,7 @@ public:
 	void checkMenuItem(int itemID, bool willBeChecked);
 	bool isMenuItemChecked(int itemID) const; // NPLX: upstream ::GetMenuState(_mainMenuHandle, id, MF_BYCOMMAND) == MF_CHECKED
 	void addUserDefineLangMenuItem(int cmdID, const wchar_t* name); // NPLX: upstream InsertMenu in the Language menu
+	void addExternalLangMenuItem(int cmdID, const char* name); // NPLX: the languages of the lexer plugins
 	void renameUserDefineLangMenuItem(int cmdID, const wchar_t* name); // NPLX: upstream ModifyMenu
 	void removeUserDefineLangMenuItem(int cmdID); // NPLX: upstream RemoveMenu
 	QMenu* languageMenu() const;
@@ -270,6 +271,7 @@ public:
 	// NPLX: the messages of the Preferences dialog (upstream NppBigSwitch cases), in NppPreferences.cpp
 	bool preferenceMessage(unsigned int message, uptr_t wParam, sptr_t lParam, intptr_t& result);
 	PreferenceDlg* getPreferenceDlg() const { return _preference; } // NPLX: tests
+	PreferenceDlg* preferenceDlg(); // NPLX: created on first use, with the messages to this window
 	FindReplaceDlg* getFindReplaceDlg() const { return _findReplaceDlg; } // NPLX
 	FindIncrementDlg* getIncrementFindDlg() const { return _incrementFindDlg; } // NPLX: tests
 	GoToLineDlg* getGoToLineDlg() const { return _goToLineDlg; } // NPLX

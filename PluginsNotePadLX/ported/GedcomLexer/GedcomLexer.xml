@@ -1,0 +1,23 @@
+<NotepadPlus version="2">
+    <Languages>
+        <Language name="GEDCOM" ext="ged" commentLine="" commentStart="" commentEnd="">
+            <Keywords name="0" />
+            <Keywords name="1" />
+            <Keywords name="2" />
+            <Keywords name="3" />
+        </Language>
+    </Languages>
+    <LexerStyles>
+        <LexerType name="GEDCOM" desc="GEDCOM" ext="" excluded="no">
+            <WordsStyle name="DEFAULT" styleID="0" fgColor="000000" bgColor="FFFFFF" fontName="" fontStyle="0" fontSize="" />
+            <WordsStyle name="LEVEL" styleID="1" fgColor="008040" bgColor="FFFFFF" fontName="" fontStyle="2" fontSize="" />
+            <WordsStyle name="TAG" styleID="2" fgColor="0000FF" bgColor="FFFFFF" fontName="" fontStyle="1" fontSize="" />
+            <WordsStyle name="ID" styleID="3" fgColor="800000" bgColor="FFFFFF" fontName="" fontStyle="0" fontSize="" />
+            <WordsStyle name="POINTER" styleID="4" fgColor="FF8000" bgColor="FFFFFF" fontName="" fontStyle="4" fontSize="" />
+            <WordsStyle name="INVALID" styleID="5" fgColor="FF0000" bgColor="FFFFFF" fontName="" fontStyle="0" fontSize="" />
+            <WordsStyle name="VALUE" styleID="6" fgColor="808080" bgColor="FFFFFF" fontName="" fontStyle="0" fontSize="" />
+            <WordsStyle name="ESCAPE" styleID="7" fgColor="0080C1" bgColor="FFFFFF" fontName="" fontStyle="0" fontSize="" />
+            <WordsStyle name="USER_TAG" styleID="8" fgColor="A800A8" bgColor="FFFFFF" fontName="" fontStyle="1" fontSize="" />
+        </LexerType>
+    </LexerStyles>
+</NotepadPlus>

@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NppAIAssistant",
+  "folder-name": "NppAIAssistant",
+  "display-name": "NppAIAssistant",
+  "version": "0.3.0.0",
+  "author": "pingqLIN",
+  "category": "Development",
+  "stability": "Good",
+  "homepage": "https://github.com/pingqLIN/NppAIAssistant",
+  "upstream": "https://github.com/pingqLIN/NppAIAssistant",
+  "description": "AI assistant workspace: chat with OpenAI, Gemini, Claude, OpenRouter, LM Studio or OpenAI-compatible services; explain, refactor, comment or fix the selection; visible, editable prompts"
+}

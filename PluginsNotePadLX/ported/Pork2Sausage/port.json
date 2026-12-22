@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Pork to Sausage",
+  "folder-name": "Pork2Sausage",
+  "display-name": "Pork to Sausage",
+  "version": "2.6",
+  "author": "Don HO",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://github.com/npp-plugins/pork2sausage",
+  "upstream": "https://github.com/npp-plugins/pork2sausage",
+  "description": "Transforms the selected text with a command-line program you define (up to 20) and replaces it with the program's output."
+}

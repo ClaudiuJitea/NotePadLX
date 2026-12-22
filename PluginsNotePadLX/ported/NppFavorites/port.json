@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NppFavorites",
+  "folder-name": "NppFavorites",
+  "display-name": "NppFavorites",
+  "version": "1.0.0.1",
+  "author": "Helder Sepulveda",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://github.com/heldersepu/nppfavorites",
+  "upstream": "https://github.com/heldersepu/nppfavorites",
+  "description": "Six favorite files in the Plugins menu (Ctrl+Alt+1 to 6); Manage Favorites (Ctrl+Alt+B) opens the list to edit. The menu shows the new names at the next start."
+}

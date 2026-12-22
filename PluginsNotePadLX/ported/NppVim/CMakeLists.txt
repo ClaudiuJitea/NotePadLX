@@ -1,0 +1,7 @@
+file(GLOB NPPVIM_UPSTREAM ${CMAKE_CURRENT_SOURCE_DIR}/upstream/src/*.cpp)
+nplx_add_port(NppVim NppVim.cpp ${NPPVIM_UPSTREAM})
+target_compile_features(NppVim PRIVATE cxx_std_20)
+target_compile_definitions(NppVim PRIVATE UNICODE _UNICODE)
+target_include_directories(NppVim BEFORE PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/compat ${CMAKE_CURRENT_SOURCE_DIR}/upstream/include)
+set_source_files_properties(${NPPVIM_UPSTREAM} PROPERTIES COMPILE_OPTIONS "-w")
+nplx_port_files(NppVim docs/help.txt)

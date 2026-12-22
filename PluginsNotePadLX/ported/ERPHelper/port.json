@@ -1,0 +1,12 @@
+{
+  "upstream-name": "ERP Helper",
+  "folder-name": "ERPHelper",
+  "display-name": "ERP Helper",
+  "version": "1.2.0",
+  "author": "Whitley Media",
+  "category": "Development",
+  "stability": "Good",
+  "homepage": "https://github.com/swhitley/erphelper",
+  "upstream": "https://github.com/swhitley/erphelper",
+  "description": "Workday integration tools: XSLT transformation, XPath, Studio files, sample requests, SOAP/RaaS/REST API calls and integration systems"
+}

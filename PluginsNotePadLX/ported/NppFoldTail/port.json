@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NppFoldTail",
+  "folder-name": "NppFoldTail",
+  "display-name": "NppFoldTail",
+  "version": "0.14.0",
+  "author": "Sean Lin",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://github.com/seantw/NppFoldTail",
+  "upstream": "https://github.com/seantw/NppFoldTail",
+  "description": "Folded blocks show their closing delimiter after the header ({ … }, 1000);), in the Brace highlight colours, and hovering one previews its first 10 hidden lines; optional extra line spacing."
+}

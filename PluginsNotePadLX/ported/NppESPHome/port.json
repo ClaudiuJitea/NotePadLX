@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NppESPHome",
+  "folder-name": "NppESPHome",
+  "display-name": "NppESPHome",
+  "version": "1.0.26",
+  "author": "Andrea Tiburzi",
+  "category": "Development",
+  "stability": "Good",
+  "homepage": "https://github.com/atiburzi/NppESPHome-Plugin",
+  "upstream": "https://github.com/atiburzi/NppESPHome-Plugin",
+  "description": "ESPHome projects: run, compile, upload and logs in a docked console; project files and dependencies; a library of YAML templates (needs ESPHome)"
+}

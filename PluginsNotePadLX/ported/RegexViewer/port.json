@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Datamodder Regex Viewer",
+  "folder-name": "RegexViewer",
+  "display-name": "Datamodder Regex Viewer",
+  "version": "1.3.1.1",
+  "author": "Datamodder",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://datamodder.com/utils/regex-viewer",
+  "upstream": "https://datamodder.com/utils/regex-viewer",
+  "description": "Paste a regex the way you got it (bare, in Python, JavaScript, C#, Java, PHP, Go, PowerShell, sed/grep or an AI answer): every match lights up, each group in its own colour, with a plain-language explanation, Replace and Replace all."
+}

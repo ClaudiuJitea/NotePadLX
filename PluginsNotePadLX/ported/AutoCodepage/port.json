@@ -1,0 +1,12 @@
+{
+  "upstream-name": "AutoCodepage",
+  "folder-name": "AutoCodepage",
+  "display-name": "AutoCodepage",
+  "version": "1.2.7",
+  "author": "Andreas Heim",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://sourceforge.net/projects/autocodepage",
+  "upstream": "https://sourceforge.net/projects/autocodepage",
+  "description": "Switches the code page of the documents of a file class: filename extensions, optionally a language"
+}

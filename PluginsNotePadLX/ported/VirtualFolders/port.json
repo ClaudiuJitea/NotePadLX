@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Virtual Folders",
+  "folder-name": "VirtualFolders",
+  "display-name": "Virtual Folders",
+  "version": "1.0.4",
+  "author": "Fatih Coşkun",
+  "category": "Navigation",
+  "stability": "Good",
+  "homepage": "https://github.com/FatihC/VirtualFolders",
+  "upstream": "https://github.com/FatihC/VirtualFolders",
+  "description": "A docked tree of the open documents in virtual folders: group, reorder and navigate them without touching the files"
+}

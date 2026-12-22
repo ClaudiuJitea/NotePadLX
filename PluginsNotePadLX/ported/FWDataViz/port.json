@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Fixed-width Data Visualizer",
+  "folder-name": "FWDataViz",
+  "display-name": "Fixed-width Data Visualizer",
+  "version": "2.6.7",
+  "author": "Shridhar Kumar",
+  "category": "Formatting",
+  "stability": "Good",
+  "homepage": "https://github.com/shriprem/FWDataViz",
+  "upstream": "https://github.com/shriprem/FWDataViz",
+  "description": "Fixed-width data shown with a colour per field, the field under the caret, jump, hop, copy and paste fields, foldable record blocks"
+}

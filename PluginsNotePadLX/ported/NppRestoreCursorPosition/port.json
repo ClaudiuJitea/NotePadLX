@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NppRestoreCursorPosition",
+  "folder-name": "NppRestoreCursorPosition",
+  "display-name": "NppRestoreCursorPosition",
+  "version": "1.0.0",
+  "author": "RivieraSystems",
+  "category": "Navigation",
+  "stability": "Good",
+  "homepage": "https://github.com/RivieraSystems/NppRestoreCursorPosition",
+  "upstream": "https://github.com/RivieraSystems/NppRestoreCursorPosition",
+  "description": "Remembers the caret position of a closed file and restores it the next time that file is opened."
+}

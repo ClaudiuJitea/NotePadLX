@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Datamodder File Tools",
+  "folder-name": "FileTools",
+  "display-name": "Datamodder File Tools",
+  "version": "1.3.1.7",
+  "author": "Datamodder",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://datamodder.com/utils/file-tools",
+  "upstream": "https://datamodder.com/utils/file-tools",
+  "description": "Tidy, validate and convert YAML, JSON and CSV (pretty-print, minify, sort keys, align, sort, transpose, every conversion between them), with Parquet through DuckDB."
+}

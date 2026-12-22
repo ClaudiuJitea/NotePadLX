@@ -269,7 +269,7 @@ void getNameStrFromCmd(DWORD cmd, wstring & str)
 		int i = cmd - ID_USER_CMD;
 		str = string2wstring(userCommands[i].getName(), CP_UTF8);
 	}
-	else if ((cmd >= ID_PLUGINS_CMD) && (cmd < ID_PLUGINS_CMD_LIMIT))
+	else if (pluginCommandIndex(cmd) >= 0) // NPLX: and ID_PLUGINS_CMD_EXTRA
 	{
 		const vector<PluginCmdShortcut> & pluginCmds = (NppParameters::getInstance()).getPluginCommandList();
 		size_t i = 0;

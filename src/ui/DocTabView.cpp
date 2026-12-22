@@ -56,6 +56,8 @@ DocTabView::DocTabView(ScintillaEditView* pView, QWidget* parent)
 	: QTabBar(parent), _pView(pView)
 {
 	setDocumentMode(true);
+	setDrawBase(false);
+	setMouseTracking(true);
 	setExpanding(false);
 	setMovable(true);
 	setTabsClosable(true);
@@ -200,7 +202,8 @@ void DocTabView::refreshLabels()
 
 void DocTabView::updateCloseButtons()
 {
-	// upstream: without "Show close button on each inactive tab", only the active tab has one
+	// upstream: without "Show close button on each inactive tab", only the active tab has one. NPLX: and the tab under
+	// the mouse (its place is reserved anyway, so nothing moves)
 	if (!tabsClosable())
 		return;
 	const bool onInactiveTabs = NppParameters::getInstance().getNppGUI()._tabStatus & TAB_INACTIVETABSHOWBUTTON;
@@ -208,7 +211,7 @@ void DocTabView::updateCloseButtons()
 	for (int i = 0; i < count(); ++i)
 	{
 		if (QWidget* button = tabButton(i, side))
-			button->setVisible(onInactiveTabs || i == currentIndex());
+			button->setVisible(onInactiveTabs || i == currentIndex() || i == _hoveredTab);
 	}
 }
 
@@ -258,7 +261,7 @@ void DocTabView::updatePinButtons()
 		}
 		button->setIcon(isPinned ? _pinnedIcon : _pinIcon);
 		button->setToolTip(isPinned ? tr("Unpin Tab") : tr("Pin Tab"));
-		button->setVisible(isPinned || onInactiveTabs || i == currentIndex());
+		button->setVisible(isPinned || onInactiveTabs || i == currentIndex() || i == _hoveredTab);
 	}
 }
 
@@ -308,6 +311,22 @@ void DocTabView::paintEvent(QPaintEvent* event)
 	const bool drawTopBar = nppParam.getNppGUI()._tabStatus & TAB_DRAWTOPBAR;
 	const bool isVertical = (shape() == QTabBar::RoundedWest);
 	QPainter painter(this);
+
+	// NPLX: a short line between two tabs that are neither active nor under the mouse
+	QColor separator = palette().color(QPalette::WindowText);
+	separator.setAlpha(isDarkMode ? 45 : 60);
+	for (int i = 0; i < count() - 1; ++i)
+	{
+		auto isRaised = [this](int tab) { return tab == currentIndex() || tab == _hoveredTab; };
+		if (isRaised(i) || isRaised(i + 1))
+			continue;
+		const QRect r = tabRect(i);
+		if (isVertical)
+			painter.fillRect(QRect(r.left() + r.width() / 4, r.bottom(), r.width() / 2, 1), separator);
+		else
+			painter.fillRect(QRect(r.right(), r.top() + r.height() / 4, 1, r.height() / 2), separator);
+	}
+
 	for (int i = 0; i < count(); ++i)
 	{
 		const int colourId = getIndividualTabColourId(i);
@@ -348,7 +367,30 @@ void DocTabView::tabInserted(int index)
 void DocTabView::tabRemoved(int index)
 {
 	QTabBar::tabRemoved(index);
+	_hoveredTab = -1; // the next mouse move finds the tab now under the mouse
 	updateGeometry();
+}
+
+void DocTabView::setHoveredTab(int index)
+{
+	if (index == _hoveredTab)
+		return;
+	_hoveredTab = index;
+	updateCloseButtons();
+	updatePinButtons();
+	update();
+}
+
+void DocTabView::mouseMoveEvent(QMouseEvent* event)
+{
+	QTabBar::mouseMoveEvent(event);
+	setHoveredTab(event->buttons() == Qt::NoButton ? tabAt(event->position().toPoint()) : -1);
+}
+
+void DocTabView::leaveEvent(QEvent* event)
+{
+	QTabBar::leaveEvent(event);
+	setHoveredTab(-1);
 }
 
 void DocTabView::mousePressEvent(QMouseEvent* event)

@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Input Sequence",
+  "folder-name": "InputSequence",
+  "display-name": "Input Sequence",
+  "version": "1.5.2.0",
+  "author": "dasu88",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://github.com/dasu88/NPPInputSequence",
+  "upstream": "https://github.com/dasu88/NPPInputSequence",
+  "description": "Numbers every selection (Ctrl+Alt+0): start, step, prefix and suffix, zero padding, any radix, or letters a, b, c ... with a preview."
+}

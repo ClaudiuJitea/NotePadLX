@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NppStripIpAndHost",
+  "folder-name": "NppStripIpAndHost",
+  "display-name": "NppStripIpAndHost",
+  "version": "1.0.0",
+  "author": "Tomas Larsson",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://github.com/larreblarsson/NppStripIpAndHost.git",
+  "upstream": "https://github.com/larreblarsson/NppStripIpAndHost.git",
+  "description": "Replaces the IPv4 / IPv6 addresses and host names of the document with placeholders (configurable), to share logs safely; Undo Last Strip restores the text."
+}

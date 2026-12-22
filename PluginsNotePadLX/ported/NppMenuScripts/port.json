@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NppMenuScripts",
+  "folder-name": "NppMenuScripts",
+  "display-name": "NppMenuScripts",
+  "version": "1.2.1",
+  "author": "Sean Lin",
+  "category": "Scripting",
+  "stability": "Good",
+  "homepage": "https://github.com/seantw/NppMenuScripts",
+  "upstream": "https://github.com/seantw/NppMenuScripts",
+  "description": "Your own menus and toolbar from menu.json: JavaScript, Python and Perl scripts with a Helper API, menu and external commands"
+}

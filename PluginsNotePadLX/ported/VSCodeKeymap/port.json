@@ -1,0 +1,12 @@
+{
+  "upstream-name": "VSCode Keymap NPP",
+  "folder-name": "VSCodeKeymap",
+  "display-name": "VSCode Keymap NPP",
+  "version": "0.2.0",
+  "author": "philip",
+  "category": "Keyboard",
+  "stability": "Good",
+  "homepage": "https://github.com/14ag/vscode-to-notepadpp",
+  "upstream": "https://github.com/14ag/vscode-to-notepadpp",
+  "description": "The VS Code keyboard shortcuts (Ctrl+D, Ctrl+Shift+K, Alt+Up/Down, Ctrl+K chords...) in place of the NotePadLX ones on the same keys; toggle it in the plugin menu."
+}

@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Emoji Description",
+  "folder-name": "EmojiDescription",
+  "display-name": "Emoji Description",
+  "version": "0.4.17",
+  "author": "Ruberoid",
+  "category": "Viewers",
+  "stability": "Good",
+  "homepage": "https://github.com/Ruberoid/npp_emoji_description",
+  "upstream": "https://github.com/Ruberoid/npp_emoji_description",
+  "description": "Shows the character at the caret in the status bar: code point, HTML entity, UTF-8 bytes and its Unicode name (emoji included); a details dialog copies them all."
+}

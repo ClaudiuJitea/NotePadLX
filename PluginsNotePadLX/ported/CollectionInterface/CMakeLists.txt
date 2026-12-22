@@ -1,0 +1,6 @@
+nplx_add_port(CollectionInterface CollectionInterface.cpp upstream/tinyxml2.cpp)
+find_package(Qt6 REQUIRED COMPONENTS Network)
+target_link_libraries(CollectionInterface PRIVATE Qt6::Network)
+target_include_directories(CollectionInterface SYSTEM PRIVATE upstream)
+set_source_files_properties(upstream/tinyxml2.cpp PROPERTIES COMPILE_OPTIONS "-w")
+nplx_port_files(CollectionInterface license.txt README.md)

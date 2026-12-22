@@ -1,0 +1,12 @@
+{
+  "upstream-name": "LLM Assistant",
+  "folder-name": "LLMAssistant",
+  "display-name": "LLM Assistant",
+  "version": "1.2",
+  "author": "Gvo87",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://github.com/Gvo87/NotepadPlusPlus-LLM-Plugin",
+  "upstream": "https://github.com/Gvo87/NotepadPlusPlus-LLM-Plugin",
+  "description": "Sends the selection (or the document) to an OpenAI-compatible chat endpoint (OpenAI, Ollama, llama.cpp...): custom prompt, enhance, generate code, complete, grammar, translate, summarize; the answer replaces the text."
+}

@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Visual Studio Line Copy",
+  "folder-name": "VisualStudioLineCopy",
+  "display-name": "Visual Studio Line Copy",
+  "version": "1.0.0.2",
+  "author": "Mackenzie Zastrow (forked by Derek Brown)",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://sourceforge.net/projects/notepad-visualstudiolinecopy/",
+  "upstream": "https://sourceforge.net/projects/notepad-visualstudiolinecopy/",
+  "description": "Visual Studio style Copy / Cut: with nothing selected, Ctrl+C copies and Ctrl+X cuts the whole current line."
+}

@@ -23,6 +23,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QPushButton>
 #include <QStyle>
 #include <QTemporaryDir>
@@ -31,6 +32,7 @@
 
 #include <cstdlib>
 
+#include "DocTabView.h"
 #include "FindReplaceDlg.h"
 #include "GoToLineDlg.h"
 #include "RunDlg.h"
@@ -252,6 +254,50 @@ private slots:
 			QTest::qWait(100);
 		}
 		QVERIFY(on && off);
+	}
+
+	void tabBarButtonsAndSeparators()
+	{
+		// NPLX: the tab under the mouse shows its close and pin buttons, and nothing moves when it does
+		NppGUI& nppGUI = NppParameters::getInstance().getNppGUI();
+		const int tabStatus = nppGUI._tabStatus;
+		for (const char* theme : { "light", "dark" })
+		{
+			setTheme(theme);
+			nppGUI._tabStatus = (tabStatus | TAB_CLOSEBUTTON | TAB_PINBUTTON | TAB_DRAWTOPBAR) & ~(TAB_INACTIVETABSHOWBUTTON | TAB_SHOWONLYPINNEDBUTTON | TAB_REDUCE | TAB_DRAWINACTIVETAB);
+			_npp->command(IDM_FILE_NEW);
+			_npp->command(IDM_FILE_NEW);
+			_npp->command(IDM_FILE_NEW);
+			DocTabView* tab = _npp->getDocTab(MAIN_VIEW);
+			tab->applyTabStatus();
+			QCoreApplication::processEvents();
+			const int last = tab->count() - 1;
+			QCOMPARE(tab->currentIndex(), last);
+			QWidget* close = tab->tabButton(1, QTabBar::RightSide);
+			QWidget* pin = tab->tabButton(1, QTabBar::LeftSide);
+			QVERIFY(close && pin && !close->isVisible() && !pin->isVisible());
+			const QRect before = tab->tabRect(1);
+			screenshot(_npp.get(), QStringLiteral("look-tabs-%1.png").arg(QLatin1String(theme)));
+			QMouseEvent move(QEvent::MouseMove, QPointF(before.center()), QPointF(tab->mapToGlobal(before.center())), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+			QApplication::sendEvent(tab, &move);
+			QVERIFY(close->isVisible() && pin->isVisible());
+			QCOMPARE(tab->tabRect(1), before);
+			screenshot(_npp.get(), QStringLiteral("look-tabs-hover-%1.png").arg(QLatin1String(theme)));
+			QEvent leave(QEvent::Leave);
+			QApplication::sendEvent(tab, &leave);
+			QVERIFY(!close->isVisible() && !pin->isVisible());
+
+			// the free space on both sides of an inactive tab's icon and label is the same
+			const QRect r = tab->tabRect(1);
+			QVERIFY2(qAbs((pin->geometry().left() - r.left()) - (r.right() - close->geometry().right())) <= 2,
+				qPrintable(QStringLiteral("%1 %2").arg(pin->geometry().left() - r.left()).arg(r.right() - close->geometry().right())));
+
+			nppGUI._tabStatus = tabStatus;
+			tab->applyTabStatus();
+			for (int i = 0; i < 3; ++i)
+				_npp->command(IDM_FILE_CLOSE);
+		}
+		setTheme("light");
 	}
 
 	void screenshotsLight()

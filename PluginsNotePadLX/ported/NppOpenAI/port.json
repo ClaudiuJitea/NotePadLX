@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NppOpenAI",
+  "folder-name": "NppOpenAI",
+  "display-name": "NppOpenAI",
+  "version": "0.5.0",
+  "author": "Richárd Stockinger",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://github.com/Krazal/nppopenai",
+  "upstream": "https://github.com/Krazal/nppopenai",
+  "description": "Ask an LLM (OpenAI, Claude, Ollama or compatible) about the selected text, with streaming, named system prompts and Keep my question"
+}

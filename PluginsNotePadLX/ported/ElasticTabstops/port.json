@@ -1,0 +1,12 @@
+{
+  "upstream-name": "ElasticTabstops",
+  "folder-name": "ElasticTabstops",
+  "display-name": "ElasticTabstops",
+  "version": "1.5.0",
+  "author": "Marius Vasiliu, Justin Dailey",
+  "category": "Formatting",
+  "stability": "Good",
+  "homepage": "https://github.com/mariusv-github/ElasticTabstops",
+  "upstream": "https://github.com/mariusv-github/ElasticTabstops",
+  "description": "Elastic tabstops: the tabs of a column line up at the widest cell, in the selection or the whole file; converts elastic tabs to spaces and back."
+}

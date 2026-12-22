@@ -1,0 +1,12 @@
+{
+  "upstream-name": "HTML Tag",
+  "folder-name": "HTMLTag",
+  "display-name": "HTML Tag",
+  "version": "1.6.1.0",
+  "author": "Martijn Coppoolse",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://github.com/rdipardo/nppHTMLTag",
+  "upstream": "https://github.com/rdipardo/nppHTMLTag",
+  "description": "HTML and XML tag jumping and selection, synchronized tag renaming, HTML entity, Unicode and emoji shortcode encoding and decoding, decoding as you type, entity and emoji autocompletion."
+}

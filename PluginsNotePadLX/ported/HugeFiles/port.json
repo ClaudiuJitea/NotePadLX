@@ -1,0 +1,12 @@
+{
+  "upstream-name": "HugeFiles",
+  "folder-name": "HugeFiles",
+  "display-name": "HugeFiles",
+  "version": "0.4.1",
+  "author": "Mark Johnston Olson",
+  "category": "Viewers",
+  "stability": "Good",
+  "homepage": "https://github.com/molsonkiko/HugeFiles/",
+  "upstream": "https://github.com/molsonkiko/HugeFiles/",
+  "description": "Very large files viewed one chunk at a time (line-aligned or valid JSON chunks), with a whole-file search and replace"
+}

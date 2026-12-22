@@ -1,0 +1,12 @@
+{
+  "upstream-name": "SelectQuotedText",
+  "folder-name": "SelectQuotedText",
+  "display-name": "SelectQuotedText",
+  "version": "1.1.0",
+  "author": "Frank Fesevur",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://www.fesevur.com/selectquotedtext",
+  "upstream": "https://www.fesevur.com/selectquotedtext",
+  "description": "Selects the text in quotes under the caret (Alt+'), using the lexer to tell what a string is; otherwise the current word."
+}

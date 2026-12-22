@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Indent By Fold",
+  "folder-name": "IndentByFold",
+  "display-name": "Indent By Fold",
+  "version": "0.7.3",
+  "author": "Ben Bluemel, Frank Fesevur",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://github.com/ffes/indentbyfold/",
+  "upstream": "https://github.com/ffes/indentbyfold/",
+  "description": "Auto indent based on the fold level of the lexer, as you type; and Reindent File."
+}

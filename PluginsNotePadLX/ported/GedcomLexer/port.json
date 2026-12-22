@@ -1,0 +1,12 @@
+{
+  "upstream-name": "GEDCOM Lexer",
+  "folder-name": "GedcomLexer",
+  "display-name": "GEDCOM Lexer",
+  "version": "0.5.0",
+  "author": "Stan Mitchell",
+  "category": "Lexers",
+  "stability": "Good",
+  "homepage": "https://sourceforge.net/projects/gedcomlexer/",
+  "upstream": "https://sourceforge.net/projects/gedcomlexer/",
+  "description": "Syntax highlighting and folding for GEDCOM genealogy files (.ged)."
+}

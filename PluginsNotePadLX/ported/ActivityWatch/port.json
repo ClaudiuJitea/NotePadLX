@@ -1,0 +1,12 @@
+{
+  "upstream-name": "ActivityWatch",
+  "folder-name": "ActivityWatch",
+  "display-name": "ActivityWatch",
+  "version": "1.0.0",
+  "author": "Filip Vrba",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://github.com/pytlus93/aw-watcher-notepadpp",
+  "upstream": "https://github.com/pytlus93/aw-watcher-notepadpp",
+  "description": "Editor activity (file, project, language) sent to a local ActivityWatch server, with privacy settings"
+}

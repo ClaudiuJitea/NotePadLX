@@ -36,6 +36,11 @@
     <binary>notepadlx</binary>
   </provides>
   <releases>
+    <release version="1.6" date="2026-12-22">
+      <description>
+        <p>162 plugins ported to Linux, installable from Plugins Admin, among them ComparePlus, CSV Lint, JSON Tools, HEX-Editor, NppExec, DSpellCheck and XML Tools. A tidier tab bar: even spacing, separators, and the close and pin buttons on the tab under the mouse. Files in single-byte character sets keep every byte when saved, also the bytes the character set leaves undefined. Fixed a crash after a plugin window with its own editor was closed.</p>
+      </description>
+    </release>
     <release version="1.5" date="2026-12-19">
       <description>
         <p>Plugins Admin (Plugins menu): install, update, reinstall and remove plugins ported to Linux, downloaded from GitHub and checked before they are installed. First plugins: Auto Detect Indention, BetterMultiSelection, Comment Toggler, JSON Viewer and SurroundSelection. Fixed a crash on exit with plugins loaded.</p>

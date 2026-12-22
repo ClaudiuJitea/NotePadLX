@@ -1,0 +1,4 @@
+find_package(Qt6 REQUIRED COMPONENTS PrintSupport)
+nplx_add_port(MarkdownViewerPlusPlus MarkdownViewerPlusPlus.cpp)
+target_link_libraries(MarkdownViewerPlusPlus PRIVATE Qt6::PrintSupport)
+nplx_port_files(MarkdownViewerPlusPlus markdown.png)

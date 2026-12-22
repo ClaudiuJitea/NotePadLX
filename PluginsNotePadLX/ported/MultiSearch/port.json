@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Multi-Search",
+  "folder-name": "MultiSearch",
+  "display-name": "Multi-Search",
+  "version": "0.1.0.0",
+  "author": "NachoMarengo",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://github.com/NachoMarengo/NppMultiSearch",
+  "upstream": "https://github.com/NachoMarengo/NppMultiSearch",
+  "description": "Several words matched on the same line (must / must not / any of), in the document or a folder of logs, with counts by value"
+}

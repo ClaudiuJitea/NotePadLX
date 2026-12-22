@@ -1,0 +1,12 @@
+{
+  "upstream-name": "pycalc",
+  "folder-name": "pycalc",
+  "display-name": "pycalc",
+  "version": "1.0.0",
+  "author": "pycalc",
+  "category": "Development",
+  "stability": "Good",
+  "homepage": "https://github.com/pycalc-plugin/notepad-plus-plus",
+  "upstream": "https://github.com/pycalc-plugin/notepad-plus-plus",
+  "description": "Press Enter after a line of Python and its result is inserted below (an interactive Python console in the editor); run a selection as a block."
+}

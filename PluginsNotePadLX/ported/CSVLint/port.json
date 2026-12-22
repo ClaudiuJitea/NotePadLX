@@ -1,0 +1,12 @@
+{
+  "upstream-name": "CSV Lint",
+  "folder-name": "CSVLint",
+  "display-name": "CSV Lint",
+  "version": "0.4.9.1",
+  "author": "Bas de Reuver",
+  "category": "Formatting",
+  "stability": "Good",
+  "homepage": "https://github.com/BdR76/CSVLint/",
+  "upstream": "https://github.com/BdR76/CSVLint/",
+  "description": "CSV syntax highlighting per column, column detection, validation, sort, reformat, convert to SQL/XML/JSON/HTML and metadata/script generation"
+}

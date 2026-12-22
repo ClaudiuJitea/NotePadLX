@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Mime tools",
+  "folder-name": "MimeTools",
+  "display-name": "MIME Tools",
+  "version": "3.2",
+  "author": "Don HO",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://github.com/npp-plugins/mimetools",
+  "upstream": "https://github.com/npp-plugins/mimetools",
+  "description": "Base64 (with padding, Unix EOL, by line, strict), quoted-printable and URL (RFC 1738, extended, full) encoding and decoding of the selection, and SAML message decoding."
+}

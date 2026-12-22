@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Reverse Lines",
+  "folder-name": "ReverseLines",
+  "display-name": "Reverse Lines",
+  "version": "1.0.0.0",
+  "author": "Query Kuma",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://github.com/querykuma/qkNppReverseLines",
+  "upstream": "https://github.com/querykuma/qkNppReverseLines",
+  "description": "Reverses the order of the lines of the selection or of the whole document."
+}

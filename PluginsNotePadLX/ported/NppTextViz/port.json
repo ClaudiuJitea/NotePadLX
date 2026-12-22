@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NppTextViz",
+  "folder-name": "NppTextViz",
+  "display-name": "TextViz",
+  "version": "0.4.2",
+  "author": "Jakub Dvorak",
+  "category": "Viewers",
+  "stability": "Good",
+  "homepage": "https://github.com/KubaDee/NppTextViz",
+  "upstream": "https://github.com/KubaDee/NppTextViz",
+  "description": "Hides or shows lines (with the clipboard text, or the selected ones), copies/cuts/deletes the hidden or visible lines, and replays show/hide sequences; based on TextFX."
+}

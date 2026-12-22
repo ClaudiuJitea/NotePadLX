@@ -1,0 +1,6 @@
+nplx_add_port(NppMenuScripts NppMenuScripts.cpp)
+target_include_directories(NppMenuScripts PRIVATE ${NPLX_SOURCE_DIR}/third_party/json)
+target_compile_features(NppMenuScripts PRIVATE cxx_std_20)
+nplx_port_files(NppMenuScripts helpers/menu-helper.js helpers/menu_helper.py helpers/MenuHelper.pm helpers/package.json)
+file(GLOB_RECURSE NMS_TEMPLATE RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS workspace-template/*)
+nplx_port_files(NppMenuScripts ${NMS_TEMPLATE})

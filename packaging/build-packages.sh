@@ -49,9 +49,9 @@ if [[ "$WHAT" == "appimage" || "$WHAT" == "all" ]]; then
     rm -rf "$APPDIR"
     DESTDIR="$APPDIR" cmake --install "$BUILD"
 
-    # Qt: the SVG icons (image format plugin) and Wayland next to X11
+    # Qt: the SVG icons (image format plugin) and Wayland next to X11; SQL and XML are for the plugins (PluginsNotePadLX)
     export QMAKE="${QMAKE:-$(command -v qmake6 || echo /usr/lib/qt6/bin/qmake6)}"
-    export EXTRA_QT_MODULES="svg;waylandclient"
+    export EXTRA_QT_MODULES="svg;waylandclient;sql"
     export EXTRA_PLATFORM_PLUGINS="libqwayland.so"
     export APPIMAGE_EXTRACT_AND_RUN=1  # no FUSE needed to run the tools
     export LDAI_OUTPUT="$DIST/NotePadLX-$VERSION-x86_64.AppImage"
@@ -62,6 +62,7 @@ if [[ "$WHAT" == "appimage" || "$WHAT" == "all" ]]; then
         --executable "$APPDIR/usr/bin/notepadlx" \
         --desktop-file "$APPDIR/usr/share/applications/notepadlx.desktop" \
         --icon-file "$ROOT/resources/icons/notepadlx-256.png" --icon-filename notepadlx \
+        --library "$("$QMAKE" -query QT_INSTALL_LIBS)/libQt6Xml.so.6" \
         --plugin qt --output appimage)
     echo "    $LDAI_OUTPUT"
 fi

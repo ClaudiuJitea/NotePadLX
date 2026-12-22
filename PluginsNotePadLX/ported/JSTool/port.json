@@ -1,0 +1,12 @@
+{
+  "upstream-name": "JSTool",
+  "folder-name": "JSTool",
+  "display-name": "JSTool",
+  "version": "25.11.16",
+  "author": "Sun Junwen",
+  "category": "Formatting",
+  "stability": "Good",
+  "homepage": "https://github.com/sunjw/jstoolnpp",
+  "upstream": "https://github.com/sunjw/jstoolnpp",
+  "description": "JSMin, JavaScript/JSON formatting, JSON sorting and a JSON tree viewer"
+}

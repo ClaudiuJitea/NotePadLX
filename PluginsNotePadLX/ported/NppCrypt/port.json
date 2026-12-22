@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NppCrypt",
+  "folder-name": "NppCrypt",
+  "display-name": "NppCrypt",
+  "version": "1.0.1.6",
+  "author": "Jean Paul Richter",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://github.com/chcg/nppcrypt",
+  "upstream": "https://github.com/chcg/nppcrypt",
+  "description": "Encrypt and decrypt text and nppcrypt files (AES, Twofish, Serpent and 40 more ciphers with GCM/CCM/EAX/CBC... modes, scrypt/bcrypt/pbkdf2 keys, HMAC), hash, random data and base16/32/64 conversion"
+}

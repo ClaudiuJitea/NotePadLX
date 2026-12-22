@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Python Indent",
+  "folder-name": "PythonIndent",
+  "display-name": "Python Indent",
+  "version": "1.0.0.5",
+  "author": "Derek Brown",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://sourceforge.net/projects/kered13-notepad-plugins/",
+  "upstream": "https://sourceforge.net/projects/kered13-notepad-plugins/",
+  "description": "Python auto-indent: a new line after a clause header (if, for, def, class, ...) is indented one more level, otherwise it keeps the previous line's indentation."
+}

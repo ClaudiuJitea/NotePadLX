@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Notepad++ Plugin Template",
+  "folder-name": "NppPluginTemplate",
+  "display-name": "Notepad++ Plugin Template",
+  "version": "4.4",
+  "author": "Don HO",
+  "category": "Development",
+  "stability": "Good",
+  "homepage": "https://github.com/npp-plugins/plugintemplate",
+  "upstream": "https://github.com/npp-plugins/plugintemplate",
+  "description": "The plugin template: two demo commands, a starting point to write a plugin (see docs/PLUGINS.md)."
+}

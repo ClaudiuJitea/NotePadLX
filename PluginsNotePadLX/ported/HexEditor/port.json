@@ -1,0 +1,12 @@
+{
+  "upstream-name": "HEX-Editor",
+  "folder-name": "HexEditor",
+  "display-name": "HEX-Editor",
+  "version": "0.9.14",
+  "author": "Jens Lorenz",
+  "category": "Development",
+  "stability": "Good",
+  "homepage": "https://github.com/chcg/NPP_HexEditor",
+  "upstream": "https://github.com/chcg/NPP_HexEditor",
+  "description": "Hex view and editor for the open file, with find/replace, go to, compare, pattern replace and column insert"
+}

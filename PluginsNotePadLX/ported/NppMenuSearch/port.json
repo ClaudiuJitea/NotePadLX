@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NppMenuSearch",
+  "folder-name": "NppMenuSearch",
+  "display-name": "NppMenuSearch",
+  "version": "0.9.7",
+  "author": "Peter Frentrup",
+  "category": "Navigation",
+  "stability": "Good",
+  "homepage": "https://github.com/peter-frentrup/NppMenuSearch",
+  "upstream": "https://github.com/peter-frentrup/NppMenuSearch",
+  "description": "Searches the menus, the Preferences options and the open files from a toolbar field (a C++/Qt rewrite of the C# plugin)"
+}

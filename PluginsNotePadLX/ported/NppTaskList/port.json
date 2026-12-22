@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Task List",
+  "folder-name": "NppTaskList",
+  "display-name": "Task List",
+  "version": "2.7",
+  "author": "blitowitz",
+  "category": "Navigation",
+  "stability": "Good",
+  "homepage": "https://github.com/Megabyteceer/npp-task-list",
+  "upstream": "https://github.com/Megabyteceer/npp-task-list",
+  "description": "A docked list of every TODO: (and BUG:, FIX:, ... from its configuration) in the current document; double-click an item to go to it."
+}

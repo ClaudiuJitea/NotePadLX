@@ -1,0 +1,12 @@
+{
+  "upstream-name": "SpeechPlugin",
+  "folder-name": "SpeechPlugin",
+  "display-name": "Speech",
+  "version": "0.4.0.0",
+  "author": "Jim Xochellis",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://github.com/chcg/SpeechPlugin",
+  "upstream": "https://github.com/chcg/SpeechPlugin",
+  "description": "Reads the selection or the whole document aloud with Speech Dispatcher; stop, pause and resume."
+}

@@ -1099,11 +1099,19 @@ bool AutoCompletion::setLanguage(LangType language)
 
 	_curLang = language;
 
-	// NPLX: the data directory (upstream: the folder of notepad++.exe)
-	std::wstring pathStr = nplx::dataDirectory();
+	// NPLX: <settings>/autoCompletion first, where a user can add files (as CollectionInterface downloads them), then
+	// the data directory (upstream: only the folder of notepad++.exe, which a user can write to on Windows)
+	std::wstring pathStr = NppParameters::getInstance().getUserPath();
 	pathStr += L"/autoCompletion/";
 	pathStr += getApiFileName();
 	pathStr += L".xml";
+	if (!QFileInfo(QString::fromStdWString(pathStr)).isFile())
+	{
+		pathStr = nplx::dataDirectory();
+		pathStr += L"/autoCompletion/";
+		pathStr += getApiFileName();
+		pathStr += L".xml";
+	}
 	const wchar_t* path = pathStr.c_str();
 
 	if (_pXmlFile)

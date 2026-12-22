@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NppQrCode",
+  "folder-name": "NppQrCode",
+  "display-name": "NppQrCode",
+  "version": "0.0.0.4",
+  "author": "Vladimir Korobenkov",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://github.com/rdipardo/nppQrCode",
+  "upstream": "https://github.com/rdipardo/nppQrCode",
+  "description": "The selection as a QR code: previewed, copied or saved as PNG, BMP, JPEG or SVG (needs libqrencode)"
+}

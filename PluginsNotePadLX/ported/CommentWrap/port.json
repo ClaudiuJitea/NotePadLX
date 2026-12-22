@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Comment Wrap",
+  "folder-name": "CommentWrap",
+  "display-name": "Comment Wrap",
+  "version": "1.0.0.7",
+  "author": "Derek Brown",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://sourceforge.net/projects/kered13-notepad-plugins/",
+  "upstream": "https://sourceforge.net/projects/kered13-notepad-plugins/",
+  "description": "Wraps comments at the vertical edge, by hand or as you type, and continues a comment on the next line when you press Enter (C-like languages, Rust, D, Python, Ruby, Perl, Lua, CSS, HTML)."
+}

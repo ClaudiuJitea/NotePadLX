@@ -1,0 +1,12 @@
+{
+  "upstream-name": "DoxyIt",
+  "folder-name": "DoxyIt",
+  "display-name": "DoxyIt",
+  "version": "0.4.4",
+  "author": "Justin Dailey",
+  "category": "Development",
+  "stability": "Good",
+  "homepage": "https://github.com/dail8859/DoxyIt",
+  "upstream": "https://github.com/dail8859/DoxyIt",
+  "description": "Doxygen comment blocks for functions and files (C, C++, Java, Python, PHP, JavaScript, C#, UDLs), typed after /** or from the menu, with Tab between the fields to fill."
+}

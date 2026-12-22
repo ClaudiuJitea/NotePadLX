@@ -84,6 +84,28 @@ private:
 	}
 
 private slots:
+	// A file with any bytes, opened in a single-byte code page and saved, stays the same
+	void singleByteCodepagesKeepEveryByte()
+	{
+		QByteArray all;
+		for (int i = 0; i < 256; ++i)
+			all.append(char(i));
+		for (int cp : { 1250, 1251, 1252, 1253, 1254, 1255, 1256, 1257, 1258, 28591, 28592, 28593, 28594, 28595, 28596, 28597,
+			28598, 28599, 28603, 28604, 28605, 437, 720, 737, 775, 850, 852, 855, 857, 858, 860, 861, 862, 863, 865, 866, 869,
+			874, 10007, 21866, 20866 })
+		{
+			std::string utf8, back;
+			QVERIFY(nplx::encoding::convert(cp, 65001, all.constData(), size_t(all.size()), utf8, nullptr));
+			QVERIFY(nplx::encoding::convert(65001, cp, utf8.data(), utf8.size(), back, nullptr));
+			QVERIFY2(QByteArray::fromStdString(back) == all,
+				qPrintable(QStringLiteral("%1: %2").arg(cp).arg(QString::fromLatin1(QByteArray::fromStdString(back).toHex()))));
+		}
+		// only undefined bytes: U+0085 is not the byte 0x85 of Windows-1252, which is an ellipsis
+		std::string out;
+		QVERIFY(nplx::encoding::convert(65001, 1252, "\xC2\x85\xC2\x81", 4, out, nullptr));
+		QCOMPARE(out, std::string("??\x81")); // one ? for each byte of the sequence
+	}
+
 	void initTestCase()
 	{
 		QVERIFY(_tmp.isValid());

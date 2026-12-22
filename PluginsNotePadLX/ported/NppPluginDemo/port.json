@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Notepad++ Plugin Demo",
+  "folder-name": "NppPluginDemo",
+  "display-name": "Notepad++ Plugin Demo",
+  "version": "4.5",
+  "author": "Don HO",
+  "category": "Development",
+  "stability": "Good",
+  "homepage": "https://github.com/npp-plugins/plugindemo",
+  "upstream": "https://github.com/npp-plugins/plugindemo",
+  "description": "The plugin demo: insert the path, file name, directory or date, close HTML/XML tags automatically, a dockable Go To Line panel, session and shortcut demos."
+}

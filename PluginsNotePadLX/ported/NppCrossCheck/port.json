@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NppCrossCheck",
+  "folder-name": "NppCrossCheck",
+  "display-name": "NppCrossCheck",
+  "version": "1.3",
+  "author": "Pablo Lopez",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://github.com/pablo-code14/NppCrossCheck",
+  "upstream": "https://github.com/pablo-code14/NppCrossCheck",
+  "description": "Compares two lists in the document (separated by a blank line): what both have, and what only the first or second has, with counts."
+}

@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Simplify Json",
+  "folder-name": "SimplifyJson",
+  "display-name": "Simplify JSON",
+  "version": "1.0.1",
+  "author": "Vipul Patil",
+  "category": "Formatting",
+  "stability": "Good",
+  "homepage": "https://github.com/analystvipul/SimplifyJson",
+  "upstream": "https://github.com/analystvipul/SimplifyJson",
+  "description": "Escape / unescape a JSON string (Ctrl+Alt+J / U), beautify (Ctrl+Alt+B) or minify (Ctrl+Alt+M) JSON, in the selection or the whole document."
+}

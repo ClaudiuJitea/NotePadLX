@@ -1,0 +1,12 @@
+{
+  "upstream-name": "SQL Column Highlighter",
+  "folder-name": "SQLColumnHighlighter",
+  "display-name": "SQL Column Highlighter",
+  "version": "1.0.4",
+  "author": "zhgao",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://github.com/zhgao/npp-sql-column-highlighter",
+  "upstream": "https://github.com/zhgao/npp-sql-column-highlighter",
+  "description": "In a SQL INSERT statement: click a column name to highlight its values, double-click a value to highlight its column."
+}

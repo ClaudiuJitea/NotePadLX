@@ -1,0 +1,12 @@
+{
+  "upstream-name": "MarkLens",
+  "folder-name": "MarkLens",
+  "display-name": "MarkLens",
+  "version": "0.1.2",
+  "author": "Maarten Grassmid",
+  "category": "Viewers",
+  "stability": "Good",
+  "homepage": "https://github.com/maarten-grassmid/marklens",
+  "upstream": "https://github.com/maarten-grassmid/marklens",
+  "description": "Markdown preview with a filterable table of contents, two-way scroll sync, find in preview, edit/show in source, show in preview, task lists, HTML/PDF export and printing"
+}

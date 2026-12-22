@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NppVim",
+  "folder-name": "NppVim",
+  "display-name": "NppVim",
+  "version": "1.15.0",
+  "author": "h-jangra",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://github.com/h-jangra/NppVim",
+  "upstream": "https://github.com/h-jangra/NppVim",
+  "description": "Vim modes: Normal, Insert, Visual, Ex commands, motions, text objects, registers, marks, macros, nppvim.rc"
+}

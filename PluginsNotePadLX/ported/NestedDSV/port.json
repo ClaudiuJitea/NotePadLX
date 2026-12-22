@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NestedDSV Data Visualizer",
+  "folder-name": "NestedDSV",
+  "display-name": "NestedDSV Data Visualizer",
+  "version": "1.1.0.1",
+  "author": "Shridhar Kumar",
+  "category": "Formatting",
+  "stability": "Good",
+  "homepage": "https://github.com/shriprem/NestedDSV",
+  "upstream": "https://github.com/shriprem/NestedDSV",
+  "description": "Nested (hierarchical) delimiter-separated data shown with a colour per field, the field under the caret, jump, hop, copy and paste fields, foldable record blocks"
+}

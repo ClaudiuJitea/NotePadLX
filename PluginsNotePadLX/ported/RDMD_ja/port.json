@@ -1,0 +1,12 @@
+{
+  "upstream-name": "RDMD for Notepad++ (Japanese)",
+  "folder-name": "RDMD_ja",
+  "display-name": "RDMD for Notepad++ (Japanese)",
+  "version": "0.1.0.2",
+  "author": "dokutoku",
+  "category": "Development",
+  "stability": "Good",
+  "homepage": "https://gitlab.com/dokutoku/rdmd-for-npp",
+  "upstream": "https://gitlab.com/dokutoku/rdmd-for-npp",
+  "description": "D言語 (dmd, rdmd, ldc2, dub) や他のスクリプトをコンソールで実行 (Japanese menu)"
+}

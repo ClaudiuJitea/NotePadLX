@@ -1,0 +1,12 @@
+{
+  "upstream-name": "AndroidLogger",
+  "folder-name": "AndroidLogger",
+  "display-name": "AndroidLogger",
+  "version": "1.4.4.0",
+  "author": "simbaba",
+  "category": "Development",
+  "stability": "Good",
+  "homepage": "https://sourceforge.net/projects/androidlogger",
+  "upstream": "https://sourceforge.net/projects/androidlogger",
+  "description": "Android logcat lexer and toolkit: App and Radio logs streamed into the document, adb shell commands, screen capture, a device file browser and MonkeyRunner scripts (uses the adb program)."
+}

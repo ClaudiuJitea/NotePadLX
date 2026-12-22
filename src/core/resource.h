@@ -477,6 +477,34 @@
 //                                     D     .
 #define ID_PLUGINS_CMD_DYNAMIC_LIMIT       24999
 
+// NPLX: the plugin commands after the first 999 (upstream has only ID_PLUGINS_CMD..ID_PLUGINS_CMD_LIMIT, and the
+// commands past it do nothing): a second block, after the dynamic one
+#define ID_PLUGINS_CMD_EXTRA               25000
+#define ID_PLUGINS_CMD_EXTRA_LIMIT         29999
+
+#ifdef __cplusplus
+#include <cstddef>
+// the command ID of the plugin command of this index (PluginsManager::_pluginsCommands), or -1 past both blocks
+inline int pluginCommandId(size_t index)
+{
+	constexpr size_t first = ID_PLUGINS_CMD_LIMIT - ID_PLUGINS_CMD; // upstream's block, its last ID not used
+	if (index < first)
+		return ID_PLUGINS_CMD + static_cast<int>(index);
+	if (index - first <= static_cast<size_t>(ID_PLUGINS_CMD_EXTRA_LIMIT - ID_PLUGINS_CMD_EXTRA))
+		return ID_PLUGINS_CMD_EXTRA + static_cast<int>(index - first);
+	return -1;
+}
+// the index of a plugin command ID, or -1
+inline int pluginCommandIndex(int id)
+{
+	if (id >= ID_PLUGINS_CMD && id < ID_PLUGINS_CMD_LIMIT)
+		return id - ID_PLUGINS_CMD;
+	if (id >= ID_PLUGINS_CMD_EXTRA && id <= ID_PLUGINS_CMD_EXTRA_LIMIT)
+		return (ID_PLUGINS_CMD_LIMIT - ID_PLUGINS_CMD) + (id - ID_PLUGINS_CMD_EXTRA);
+	return -1;
+}
+#endif
+
 
 #define MARKER_PLUGINS          1
 #define MARKER_PLUGINS_LIMIT   15

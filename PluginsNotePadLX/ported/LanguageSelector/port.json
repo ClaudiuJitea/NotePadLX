@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Language Selector",
+  "folder-name": "LanguageSelector",
+  "display-name": "Language Selector",
+  "version": "1.2",
+  "author": "Abdellah Hassaine",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://github.com/hassaine-abdellah/npp-language-selector",
+  "upstream": "https://github.com/hassaine-abdellah/npp-language-selector",
+  "description": "Shows a language picker for each new tab, with your favourite languages pinned on top."
+}

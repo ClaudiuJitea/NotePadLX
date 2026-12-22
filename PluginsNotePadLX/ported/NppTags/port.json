@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NppTags",
+  "folder-name": "NppTags",
+  "display-name": "NppTags",
+  "version": "0.9.1",
+  "author": "Frank Fesevur",
+  "category": "Navigation",
+  "stability": "Good",
+  "homepage": "https://www.fesevur.com/npptags",
+  "upstream": "https://www.fesevur.com/npptags",
+  "description": "Universal Ctags: a tags database per project, a docked tree of the tags, Jump to Tag and Jump Back"
+}

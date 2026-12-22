@@ -1,0 +1,12 @@
+{
+  "upstream-name": "SecurePad",
+  "folder-name": "SecurePad",
+  "display-name": "SecurePad",
+  "version": "2.4",
+  "author": "Dominic Tobias",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://github.com/DominicTobias/SecurePad",
+  "upstream": "https://github.com/DominicTobias/SecurePad",
+  "description": "Encrypts and decrypts the document or the selection with a key (Blowfish), in the same format as on Windows."
+}

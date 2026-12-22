@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Datamodder SQL Formatter",
+  "folder-name": "SqlFormatter",
+  "display-name": "Datamodder SQL Formatter",
+  "version": "1.3.2.18",
+  "author": "Datamodder",
+  "category": "Development",
+  "stability": "Good",
+  "homepage": "https://datamodder.com/utils/sql-formatter",
+  "upstream": "https://datamodder.com/utils/sql-formatter",
+  "description": "Format, minify and convert SQL between dialects (ANSI, Snowflake, PostgreSQL, MS SQL, MySQL, SQLite, Databricks), paste lists, number/quote/boolean/comment conversions"
+}

@@ -1,0 +1,5 @@
+nplx_add_port(NppNetNote NppNetNote.cpp upstream/DocView.cpp upstream/Packet.cpp upstream/MD5.cpp)
+target_include_directories(NppNetNote PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/upstream)
+find_package(Qt6 REQUIRED COMPONENTS Network)
+target_link_libraries(NppNetNote PRIVATE Qt6::Network)
+set_source_files_properties(upstream/DocView.cpp upstream/Packet.cpp upstream/MD5.cpp PROPERTIES COMPILE_OPTIONS "-w")

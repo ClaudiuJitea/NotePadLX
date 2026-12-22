@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Compose",
+  "folder-name": "Compose",
+  "display-name": "Compose",
+  "version": "1.1.1",
+  "author": "Randall Joseph Fellmy",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://github.com/Coises/Compose-for-NotepadPlusPlus",
+  "upstream": "https://github.com/Coises/Compose-for-NotepadPlusPlus",
+  "description": "A compose key for typing characters that are not on the keyboard: explicit sequences, combining marks, HTML entities and code points, with user definitions"
+}

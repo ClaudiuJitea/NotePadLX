@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Code::Stats",
+  "folder-name": "CodeStats",
+  "display-name": "Code::Stats",
+  "version": "1.1.1",
+  "author": "p0358",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://github.com/p0358/notepadpp-CodeStats",
+  "upstream": "https://github.com/p0358/notepadpp-CodeStats",
+  "description": "Code::Stats XP tracking: sends your typing XP per language to codestats.net"
+}

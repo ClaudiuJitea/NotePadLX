@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Dual Scrollbars",
+  "folder-name": "DualScrollbars",
+  "display-name": "Dual Scrollbars",
+  "version": "1.1.0",
+  "author": "SaiyajinK",
+  "category": "Interface",
+  "stability": "Good",
+  "homepage": "https://github.com/SaiyajinK/Dual-Scrollbars-for-Notepad-Plus-Plus",
+  "upstream": "https://github.com/SaiyajinK/Dual-Scrollbars-for-Notepad-Plus-Plus",
+  "description": "A second vertical scrollbar on the left of each view, and the margins (line numbers, bookmarks, fold marks, change history) mirrored on the right beside the native scrollbar."
+}

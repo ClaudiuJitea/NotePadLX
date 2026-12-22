@@ -360,6 +360,7 @@ public:
 
 	void init(ParentMessenger sendToParent) { _sendToParent = std::move(sendToParent); }
 	void doDialog(bool isRTL = false);
+	void prepare(bool isRTL = false); // NPLX: doDialog without showing it (NPPM_NPLX_GETPREFERENCEDLG)
 
 	bool renameDialogTitle(const wchar_t* internalName, const wchar_t* newName);
 	int getListSelectedIndex() const;

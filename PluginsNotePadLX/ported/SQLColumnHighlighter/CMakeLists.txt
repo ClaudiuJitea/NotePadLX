@@ -1,0 +1,2 @@
+nplx_add_port(SQLColumnHighlighter SQLColumnHighlighter.cpp upstream/Highlighter.cpp upstream/Highlighter.h upstream/SqlHlWin32.h)
+target_include_directories(SQLColumnHighlighter PRIVATE upstream)

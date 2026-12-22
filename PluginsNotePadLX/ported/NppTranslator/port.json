@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NppTranslator",
+  "folder-name": "NppTranslator",
+  "display-name": "NppTranslator",
+  "version": "1.0.0.0",
+  "author": "AndyD Andrea",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://github.com/AndyDL24/PluginTranslateNPP",
+  "upstream": "https://github.com/AndyDL24/PluginTranslateNPP",
+  "description": "Translate the selection (several selections at once) or the current line with Google Free or DeepL, with a preview editor and translation into a CSV column."
+}

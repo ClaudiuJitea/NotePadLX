@@ -1,0 +1,12 @@
+{
+  "upstream-name": "DSpellCheck",
+  "folder-name": "DSpellCheck",
+  "display-name": "DSpellCheck",
+  "version": "1.5.0",
+  "author": "Sergey Semushin",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://github.com/Predelnik/DSpellCheck",
+  "upstream": "https://github.com/Predelnik/DSpellCheck",
+  "description": "Spell checking with Hunspell (or Aspell): misspellings underlined, suggestions in the context menu or a button under the word, find next/previous misspelling, multiple languages, user dictionary, check only comments and strings, dictionary download"
+}

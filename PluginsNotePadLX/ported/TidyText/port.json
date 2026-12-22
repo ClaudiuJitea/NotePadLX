@@ -1,0 +1,12 @@
+{
+  "upstream-name": "TidyText",
+  "folder-name": "TidyText",
+  "display-name": "TidyText",
+  "version": "1.2.0",
+  "author": "gonzalu",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://github.com/gonzalu/TidyText",
+  "upstream": "https://github.com/gonzalu/TidyText",
+  "description": "Highlights and replaces non-printing and smart-typography characters (NBSP, zero-width spaces, curly quotes, dashes, mis-encoded text); sends the selection to an AI chat in the browser."
+}

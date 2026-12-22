@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NppEventExec",
+  "folder-name": "NppEventExec",
+  "display-name": "NppEventExec",
+  "version": "0.9.0",
+  "author": "Mihail Ivanchev",
+  "category": "Development",
+  "stability": "Good",
+  "homepage": "https://github.com/MIvanchev/NppEventExec",
+  "upstream": "https://github.com/MIvanchev/NppEventExec",
+  "description": "Runs NppExec scripts or commands on Notepad++ events (save, open, close...), for the files whose path matches a regular expression, in the background or blocking the editor"
+}

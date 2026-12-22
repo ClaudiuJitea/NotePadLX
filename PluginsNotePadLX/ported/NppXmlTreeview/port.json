@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Npp Xml Treeview",
+  "folder-name": "NppXmlTreeview",
+  "display-name": "Npp Xml Treeview",
+  "version": "2.0.0",
+  "author": "João Rosa",
+  "category": "Viewers",
+  "stability": "Good",
+  "homepage": "https://github.com/joaoasrosa/nppxmltreeview/",
+  "upstream": "https://github.com/joaoasrosa/nppxmltreeview/",
+  "description": "XML document as a tree in a docked panel, synchronized with the caret"
+}

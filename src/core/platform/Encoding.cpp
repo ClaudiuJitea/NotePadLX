@@ -158,6 +158,60 @@ namespace
 	};
 
 	thread_local IconvCache iconvCache;
+
+	bool isSingleByteCodepage(int codepage)
+	{
+		switch (codepage)
+		{
+			case 0: case 1: // the locale's
+			case 932: case 936: case 949: case 950: case 51932: case 51949: case 50220: case 54936:
+				return false;
+			default:
+			{
+				const char* cs = charsetFromCodepage(codepage);
+				return cs && !isUnicodeCharset(cs);
+			}
+		}
+	}
+
+	// A byte that a single-byte code page leaves undefined (0x81 in Windows-1252) must survive opening and saving a
+	// file. As on Windows, it becomes the C1 control character of the same value; from 0xA0 on, a private use character.
+	char32_t undefinedByteToChar(unsigned char c)
+	{
+		return c < 0xA0 ? c : 0xF700u + c;
+	}
+
+	// The reverse, for the UTF-8 character at src: its byte (and its length in seqLen), or -1
+	int charToUndefinedByte(const char* src, size_t len, size_t& seqLen)
+	{
+		const auto at = [src](size_t i) { return static_cast<unsigned char>(src[i]); };
+		if (len >= 2 && at(0) == 0xC2 && at(1) >= 0x80 && at(1) < 0xA0)
+		{
+			seqLen = 2;
+			return at(1);
+		}
+		if (len >= 3 && at(0) == 0xEF && (at(1) == 0x9E || at(1) == 0x9F) && (at(2) & 0xC0) == 0x80)
+		{
+			seqLen = 3;
+			const int c = ((at(1) & 0x03) << 6) | (at(2) & 0x3F);
+			return c >= 0xA0 ? c : -1;
+		}
+		return -1;
+	}
+
+	bool isUndefinedByte(const char* cs, unsigned char c)
+	{
+		iconv_t cd = iconvCache.get(cs, "UTF-8");
+		if (cd == reinterpret_cast<iconv_t>(-1))
+			return false;
+		char in = static_cast<char>(c);
+		char* pin = &in;
+		size_t inLeft = 1;
+		char buf[16];
+		char* pout = buf;
+		size_t outLeft = sizeof(buf);
+		return ::iconv(cd, &pin, &inLeft, &pout, &outLeft) == static_cast<size_t>(-1) && errno == EILSEQ;
+	}
 }
 
 const char* charsetFromCodepage(int codepage)
@@ -258,6 +312,8 @@ bool convert(int fromCodepage, int toCodepage, const char* src, size_t len, std:
 		replacement = "?";
 
 	const size_t unitSize = codeUnitSize(fromCs);
+	const bool bytesToUnicode = isUnicodeCharset(toCs) && isSingleByteCodepage(fromCodepage);
+	const bool utf8ToBytes = fromCodepage == 65001 && isSingleByteCodepage(toCodepage);
 	out.resize(len * 4 + 16);
 	char* inPtr = const_cast<char*>(src);
 	size_t inLeft = len;
@@ -284,11 +340,42 @@ bool convert(int fromCodepage, int toCodepage, const char* src, size_t len, std:
 		}
 		else // EILSEQ, or EINVAL without bytesNotProcessed: replace one code unit and continue
 		{
-			const size_t skip = std::min(unitSize, inLeft);
-			if (out.size() - outPos < replacement.size())
+			size_t skip = std::min(unitSize, inLeft);
+			std::string insert = replacement;
+			if (bytesToUnicode)
+			{
+				if (out.size() - outPos < 32)
+					out.resize(out.size() * 2);
+				// CP1255 and CP1258 hold a character back for combining: write it first
+				outPtr = out.data() + outPos;
+				outLeft = out.size() - outPos;
+				::iconv(cd, nullptr, nullptr, &outPtr, &outLeft);
+				outPos = out.size() - outLeft;
+
+				const unsigned char c = static_cast<unsigned char>(*inPtr);
+				if (c >= 0x80)
+				{
+					std::string utf8;
+					appendUtf8(utf8, static_cast<char16_t>(undefinedByteToChar(c)));
+					std::string converted;
+					if (convert(65001, toCodepage, utf8.data(), utf8.size(), converted, nullptr))
+						insert = converted;
+				}
+			}
+			else if (utf8ToBytes)
+			{
+				size_t seqLen = 0;
+				const int c = charToUndefinedByte(inPtr, inLeft, seqLen);
+				if (c >= 0 && isUndefinedByte(toCs, static_cast<unsigned char>(c)))
+				{
+					insert.assign(1, static_cast<char>(c));
+					skip = seqLen;
+				}
+			}
+			if (out.size() - outPos < insert.size())
 				out.resize(out.size() * 2);
-			::memcpy(out.data() + outPos, replacement.data(), replacement.size());
-			outPos += replacement.size();
+			::memcpy(out.data() + outPos, insert.data(), insert.size());
+			outPos += insert.size();
 			inPtr += skip;
 			inLeft -= skip;
 		}

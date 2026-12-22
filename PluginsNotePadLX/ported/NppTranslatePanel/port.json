@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NppTranslatePanel",
+  "folder-name": "NppTranslatePanel",
+  "display-name": "NppTranslatePanel",
+  "version": "0.3.5",
+  "author": "Jerryk133",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://github.com/Jerryk133/NppTranslatePanel",
+  "upstream": "https://github.com/Jerryk133/NppTranslatePanel",
+  "description": "Translates the selection or the active document in a synchronized dockable panel, with DeepL (your API key) or MyMemory."
+}

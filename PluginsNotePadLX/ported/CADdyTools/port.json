@@ -1,0 +1,12 @@
+{
+  "upstream-name": "CADdyTools",
+  "folder-name": "CADdyTools",
+  "display-name": "CADdyTools",
+  "version": "1.1.3.7",
+  "author": "Mario Rosenbohm",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://github.com/MarioRosi/CADdyTools",
+  "upstream": "https://github.com/MarioRosi/CADdyTools",
+  "description": "Formats and edits CADdy coordinate and measurement text files: format to CADdy/Excel/CAPLAN, sort, change codes and heights, rotate, translate, Helmert transformation, polar values and coordinate comparison"
+}

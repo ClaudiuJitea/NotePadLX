@@ -1,0 +1,6 @@
+file(GLOB FIXPARSER_CORE CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/upstream/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/upstream/*.h ${CMAKE_CURRENT_SOURCE_DIR}/upstream/*.hpp)
+nplx_add_port(FixParser FixParser.cpp ${FIXPARSER_CORE})
+target_include_directories(FixParser PRIVATE upstream)
+target_link_libraries(FixParser PRIVATE ${CMAKE_DL_LIBS})
+file(GLOB FIXPARSER_DICTS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/dictionaries/*)
+nplx_port_files(FixParser ${FIXPARSER_DICTS})

@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Npp Highlighter",
+  "folder-name": "NppHighlighter",
+  "display-name": "Npp Highlighter",
+  "version": "1.0.0.1",
+  "author": "Michael Zhang",
+  "category": "Appearance",
+  "stability": "Good",
+  "homepage": "https://github.com/michaelxzhang/Npp-Highlighter",
+  "upstream": "https://github.com/michaelxzhang/Npp-Highlighter",
+  "description": "Indicators beside the scrollbar for changed lines, highlighted words and the caret line"
+}

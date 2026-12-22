@@ -1,0 +1,12 @@
+{
+  "upstream-name": "xsvViewer++",
+  "folder-name": "xsvViewer",
+  "display-name": "xsvViewer++",
+  "version": "1.0.1",
+  "author": "Markus Galhuber",
+  "category": "Viewers",
+  "stability": "Good",
+  "homepage": "https://github.com/mgalhu/xsvViewer",
+  "upstream": "https://github.com/mgalhu/xsvViewer",
+  "description": "Shows CSV, TSV and other delimited files as a sortable, filterable table over the text or in a panel"
+}

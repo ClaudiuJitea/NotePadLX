@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NppExec",
+  "folder-name": "NppExec",
+  "display-name": "NppExec",
+  "version": "0.8.12.1",
+  "author": "Vitaliy Dovgan",
+  "category": "Development",
+  "stability": "Good",
+  "homepage": "https://github.com/d0vgan/nppexec",
+  "upstream": "https://github.com/d0vgan/nppexec",
+  "description": "A console in a dock that runs programs and NppExec scripts: variables, conditions, editor and Scintilla messages, output filters and highlighting, saved scripts in the menu"
+}

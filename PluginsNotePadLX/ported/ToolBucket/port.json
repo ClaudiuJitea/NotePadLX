@@ -1,0 +1,12 @@
+{
+  "upstream-name": "ToolBucket",
+  "folder-name": "ToolBucket",
+  "display-name": "ToolBucket",
+  "version": "1.10",
+  "author": "Paul Heasley",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://phdesign.com.au/npptoolbucket/",
+  "upstream": "https://phdesign.com.au/npptoolbucket/",
+  "description": "Indentation settings, multiline find and replace, GUIDs, Lorem Ipsum, MD5/SHA1 hashes and Base 64 (a C++/Qt rewrite of the C# plugin)"
+}

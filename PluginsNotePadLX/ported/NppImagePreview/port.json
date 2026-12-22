@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NppImagePreview",
+  "folder-name": "NppImagePreview",
+  "display-name": "Image Preview",
+  "version": "1.0.0",
+  "author": "Mashkawat Ahsan",
+  "category": "Viewers",
+  "stability": "Good",
+  "homepage": "https://github.com/bdgeek/NppImagePreview",
+  "upstream": "https://github.com/bdgeek/NppImagePreview",
+  "description": "Image paths in HTML, CSS, JavaScript, PHP and Markdown: a thumbnail popup with size and dimensions on hover or at the cursor, and a docked panel that shows the image of the caret's line."
+}

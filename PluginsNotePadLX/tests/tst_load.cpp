@@ -4,31 +4,73 @@
 
 #include <QApplication>
 #include <QDir>
+#include <QMessageBox>
+#include <QTemporaryDir>
+#include <QTimer>
 
 #include <cstdio>
 #include <cstring>
+#include <cwchar>
+#include <string>
 
 #include "PluginInterface.h"
 
-static LRESULT fakeSend(NppHandle, UINT, WPARAM, LPARAM) { return 0; }
+static QByteArray g_configDir; // a temporary folder: some ports write their default files in setInfo
+
+static LRESULT fakeSend(NppHandle, UINT msg, WPARAM w, LPARAM l)
+{
+	if (msg == NPPM_GETNPPVERSION)
+		return MAKELONG(90, 8); // 8.90
+	if (msg == NPPM_GETPLUGINSCONFIGDIR)
+	{
+		const std::wstring dir = QString::fromUtf8(g_configDir).toStdWString();
+		if (l && w > dir.size())
+			std::wcscpy(reinterpret_cast<wchar_t*>(l), dir.c_str());
+		return static_cast<LRESULT>(dir.size());
+	}
+	if (msg != NPPM_GETPLUGINSCONFIGDIR_UTF8)
+		return 0;
+	if (l && w > static_cast<WPARAM>(g_configDir.size()))
+		std::strcpy(reinterpret_cast<char*>(l), g_configDir.constData());
+	return g_configDir.size();
+}
 
 int main(int argc, char** argv)
 {
+	qputenv("QT_QPA_PLATFORM", "offscreen"); // never a window on the desktop of who runs the test
 	QApplication app(argc, argv); // ports may create Qt objects in setInfo
 	if (argc < 2)
 	{
 		std::fprintf(stderr, "usage: tst_load <plugins dir>\n");
 		return 2;
 	}
+	QWidget window; // the main window of the plugins
+	QTemporaryDir config;
+	if (!config.isValid())
+		return 2;
+	g_configDir = config.path().toUtf8();
 	const QDir root(QString::fromLocal8Bit(argv[1]));
 	int failures = 0;
 	int count = 0;
+	QString current;
+	QTimer dialogs; // a plugin that opens a dialog while it loads would wait for ever
+	QObject::connect(&dialogs, &QTimer::timeout, [&] {
+		if (QWidget* w = QApplication::activeModalWidget())
+		{
+			auto* box = qobject_cast<QMessageBox*>(w);
+			std::fprintf(stderr, "FAIL %s: a dialog while loading: %s\n", qPrintable(current), qPrintable(box ? box->text() : w->windowTitle()));
+			++failures;
+			w->close();
+		}
+	});
+	dialogs.start(50);
 	for (const QString& name : root.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name))
 	{
 		const QString so = root.filePath(name + QLatin1Char('/') + name + QStringLiteral(".so"));
 		if (!QFile::exists(so))
 			continue;
 		++count;
+		current = name;
 		auto fail = [&](const char* what) {
 			std::fprintf(stderr, "FAIL %s: %s\n", qPrintable(name), what);
 			++failures;
@@ -54,6 +96,7 @@ int main(int argc, char** argv)
 		if (abi() != NPLX_PLUGIN_ABI_VERSION)
 			fail("wrong ABI version");
 		NppData data;
+		data._nppHandle = static_cast<NppHandle>(&window);
 		data._nppSend = fakeSend;
 		data._sciSend = fakeSend;
 		setInfo(data);

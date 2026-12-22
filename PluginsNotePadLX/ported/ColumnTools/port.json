@@ -1,0 +1,12 @@
+{
+  "upstream-name": "ColumnTools",
+  "folder-name": "ColumnTools",
+  "display-name": "Column Tools",
+  "version": "1.4.5.1",
+  "author": "Vin's World",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://github.com/vinsworldcom/nppColumnTools",
+  "upstream": "https://github.com/vinsworldcom/nppColumnTools",
+  "description": "Current column highlight (the edge line follows the caret) and a column ruler above the editor; click the ruler to set the edge line. Backspace unindents and look-forward indent guides options."
+}

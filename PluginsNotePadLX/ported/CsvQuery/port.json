@@ -1,0 +1,12 @@
+{
+  "upstream-name": "CsvQuery",
+  "folder-name": "CsvQuery",
+  "display-name": "CSV Query",
+  "version": "1.2.1",
+  "author": "jokedst",
+  "category": "Formatting",
+  "stability": "Good",
+  "homepage": "https://github.com/jokedst/CsvQuery",
+  "upstream": "https://github.com/jokedst/CsvQuery",
+  "description": "SQL queries on CSV files: the data in an SQLite database, the results in a grid."
+}

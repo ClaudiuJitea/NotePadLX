@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Notepad++ bplist plugin",
+  "folder-name": "NppBplistPlugin",
+  "display-name": "Notepad++ bplist plugin",
+  "version": "3.0.0.0",
+  "author": "Sergiy Azarovsky",
+  "category": "Viewers",
+  "stability": "Good",
+  "homepage": "https://github.com/azerg/NppBplistPlugin",
+  "upstream": "https://github.com/azerg/NppBplistPlugin",
+  "description": "Opens binary plist files as XML to read and edit, and saves them back as binary plist. Needs libplist (installed with most desktops; the package is libplist-2.0-4, libplist3 or libplist)."
+}

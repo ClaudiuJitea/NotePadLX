@@ -1,0 +1,12 @@
+{
+  "upstream-name": "ExtSettings",
+  "folder-name": "ExtSettings",
+  "display-name": "ExtSettings",
+  "version": "1.3.1",
+  "author": "Andreas Heim",
+  "category": "Appearance",
+  "stability": "Good",
+  "homepage": "https://sourceforge.net/projects/extsettings",
+  "upstream": "https://sourceforge.net/projects/extsettings",
+  "description": "Scintilla settings the preferences don't offer: line spacing, wrap markers, smart highlighting style, selection, virtual space, paste, folding text"
+}

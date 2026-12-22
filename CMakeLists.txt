@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(NotePadLX
-    VERSION 1.5
+    VERSION 1.6
     DESCRIPTION "Linux port of Notepad++"
     HOMEPAGE_URL "https://github.com/ClaudiuJitea/NotePadLX"
     LANGUAGES C CXX)
@@ -49,7 +49,8 @@ set(CPACK_DEBIAN_PACKAGE_PRIORITY "optional")
 set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE "amd64")
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
 # not a link dependency: the toolbar and dialog icons are SVG (Qt image format plugin)
-set(CPACK_DEBIAN_PACKAGE_DEPENDS "qt6-svg-plugins")
+# (and the Qt modules only plugins use: XML, SQL with SQLite)
+set(CPACK_DEBIAN_PACKAGE_DEPENDS "qt6-svg-plugins, libqt6xml6, libqt6sql6, libqt6sql6-sqlite")
 set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "qt6-wayland")
 # the extended description (CPack puts CPACK_PACKAGE_DESCRIPTION_SUMMARY on the first line and indents the rest)
 set(CPACK_DEBIAN_PACKAGE_DESCRIPTION "NotePadLX brings Notepad++ to Linux as a native Qt 6 application: Scintilla and

@@ -1,0 +1,12 @@
+{
+  "upstream-name": "AutoEolFormat",
+  "folder-name": "AutoEolFormat",
+  "display-name": "AutoEolFormat",
+  "version": "1.0.4",
+  "author": "Andreas Heim",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://sourceforge.net/projects/autoeolformat",
+  "upstream": "https://sourceforge.net/projects/autoeolformat",
+  "description": "Converts the EOL format of the documents of a file class, by filename extension"
+}

@@ -1,0 +1,149 @@
+#include "RcParser.h"
+#include "OptionRegistry.h"
+#include "ConfigManager.h"
+#include "Utils.h"
+#include "Keymap.h"
+#include <fstream>
+#include <sstream>
+#include <algorithm>
+
+RcParser& RcParser::getInstance() {
+    static RcParser instance;
+    return instance;
+}
+
+bool RcParser::isComment(const std::string& line) {
+    if (line.empty()) return true;
+    return line[0] == '"' || line[0] == '#';
+}
+
+bool RcParser::parseFile(const std::string& path, HWND hwndEdit) {
+    std::ifstream file(path);
+    if (!file.is_open()) return false;
+
+    std::string line;
+    while (std::getline(file, line)) {
+        executeLine(line, hwndEdit);
+    }
+    return true;
+}
+
+#include "CommandMode.h"
+extern CommandMode* g_commandMode;
+
+bool RcParser::executeLine(const std::string& line, HWND hwndEdit) {
+    std::string s = Utils::trim(line);
+    if (isComment(s)) return true;
+
+    std::stringstream ss(s);
+    std::string cmd;
+    ss >> cmd;
+
+    std::string args;
+    std::getline(ss, args);
+    args = Utils::trim(args);
+
+    if (cmd == "set") {
+        handleSet(args);
+    } else if (cmd == "map" || cmd == "nmap" || cmd == "imap" || cmd == "vmap" || cmd == "cmap" ||
+               cmd == "noremap" || cmd == "nnoremap" || cmd == "inoremap" || cmd == "vnoremap" || cmd == "cnoremap") {
+        handleMapping(cmd, args);
+    } else if (cmd == "unmap" || cmd == "nunmap" || cmd == "iunmap" || cmd == "vunmap" || cmd == "cunmap") {
+        handleUnmapping(cmd, args);
+    } else if (cmd == "source" || cmd == "so") {
+        handleSource(args, hwndEdit);
+    } else if (cmd == "command" || cmd == "com") {
+        handleCommandDefinition(args);
+    } else {
+        // Try as a colon command
+        if (g_commandMode) {
+            std::string c = s;
+            if (!c.empty() && c[0] == ':') c = c.substr(1);
+            g_commandMode->handleColonCommand(hwndEdit, c);
+            return true;
+        }
+        return false;
+    }
+
+    return true;
+}
+
+#include "CommandMode.h"
+
+void RcParser::handleCommandDefinition(const std::string& args) {
+    std::stringstream ss(args);
+    std::string alias, target;
+    ss >> alias;
+    std::getline(ss, target);
+    target = Utils::trim(target);
+
+    if (!alias.empty() && !target.empty()) {
+        CommandMode::addUserCommand(alias, target);
+    }
+}
+
+void RcParser::handleSet(const std::string& args) {
+    OptionRegistry::getInstance().setOptionFromString(args);
+}
+
+void RcParser::handleMapping(const std::string& cmd, const std::string& args) {
+    bool recursive = (cmd.find("nore") == std::string::npos);
+    
+    std::stringstream ss(args);
+    std::string from, to;
+    ss >> from;
+    std::getline(ss, to);
+    to = Utils::trim(to);
+
+    if (from.empty() || to.empty()) return;
+
+    std::string transFrom = Utils::translateKeyNotation(from);
+    std::string transTo = Utils::translateKeyNotation(to);
+
+    MappingMode mode = MappingMode::All;
+    if (cmd[0] == 'n') mode = MappingMode::Normal;
+    else if (cmd[0] == 'i') mode = MappingMode::Insert;
+    else if (cmd[0] == 'v') mode = MappingMode::Visual;
+    else if (cmd[0] == 'c') mode = MappingMode::Command;
+
+    if (mode == MappingMode::All) {
+        if (g_normalKeymap) g_normalKeymap->addMapping(transFrom, transTo, recursive, mode);
+        if (g_visualKeymap) g_visualKeymap->addMapping(transFrom, transTo, recursive, mode);
+        if (g_insertKeymap) g_insertKeymap->addMapping(transFrom, transTo, recursive, mode);
+        if (g_commandKeymap) g_commandKeymap->addMapping(transFrom, transTo, recursive, mode);
+    } else if (mode == MappingMode::Normal) {
+        if (g_normalKeymap) g_normalKeymap->addMapping(transFrom, transTo, recursive, mode);
+    } else if (mode == MappingMode::Insert) {
+        if (g_insertKeymap) g_insertKeymap->addMapping(transFrom, transTo, recursive, mode);
+    } else if (mode == MappingMode::Visual) {
+        if (g_visualKeymap) g_visualKeymap->addMapping(transFrom, transTo, recursive, mode);
+    } else if (mode == MappingMode::Command) {
+        if (g_commandKeymap) g_commandKeymap->addMapping(transFrom, transTo, recursive, mode);
+    }
+}
+
+void RcParser::handleUnmapping(const std::string& cmd, const std::string& args) {
+    std::string from = Utils::trim(args);
+    if (from.empty()) return;
+
+    std::string transFrom = Utils::translateKeyNotation(from);
+
+    if (cmd == "unmap") {
+        if (g_normalKeymap) g_normalKeymap->removeMapping(transFrom);
+        if (g_visualKeymap) g_visualKeymap->removeMapping(transFrom);
+        if (g_insertKeymap) g_insertKeymap->removeMapping(transFrom);
+        if (g_commandKeymap) g_commandKeymap->removeMapping(transFrom);
+    } else if (cmd == "nunmap") {
+        if (g_normalKeymap) g_normalKeymap->removeMapping(transFrom);
+    } else if (cmd == "iunmap") {
+        if (g_insertKeymap) g_insertKeymap->removeMapping(transFrom);
+    } else if (cmd == "vunmap") {
+        if (g_visualKeymap) g_visualKeymap->removeMapping(transFrom);
+    } else if (cmd == "cunmap") {
+        if (g_commandKeymap) g_commandKeymap->removeMapping(transFrom);
+    }
+}
+
+void RcParser::handleSource(const std::string& path, HWND hwndEdit) {
+    parseFile(path, hwndEdit);
+}

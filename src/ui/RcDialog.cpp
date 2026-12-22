@@ -278,7 +278,10 @@ void RcDialog::buildFrom(const RcDialogDef& def)
 		if (c._style & RcDisabled)
 			w->setEnabled(false);
 		if (id != -1) // IDC_STATIC
+		{
 			_ctrls[id] = w;
+			w->setProperty("rcId", id); // NPLX: for plugins (NppMenuSearch finds the Preferences controls by it)
+		}
 	}
 
 	polishGeometry(controls, groups);

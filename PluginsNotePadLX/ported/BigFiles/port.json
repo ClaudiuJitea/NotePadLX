@@ -1,0 +1,12 @@
+{
+  "upstream-name": "BigFiles - Open Very Large Files",
+  "folder-name": "BigFiles",
+  "display-name": "BigFiles",
+  "version": "0.1.3",
+  "author": "Claudio Olmi",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://github.com/superolmo/BigFiles",
+  "upstream": "https://github.com/superolmo/BigFiles",
+  "description": "Opens very large files one 100 kB page at a time in a new document; Alt+Left/Right change page, Alt+Up/Down go to the first and last page."
+}

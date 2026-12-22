@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Npp Converter",
+  "folder-name": "NppConverter",
+  "display-name": "Converter",
+  "version": "4.7",
+  "author": "Don HO",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://github.com/npp-plugins/converter/",
+  "upstream": "https://github.com/npp-plugins/converter/",
+  "description": "Converts the selection between ASCII and hexadecimal; a conversion panel shows a value as ASCII, decimal, hex, octal and binary."
+}

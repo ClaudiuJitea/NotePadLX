@@ -1,0 +1,12 @@
+{
+  "upstream-name": "ComparePlus",
+  "folder-name": "ComparePlus",
+  "display-name": "ComparePlus",
+  "version": "3.0.0",
+  "author": "Pavel Nedev",
+  "category": "Development",
+  "stability": "Good",
+  "homepage": "https://github.com/pnedev/comparePlus",
+  "upstream": "https://github.com/pnedev/comparePlus",
+  "description": "Compare two files side by side, selections, unique lines, against Git, SVN, the last save or the clipboard; ignore spaces, case, empty lines or regexes; moves and character diffs; patches"
+}

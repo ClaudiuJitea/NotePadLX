@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Modern Markdown viewer",
+  "folder-name": "ModernMarkdownViewer",
+  "display-name": "NMD - Markdown Preview",
+  "version": "1.0.0",
+  "author": "violet tape",
+  "category": "Viewers",
+  "stability": "Good",
+  "homepage": "https://github.com/VioletTape/notepad_md_plugin",
+  "upstream": "https://github.com/VioletTape/notepad_md_plugin",
+  "description": "A live Markdown preview panel (CommonMark and GitHub tables, task lists, front matter) that follows the editor as you type and scroll."
+}

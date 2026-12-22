@@ -1,0 +1,12 @@
+{
+  "upstream-name": "folderpad++",
+  "folder-name": "folderpad++",
+  "display-name": "folderpad++",
+  "version": "1.3.4",
+  "author": "LIU Jinchen",
+  "category": "Navigation",
+  "stability": "Good",
+  "homepage": "https://github.com/jks-liu/folderpad-plus-plus",
+  "upstream": "https://github.com/jks-liu/folderpad-plus-plus",
+  "description": "Organize the open documents by folder tabs in a docked panel"
+}

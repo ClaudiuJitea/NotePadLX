@@ -17,11 +17,14 @@
 
 // NPLX: upstream MISC/PluginsManager on dlopen / dlsym. Plugins are <dir>/<Name>/<Name>.so (PluginInterface.h).
 // The Plugins menu is a QMenu; each plugin command is a QAction handed to the caller (registerAction), which runs
-// Notepad_plus::command(cmdID). Not ported: Plugins Admin (the plugin list download and update checks), lexer
-// plugins (Lexilla exports: such a plugin loads, its lexers are not added).
+// Notepad_plus::command(cmdID). Lexer plugins (Lexilla exports) add their languages as upstream; Plugins Admin is
+// ui/PluginsAdminDlg (the Linux plugin list).
 
 #pragma once
 
+#include "ILexer.h"
+#include "Lexilla.h"
+#include <utility>
 #include <exception>
 #include <functional>
 #include <memory>
@@ -121,6 +124,12 @@ public:
 
 	bool allocateMarker(int numberRequired, int* start);
 	bool allocateIndicator(int numberRequired, int* start);
+	// NPLX: for tst_ports, which loads every port at once: more plugins than there are indicators for. A test sets a
+	// new allocator, then the old one back (returned), so that the plugins of the other tests share no indicator.
+	IDAllocator swapIndicatorsForTests(const IDAllocator& ids = IDAllocator(INDICATOR_PLUGINS, INDICATOR_PLUGINS_LIMIT + 1))
+	{
+		return std::exchange(_indicatorAlloc, ids);
+	}
 	std::wstring getLoadedPluginNames() const;
 
 	// NPLX: for the docking panels and the toolbar
@@ -143,6 +152,7 @@ private:
 	bool _noMoreNotification = false;
 
 	int loadPluginFromPath(const wchar_t* pluginFilePath);
+	void loadPluginLexers(const PluginInfo& pi, const wchar_t* pluginFilePath, Lexilla::GetLexerCountFn GetLexerCount);
 
 	static void pluginCrashAlert(const wchar_t* pluginName, const wchar_t* funcSignature);
 	static void pluginExceptionAlert(const wchar_t* pluginName, const std::exception& e);

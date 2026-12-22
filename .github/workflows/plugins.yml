@@ -36,6 +36,7 @@ jobs:
           apt-get update -q && apt-get install -y -q --no-install-recommends
           build-essential cmake ninja-build qt6-base-dev qt6-5compat-dev qt6-svg-plugins libgl-dev
           fonts-dejavu-core shared-mime-info python3 git ca-certificates gh
+          zlib1g-dev libqt6sql6-sqlite libsqlite3-0 libxslt1.1 hunspell-en-us
       - uses: actions/checkout@v4
       - name: Build the plugins
         run: |

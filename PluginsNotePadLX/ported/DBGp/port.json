@@ -1,0 +1,12 @@
+{
+  "upstream-name": "DBGp",
+  "folder-name": "DBGp",
+  "display-name": "DBGp",
+  "version": "0.14.2.1",
+  "author": "Damjan Zobo Cvetko",
+  "category": "Development",
+  "stability": "Good",
+  "homepage": "https://github.com/rdipardo/dbgpPlugin",
+  "upstream": "https://github.com/rdipardo/dbgpPlugin",
+  "description": "A DBGp debugger client (Xdebug for PHP): stepping, breakpoints, stack, variables, watches, eval and path maps"
+}

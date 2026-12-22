@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Color Picker",
+  "folder-name": "ColorPicker",
+  "display-name": "Color Picker",
+  "version": "1.0.1",
+  "author": "dasu88",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://github.com/dasu88/NPPColorPicker",
+  "upstream": "https://github.com/dasu88/NPPColorPicker",
+  "description": "Rest the mouse on an HTML hex color code to see its color; click the swatch to pick another (Shift+click: with alpha). Insert Color puts a picked color at the caret."
+}

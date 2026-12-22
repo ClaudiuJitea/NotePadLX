@@ -1,0 +1,12 @@
+{
+  "upstream-name": "FingerText2",
+  "folder-name": "FingerText2",
+  "display-name": "FingerText2",
+  "version": "26.6.15",
+  "author": "Jimmy Pautz",
+  "category": "Editing",
+  "stability": "Good",
+  "homepage": "https://github.com/ultimatejimmy/FingerText2",
+  "upstream": "https://github.com/ultimatejimmy/FingerText2",
+  "description": "Tab-triggered snippets with hotspots, a snippet dock, an insertion dialog and a SQLite snippet database"
+}

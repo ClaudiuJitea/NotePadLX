@@ -1,0 +1,12 @@
+{
+  "upstream-name": "MarkdownReader",
+  "folder-name": "MarkdownReader",
+  "display-name": "MarkdownReader",
+  "version": "0.1.0",
+  "author": "Ryan Salinger",
+  "category": "Viewers",
+  "stability": "Good",
+  "homepage": "https://github.com/rsalinger/NotepadPlusPlus-Markdown",
+  "upstream": "https://github.com/rsalinger/NotepadPlusPlus-Markdown",
+  "description": "Markdown preview panel and reading mode (the rendered page over the editor), scroll sync, export to HTML and PDF, print."
+}

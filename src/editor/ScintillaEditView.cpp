@@ -4327,20 +4327,16 @@ wstring ScintillaEditView::getEOLString() const
 
 void ScintillaEditView::setBorderEdge(bool doWithBorderEdge)
 {
-	// NPLX: QFrame shapes instead of WS_BORDER (dark mode) / WS_EX_CLIENTEDGE (light mode)
+	// NPLX: a QFrame instead of WS_BORDER (dark mode) / WS_EX_CLIENTEDGE (light mode)
 	if (!doWithBorderEdge)
 	{
 		setFrameShape(QFrame::NoFrame);
 	}
-	else if (NppDarkMode::isEnabled())
-	{
-		setFrameShape(QFrame::Box);
-		setFrameShadow(QFrame::Plain);
-	}
 	else
 	{
+		// drawn by the stylesheet (NplxStyle), in the border colour of the UI theme
 		setFrameShape(QFrame::StyledPanel);
-		setFrameShadow(QFrame::Sunken);
+		setFrameShadow(QFrame::Plain);
 	}
 }
 

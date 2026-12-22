@@ -1,0 +1,12 @@
+{
+  "upstream-name": "JSFunctionViewer",
+  "folder-name": "JSFunctionViewer",
+  "display-name": "JSFunctionViewer",
+  "version": "1.1.0",
+  "author": "Sover David",
+  "category": "Development",
+  "stability": "Good",
+  "homepage": "https://github.com/davidsover/nppJSFunctionViewer",
+  "upstream": "https://github.com/davidsover/nppJSFunctionViewer",
+  "description": "Select a JavaScript function's name where it is called: the function is shown in a docked panel, from this document or its external scripts"
+}

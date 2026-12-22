@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Markdown Features",
+  "folder-name": "MarkdownFeatures",
+  "display-name": "Markdown Features",
+  "version": "1.0.1",
+  "author": "0langa",
+  "category": "Viewers",
+  "stability": "Good",
+  "homepage": "https://github.com/0langa/npp-markdown-features",
+  "upstream": "https://github.com/0langa/npp-markdown-features",
+  "description": "Rendered view, outline, smart lists and tables, formatting, links, HTML export, TOC and cleanup for Markdown"
+}

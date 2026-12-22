@@ -283,6 +283,14 @@ void PreferenceDlg::create()
 
 void PreferenceDlg::doDialog(bool isRTL)
 {
+	prepare(isRTL);
+	show();
+	raise();
+	activateWindow();
+}
+
+void PreferenceDlg::prepare(bool isRTL)
+{
 	if (!isCreated())
 	{
 		if (isRTL)
@@ -292,9 +300,6 @@ void PreferenceDlg::doDialog(bool isRTL)
 		if (QWidget* p = parentWidget())
 			move(p->geometry().center() - rect().center());
 	}
-	show();
-	raise();
-	activateWindow();
 }
 
 void PreferenceDlg::onCommand(int id, int notification)

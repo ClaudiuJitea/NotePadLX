@@ -1,0 +1,12 @@
+{
+  "upstream-name": "EditorConfig",
+  "folder-name": "EditorConfig",
+  "display-name": "EditorConfig",
+  "version": "0.4.0",
+  "author": "EditorConfig Team",
+  "category": "Formatting",
+  "stability": "Good",
+  "homepage": "https://github.com/editorconfig/editorconfig-notepad-plus-plus",
+  "upstream": "https://github.com/editorconfig/editorconfig-notepad-plus-plus",
+  "description": "Applies the .editorconfig of a file: indentation, tab width and line endings when it opens; trailing whitespace, final newline, line endings and encoding when it is saved."
+}

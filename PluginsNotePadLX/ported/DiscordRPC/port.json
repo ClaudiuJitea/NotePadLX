@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Discord Rich Presence",
+  "folder-name": "DiscordRPC",
+  "display-name": "Discord Rich Presence",
+  "version": "2.1.711.1",
+  "author": "Zukaritasu",
+  "category": "Collaboration",
+  "stability": "Good",
+  "homepage": "https://github.com/Zukaritasu/notepadpp_rpc",
+  "upstream": "https://github.com/Zukaritasu/notepadpp_rpc",
+  "description": "Shows in the local Discord client the file being edited (Rich Presence), with formats, language icons, idle status and private files"
+}

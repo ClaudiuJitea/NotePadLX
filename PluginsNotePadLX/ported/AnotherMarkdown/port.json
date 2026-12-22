@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Another Markdown",
+  "folder-name": "AnotherMarkdown",
+  "display-name": "AnotherMarkdown",
+  "version": "0.1.12",
+  "author": "Evgeny Zyuzin",
+  "category": "Viewers",
+  "stability": "Good",
+  "homepage": "https://github.com/ezyuzin/NppAnotherMarkdown",
+  "upstream": "https://github.com/ezyuzin/NppAnotherMarkdown",
+  "description": "Markdown preview panel (a fork of Markdown Panel): live rendering, caret or scroll sync, task lists, HTML export"
+}

@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Papyrus Script Lexer",
+  "folder-name": "Papyrus",
+  "display-name": "Papyrus Script Lexer",
+  "version": "1.2.2",
+  "author": "blu3mania",
+  "category": "Lexers",
+  "stability": "Good",
+  "homepage": "https://github.com/blu3mania/npp-papyrus",
+  "upstream": "https://github.com/blu3mania/npp-papyrus",
+  "description": "Papyrus script (Skyrim, Fallout 4) lexer with keyword matching, compiler runner and error annotations"
+}

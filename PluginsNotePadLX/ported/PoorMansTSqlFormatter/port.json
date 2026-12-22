@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Poor Man's T-Sql Formatter",
+  "folder-name": "PoorMansTSqlFormatter",
+  "display-name": "Poor Man's T-Sql Formatter",
+  "version": "1.6.16",
+  "author": "Tao Klerks",
+  "category": "Formatting",
+  "stability": "Good",
+  "homepage": "http://architectshack.com/PoorMansTSqlFormatter.ashx",
+  "upstream": "https://github.com/TaoK/PoorMansTSqlFormatter",
+  "description": "Formats T-SQL code (the selection, or the whole document) with configurable indentation, line breaks and keyword case."
+}

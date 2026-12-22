@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Linter++",
+  "folder-name": "LinterPP",
+  "display-name": "Linter++",
+  "version": "1.0.4",
+  "author": "Tom Tanner",
+  "category": "Development",
+  "stability": "Good",
+  "homepage": "https://github.com/thosrtanner/notepad-pp-linter",
+  "upstream": "https://github.com/thosrtanner/notepad-pp-linter",
+  "description": "Realtime code checks with any checkstyle-compatible linter (eslint, jshint, phpcs, csslint...), with a docked list of the messages"
+}

@@ -1,0 +1,12 @@
+{
+  "upstream-name": "CompressedFileViewer",
+  "folder-name": "CompressedFileViewer",
+  "display-name": "CompressedFileViewer",
+  "version": "5.1.1",
+  "author": "Pascal Krenckel",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://github.com/Pascal-Krenckel/CompressedFileViewer",
+  "upstream": "https://github.com/Pascal-Krenckel/CompressedFileViewer",
+  "description": "Compressed files (gzip, bzip2, zstd, xz, brotli) opened as text and compressed again when saved"
+}

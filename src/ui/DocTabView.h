@@ -97,6 +97,8 @@ protected:
 	void mouseDoubleClickEvent(QMouseEvent* event) override;
 	void mousePressEvent(QMouseEvent* event) override;
 	void mouseReleaseEvent(QMouseEvent* event) override;
+	void mouseMoveEvent(QMouseEvent* event) override;
+	void leaveEvent(QEvent* event) override;
 	void paintEvent(QPaintEvent* event) override;
 	void tabInserted(int index) override;
 	void tabRemoved(int index) override;
@@ -119,6 +121,10 @@ private:
 	bool _isAlternateIcons = false;
 	QPoint _dragStartPos; // the press of a tab drag (upstream _draggingPoint)
 	bool _isDragging = false;
+
+	// NPLX: the tab under the mouse shows its buttons, like the active one
+	int _hoveredTab = -1;
+	void setHoveredTab(int index);
 
 	bool isPinnedAt(int index) const;
 	void keepPinnedTabsFirst(); // after a drag: upstream refuses to swap a pinned and an unpinned tab

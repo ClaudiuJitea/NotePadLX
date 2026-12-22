@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Folding Line Hider",
+  "folder-name": "FoldingLineHider",
+  "display-name": "Folding Line Hider",
+  "version": "1.1",
+  "author": "leonardchai@gmail.com",
+  "category": "Appearance",
+  "stability": "Good",
+  "homepage": "https://github.com/leonardchai/FoldingLineHider",
+  "upstream": "https://github.com/leonardchai/FoldingLineHider",
+  "description": "Hides the line Scintilla draws under a folded block; commands (Alt+Left / Alt+Right) to fold and unfold the current level."
+}

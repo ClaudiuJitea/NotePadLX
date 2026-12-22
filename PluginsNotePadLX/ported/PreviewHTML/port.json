@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Preview HTML",
+  "folder-name": "PreviewHTML",
+  "display-name": "Preview HTML",
+  "version": "1.4.9.0",
+  "author": "Martijn Coppoolse",
+  "category": "Viewers",
+  "stability": "Good",
+  "homepage": "https://github.com/rdipardo/npp_preview",
+  "upstream": "https://github.com/rdipardo/npp_preview",
+  "description": "A docked live preview of HTML, XML and Markdown documents, and of what user-defined filters turn into HTML"
+}

@@ -1,0 +1,3 @@
+nplx_add_port(MarkdownTableEditor MarkdownTableEditor.cpp
+	upstream/MarkdownTableCore.cpp upstream/AutoFormatCoordinator.cpp upstream/PluginLocalization.cpp upstream/PluginSettings.cpp)
+target_include_directories(MarkdownTableEditor PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/upstream)

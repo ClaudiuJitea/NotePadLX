@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Chinese Converter",
+  "folder-name": "ChineseConverter",
+  "display-name": "Chinese Converter",
+  "version": "1.0.3",
+  "author": "lkk9898969",
+  "category": "Language",
+  "stability": "Good",
+  "homepage": "https://github.com/lkk9898969/Npp_ChineseConverter",
+  "upstream": "https://github.com/lkk9898969/Npp_ChineseConverter",
+  "description": "Converts the selected text between Simplified and Traditional Chinese (with Taiwan phrases if wanted) with OpenCC (install the opencc package)."
+}

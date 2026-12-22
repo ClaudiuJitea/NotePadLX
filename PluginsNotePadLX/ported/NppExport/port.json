@@ -1,0 +1,12 @@
+{
+  "upstream-name": "NppExport",
+  "folder-name": "NppExport",
+  "display-name": "NppExport",
+  "version": "0.4.0",
+  "author": "",
+  "category": "Tools",
+  "stability": "Good",
+  "homepage": "https://github.com/chcg/NPP_ExportPlugin",
+  "upstream": "https://github.com/chcg/NPP_ExportPlugin",
+  "description": "Exports the document or the selection with its syntax colours to RTF or HTML, as a file or on the clipboard (RTF, HTML and plain text), for word processors, mails and web pages."
+}

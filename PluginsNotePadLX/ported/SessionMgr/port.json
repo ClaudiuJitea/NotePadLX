@@ -1,0 +1,12 @@
+{
+  "upstream-name": "Session Manager",
+  "folder-name": "SessionMgr",
+  "display-name": "Session Manager",
+  "version": "1.4.2",
+  "author": "Mike Foster",
+  "category": "Sessions",
+  "stability": "Good",
+  "homepage": "https://mfoster.com/npp/SessionMgr.html",
+  "upstream": "https://mfoster.com/npp/SessionMgr.html",
+  "description": "Saves, loads and switches sessions, keeps bookmarks in sync across them, favorite sessions in the menu"
+}

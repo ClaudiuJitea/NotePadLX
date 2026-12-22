@@ -1,0 +1,6 @@
+find_package(Qt6 REQUIRED COMPONENTS PrintSupport)
+file(GLOB NMF_UPSTREAM CONFIGURE_DEPENDS upstream/core/*.cpp upstream/plugin/*.cpp upstream/rendering/*.cpp)
+nplx_add_port(MarkdownFeatures MarkdownFeatures.cpp nmf_win.cpp ${NMF_UPSTREAM})
+target_include_directories(MarkdownFeatures PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/upstream)
+target_compile_features(MarkdownFeatures PRIVATE cxx_std_20)
+target_link_libraries(MarkdownFeatures PRIVATE Qt6::PrintSupport)

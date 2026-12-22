@@ -1,0 +1,12 @@
+{
+  "upstream-name": "MarkdownViewer++",
+  "folder-name": "MarkdownViewerPlusPlus",
+  "display-name": "MarkdownViewer++",
+  "version": "0.8.2",
+  "author": "nea",
+  "category": "Viewers",
+  "stability": "Good",
+  "homepage": "https://nea.github.io/MarkdownViewerPlusPlus/",
+  "upstream": "https://nea.github.io/MarkdownViewerPlusPlus/",
+  "description": "Markdown preview panel with scroll sync, HTML and PDF export (page size, orientation, margins), e-mail, print and clipboard"
+}
