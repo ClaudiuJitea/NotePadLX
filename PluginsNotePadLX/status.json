@@ -185,8 +185,10 @@
    "author": "RLorenzoni",
    "homepage": "https://github.com/rlorenzoni/CalcStudioEPM",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "CalcStudioEPM",
+   "manual": true
   },
   {
    "name": "Chinese Converter",
@@ -242,8 +244,10 @@
    "author": "Randall Joseph Fellmy",
    "homepage": "https://github.com/Coises/ColumnsPlusPlus",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "ColumnsPlusPlus",
+   "manual": true
   },
   {
    "name": "ColumnTools",
@@ -669,8 +673,10 @@
    "author": "Yuriy Pisarev",
    "homepage": "https://github.com/pisarev/graphbuilder-npp",
    "language": "pas",
-   "status": "planned",
-   "reason": "a Delphi plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "GraphBuilder",
+   "manual": true
   },
   {
    "name": "HEX-Editor",
@@ -767,8 +773,10 @@
    "author": "Oleksandr Boiko",
    "homepage": "https://github.com/megaboich/js-map-parser/",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "JsMapParser",
+   "manual": true
   },
   {
    "name": "jN Notepad++ Plugin",
@@ -910,8 +918,10 @@
    "author": "HBZHSN",
    "homepage": "https://github.com/HBZHSN/LogRAM",
    "language": "cs",
-   "status": "planned",
-   "reason": "a .NET plugin: needs a C++/Qt rewrite"
+   "status": "ported",
+   "reason": "",
+   "port": "LogRAM",
+   "manual": true
   },
   {
    "name": "LuaScript",
@@ -1053,8 +1063,10 @@
    "author": "Thomas Knoefel",
    "homepage": "https://github.com/daddel80/notepadpp-multireplace",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "MultiReplace",
+   "manual": true
   },
   {
    "name": "MusicPlayer",
@@ -1287,8 +1299,10 @@
    "author": "ashish_kulz",
    "homepage": "https://ashkulz.github.io/NppFTP/",
    "language": "cpp",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "NppFTP",
+   "manual": true
   },
   {
    "name": "NppGist",
@@ -1654,8 +1668,10 @@
    "author": "Dave Brotherstone + Jocelyn Legault",
    "homepage": "https://github.com/bruderstein/PythonScript",
    "language": "py",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "PythonScript",
+   "manual": true
   },
   {
    "name": "QuickText",
@@ -2036,8 +2052,10 @@
    "author": "Tuomas Hietanen",
    "homepage": "https://github.com/Thorium/NppTreeSitter/",
    "language": "rs",
-   "status": "planned",
-   "reason": "not ported yet"
+   "status": "ported",
+   "reason": "",
+   "port": "TreeSitter",
+   "manual": true
   },
   {
    "name": "TroiaLens",
